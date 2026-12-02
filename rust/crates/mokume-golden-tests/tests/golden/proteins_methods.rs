@@ -448,9 +448,8 @@ fn write_vref_median_plex(root: &Path) -> Result<(PathBuf, PathBuf), Box<dyn Err
     let parquet = root.join("vref.features.parquet");
     let sdrf = root.join("vref.sdrf.tsv");
     let labels = ["TMT126", "TMT127N", "TMT127C", "TMT128N"];
-    let channels = |values: [f32; 4]| -> Vec<(&'static str, f32)> {
-        labels.into_iter().zip(values).collect()
-    };
+    let channels =
+        |values: [f32; 4]| -> Vec<(&'static str, f32)> { labels.into_iter().zip(values).collect() };
     let concordant = channels([100.0, 100.0, 200.0, 200.0]);
     let faint = channels([10.0, 10.0, 20.0, 20.0]);
     let bright = channels([100_000.0, 100_000.0, 50_000.0, 50_000.0]);

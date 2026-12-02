@@ -100,14 +100,6 @@ def _validate_method_options(
         raise click.UsageError("--ploidy/--organism/--cpc require --ruler")
 
 
-def get_available_methods():
-    """Get list of available quantification methods based on installed packages."""
-    methods = ["pibaq", "top3", "maxlfq", "sum"]
-    if is_directlfq_available():
-        methods.append("directlfq")
-    return methods
-
-
 class QuantMethodParam(click.ParamType):
     """A ``click.Choice`` that additionally accepts any ``top<N>`` method name.
 

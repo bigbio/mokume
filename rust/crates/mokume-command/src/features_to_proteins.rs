@@ -5,9 +5,8 @@ use mokume_core::{FilterConfig, PibaqConfig, QuantMethod, TmtInterferenceFloor};
 
 use crate::PibaqDigestRequest;
 use crate::parsers::{
-    QuantMethodArg, parse_correlation, parse_finite_f64, parse_fraction, parse_memory,
-    parse_nonnegative_f64, parse_positive_usize, parse_quant_method, parse_tmt_floor,
-    parse_transferred_weight,
+    QuantMethodArg, parse_correlation, parse_fraction, parse_memory, parse_nonnegative_f64,
+    parse_positive_usize, parse_quant_method, parse_tmt_floor, parse_transferred_weight,
 };
 
 mod config;
@@ -399,22 +398,6 @@ mean-center, rlr, loess, tmm]"
         value_parser = parse_fraction
     )]
     impute_quantile: Option<f64>,
-
-    #[arg(
-        long = "impute-shift",
-        hide = true,
-        value_name = "VALUE",
-        value_parser = parse_finite_f64
-    )]
-    impute_shift: Option<f64>,
-
-    #[arg(
-        long = "impute-scale",
-        hide = true,
-        value_name = "VALUE",
-        value_parser = parse_nonnegative_f64
-    )]
-    impute_scale: Option<f64>,
 
     #[arg(
         long = "impute-n-neighbors",

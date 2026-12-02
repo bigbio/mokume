@@ -94,13 +94,6 @@ def normalize_pibaq(result: DataFrame) -> DataFrame:
     return result
 
 
-def handle_nonstandard_aa(aa_seq: str):
-    """Return removed residues and a sequence containing standard residues."""
-    standard = frozenset("ARNDBCEQZGHILKMFPSTWYV")
-    removed = [residue for residue in aa_seq if residue not in standard]
-    return removed, "".join(residue for residue in aa_seq if residue in standard)
-
-
 class ConcentrationWeightByProteomicRuler:
     """Estimate protein abundance measurements with the proteomic ruler."""
 

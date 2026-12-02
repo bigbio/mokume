@@ -1,4 +1,4 @@
-use mokume_core::{PeptideId, QuantMethod, SampleId};
+use mokume_core::{PeptideId, SampleId};
 
 mod directlfq_aligned;
 mod maxlfq;
@@ -23,22 +23,6 @@ pub struct PeptideMeasurement {
     /// Relative reliability of the value, for example lower for a value
     /// transferred by match-between-runs; 1 for an unweighted measurement.
     pub weight: f64,
-}
-
-pub fn supported_methods() -> &'static [QuantMethod] {
-    &[
-        QuantMethod::DirectLfq,
-        QuantMethod::Pibaq,
-        QuantMethod::MaxLfq,
-        QuantMethod::TopN,
-        QuantMethod::Sum,
-        QuantMethod::Median,
-        QuantMethod::Ratio,
-        QuantMethod::Abd,
-        QuantMethod::Intensity,
-        QuantMethod::PeptideCount,
-        QuantMethod::SpectralCount,
-    ]
 }
 
 pub(crate) fn sample_order(measurements: &[PeptideMeasurement]) -> Vec<SampleId> {

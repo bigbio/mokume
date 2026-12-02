@@ -33,23 +33,6 @@ class FilterPipeline:
         self.name = name
         self.filters: List[BaseFilter] = []
 
-    def add_filter(self, filter_obj: BaseFilter) -> "FilterPipeline":
-        """
-        Add a filter to the pipeline.
-
-        Parameters
-        ----------
-        filter_obj : BaseFilter
-            Filter to add.
-
-        Returns
-        -------
-        FilterPipeline
-            Self for method chaining.
-        """
-        self.filters.append(filter_obj)
-        return self
-
     def add_filters(self, filters: List[BaseFilter]) -> "FilterPipeline":
         """
         Add multiple filters to the pipeline.

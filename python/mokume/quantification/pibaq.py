@@ -24,7 +24,6 @@ numerator and denominator symmetric.
 """
 
 import importlib
-import logging
 from dataclasses import dataclass
 from typing import (
     List,
@@ -154,27 +153,6 @@ def normalize_pibaq(res: DataFrame) -> DataFrame:
     # PRIDE normalization (no log transform): piBAQ / total piBAQ * 100'000'000.
     res[PIBAQ_PPB] = res[PIBAQ_NORMALIZED] * 100_000_000
     return res
-
-
-@log_function_call(logger, level=logging.DEBUG)
-def handle_nonstandard_aa(aa_seq: str):
-    """
-    Remove any nonstandard amino acid from the sequence.
-
-    Parameters
-    ----------
-    aa_seq : str
-        Protein sequence from database.
-
-    Returns
-    -------
-    tuple
-        A tuple containing a list of nonstandard amino acids and the cleaned sequence.
-    """
-    standard_aa = "ARNDBCEQZGHILKMFPSTWYV"
-    nonstandard_aa_lst = [aa for aa in aa_seq if aa not in standard_aa]
-    considered_seq = "".join([aa for aa in aa_seq if aa in standard_aa])
-    return nonstandard_aa_lst, considered_seq
 
 
 _EXTRACT_FASTA_ARGUMENTS = (

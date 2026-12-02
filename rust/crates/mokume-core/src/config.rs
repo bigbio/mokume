@@ -799,9 +799,3 @@ pub struct RuntimeConfig {
     pub memory: Option<String>,
     pub threads: Option<usize>,
 }
-
-impl RuntimeConfig {
-    pub fn explicit_threads(&self) -> Option<usize> {
-        self.threads
-    }
-}

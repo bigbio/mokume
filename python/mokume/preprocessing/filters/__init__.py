@@ -13,7 +13,6 @@ from mokume.preprocessing.filters.base import BaseFilter, FilterResult
 from mokume.preprocessing.filters.enums import (
     RazorPeptideHandling,
     FilterLevel,
-    FilterAction,
 )
 from mokume.preprocessing.filters.pipeline import FilterPipeline
 from mokume.preprocessing.filters.io import (
@@ -38,7 +37,6 @@ __all__ = [
     # Enums
     "RazorPeptideHandling",
     "FilterLevel",
-    "FilterAction",
     # I/O functions
     "is_filter_config_available",
     "load_filter_config",

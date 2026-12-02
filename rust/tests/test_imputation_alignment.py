@@ -32,7 +32,7 @@ def test_stochastic_imputation_seed_and_spread_are_forwarded(method):
 
 def test_minprob_rejects_parameters_of_the_removed_shifted_constant_model():
     """Old kwargs must not silently become ineffective on the new algorithm."""
-    with pytest.raises(TypeError, match="tune_sigma"):
+    with pytest.raises(TypeError, match="unknown imputation option `shift`"):
         mokume.impute_matrix([[1.0, None], [2.0, 3.0]], "minprob", shift=1.6)
     with pytest.raises(TypeError, match="only apply"):
         mokume.impute_matrix([[1.0, None], [2.0, 3.0]], "mean", seed=42)

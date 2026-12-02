@@ -9,7 +9,6 @@ from pathlib import Path
 import pandas as pd
 
 from mokume.core.constants import load_feature, load_sdrf
-from mokume.postprocessing.batch_correction import get_batch_info_from_sample_names
 
 logging.basicConfig(
     format="%(asctime)s [%(funcName)s] - %(message)s", level=logging.DEBUG
@@ -106,7 +105,6 @@ class Combiner:
         self.df_pca = None
         self.df_corrected = None
         self.df_filtered_outliers = None
-        self.samples_number = None
         self.datasets = None
 
         logger.info("Combining SDRFs and piBAQ results ...")
@@ -132,6 +130,5 @@ class Combiner:
 
         self.samples = self.df.columns.tolist()
         self.proteins = self.df["ProteinName"].unique().tolist()
-        self.batch_index = get_batch_info_from_sample_names(self.df.columns.tolist())
 
         logger.info(self.metadata, self.df.head)

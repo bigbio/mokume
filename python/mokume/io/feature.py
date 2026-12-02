@@ -1115,12 +1115,6 @@ class Feature:
         f_table.reset_index(inplace=True)
         return tuple(zip(f_table["protein"], f_table["sequence"]))
 
-    @staticmethod
-    def csv2parquet(csv):
-        """Converts a CSV file to a Parquet file using DuckDB."""
-        parquet_path = os.path.splitext(csv)[0] + ".parquet"
-        duckdb.read_csv(csv).to_parquet(parquet_path)
-
     def _validate_columns(self, columns: list) -> str:
         """Validate and quote column names against the parquet_db view schema."""
         valid = {
@@ -1243,40 +1237,6 @@ class Feature:
             med_map[sample] = med / global_med
 
         return med_map
-
-    def get_report_condition_from_database(
-        self, cons: list, columns: list = None
-    ) -> pd.DataFrame:
-        """Retrieves a standardized report from the database for specified conditions."""
-        cols = self._report_columns(columns)
-        placeholders = ",".join(["?"] * len(cons))
-        score_clause, score_params = self._report_clause()
-        sql = "".join(
-            [
-                "SELECT ",
-                cols,
-                " FROM parquet_db WHERE condition IN (",
-                placeholders,
-                ")",
-                " AND " + score_clause if score_clause else "",
-            ]
-        )
-        database = self.parquet_db.execute(sql, [*cons, *score_params])
-        report = database.df()
-        return Feature.standardize_df(report)
-
-    def iter_conditions(
-        self, conditions: int = 10, columns: list = None
-    ) -> Iterator[tuple[list[str], pd.DataFrame]]:
-        """Iterates over experimental conditions in batches."""
-        condition_list = self.get_unique_conditions()
-        ref_list = [
-            condition_list[i : i + conditions]
-            for i in range(0, len(condition_list), conditions)
-        ]
-        for refs in ref_list:
-            batch_df = self.get_report_condition_from_database(refs, columns)
-            yield refs, batch_df
 
     def get_unique_conditions(self) -> list[str]:
         """Retrieves a list of unique experimental conditions from the Parquet database."""

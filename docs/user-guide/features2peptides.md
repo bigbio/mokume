@@ -217,14 +217,16 @@ mokume quantify features2peptides \
     unpopulated q-value field is an error rather than a no-op.
     `--filter-score` matches one exact score name and reads its QPX
     `higher_better` flag, so higher-better scores use `>=` and lower-better
-    scores use `<=`. Missing, invalid, or direction-inconsistent scores fail
-    before output is written.
-    In the struct form that `qpxc transform relayout` writes, the score field
-    and its direction come from the `qpx.struct_lists` parquet footer; a struct
-    column without that footer, or a name the footer does not list, is an
-    error. `precursor_qvalue` and `global_qvalue` are read from the top-level
-    QPX 1.3 columns when the parquet statistics show no nulls in any row
-    group, and from the score entry otherwise.
+    scores use `<=`. Rows without the score are dropped and counted in the
+    log; a score that no row holds, a non-finite value (or a null one in a
+    list entry), or inconsistent directions fail before output is written.
+    When `additional_scores` is a struct, the score field and its direction
+    come from the `qpx.struct_lists` parquet footer, and a null field means
+    the row has no such score; a struct column without that footer, or a name
+    the footer does not list, is an error. `peptide_qvalue`,
+    `precursor_qvalue` and `global_qvalue` are read from the top-level QPX
+    1.3 columns whenever the file has them, where a null value fails the
+    filter, and from the score entry otherwise.
     `--filter-exclude-modification` compares each value with the `name` and
     `accession` of the QPX `modifications` list, ignoring case, so
     `Carbamidomethyl` and `UNIMOD:4` remove the same rows. Inputs without that

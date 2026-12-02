@@ -229,7 +229,11 @@ impl ProteinMatrix {
     /// Shift every sample so that its median over the kept proteins equals the
     /// median of all sample medians. Linear values are centred in log2 space,
     /// i.e. scaled by one factor per sample; log2 values are shifted directly.
-    pub(crate) fn apply_median_centering(&mut self, drop_empty_samples: bool, values_are_log2: bool) {
+    pub(crate) fn apply_median_centering(
+        &mut self,
+        drop_empty_samples: bool,
+        values_are_log2: bool,
+    ) {
         let to_log2 = move |value: f64| {
             if values_are_log2 {
                 value.is_finite().then_some(value)

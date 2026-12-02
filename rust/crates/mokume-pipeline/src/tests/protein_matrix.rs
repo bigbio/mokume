@@ -71,7 +71,13 @@ mod cases {
             .prefix("mokume-missing-zero-")
             .tempdir()?;
         let zero_path = zero_directory.path().join("missing_zero.csv");
-        matrix.write_csv(&zero_path, OutputFormat::PythonCompatible, false, Some(0.0), false)?;
+        matrix.write_csv(
+            &zero_path,
+            OutputFormat::PythonCompatible,
+            false,
+            Some(0.0),
+            false,
+        )?;
         let zero = fs::read_to_string(&zero_path)?;
         assert_eq!(cell(&zero, "P1", 1), "10");
         assert_eq!(cell(&zero, "P2", 2), "0");
@@ -82,7 +88,13 @@ mod cases {
             .prefix("mokume-missing-nan-")
             .tempdir()?;
         let nan_path = nan_directory.path().join("missing_nan.csv");
-        matrix.write_csv(&nan_path, OutputFormat::PythonCompatible, false, None, false)?;
+        matrix.write_csv(
+            &nan_path,
+            OutputFormat::PythonCompatible,
+            false,
+            None,
+            false,
+        )?;
         let nan = fs::read_to_string(&nan_path)?;
         assert_eq!(cell(&nan, "P1", 1), "10");
         assert_eq!(cell(&nan, "P2", 2), "");

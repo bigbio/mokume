@@ -74,7 +74,10 @@ mod cases {
             let sample = u32::try_from(sample).unwrap_or(u32::MAX);
             let actual = cell(&values, 0, sample).unwrap_or(f64::NAN);
             let expected = (ratio + scale).exp2();
-            assert!((actual - expected).abs() < 1e-9, "{sample}: {actual} vs {expected}");
+            assert!(
+                (actual - expected).abs() < 1e-9,
+                "{sample}: {actual} vs {expected}"
+            );
         }
         Ok(())
     }
@@ -91,10 +94,7 @@ mod cases {
 
     #[test]
     fn rows_with_one_channel_carry_no_ratio() -> mokume_core::Result<()> {
-        let values = aggregate(&[
-            (1, 0, &[100.0, 200.0]),
-            (2, 1, &[0.0, 300.0]),
-        ])?;
+        let values = aggregate(&[(1, 0, &[100.0, 200.0]), (2, 1, &[0.0, 300.0])])?;
         assert!(cell(&values, 0, 0).is_some());
         assert_eq!(cell(&values, 1, 1), None);
         // Input with no multiplexed row at all is rejected.

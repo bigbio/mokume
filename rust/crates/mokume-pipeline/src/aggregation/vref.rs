@@ -77,8 +77,8 @@ impl VrefMedianAggregation {
         if row.channels.len() < MIN_ROW_CHANNELS {
             return;
         }
-        let mean = row.channels.iter().map(|(_, value)| value).sum::<f64>()
-            / row.channels.len() as f64;
+        let mean =
+            row.channels.iter().map(|(_, value)| value).sum::<f64>() / row.channels.len() as f64;
         let ratios = self.proteins.entry(row.protein).or_default();
         for (sample, value) in row.channels {
             ratios.centred.entry(sample).or_default().push(value - mean);

@@ -286,20 +286,18 @@ pub(crate) fn dataset_sample_normalization_method(
             )),
         };
     }
-    Ok(
-        match method {
-            Some(
-                method @ (SampleNormalizationMethod::Quantile
-                | SampleNormalizationMethod::Rlr
-                | SampleNormalizationMethod::Loess
-                | SampleNormalizationMethod::Hierarchical
-                | SampleNormalizationMethod::MedianCenter
-                | SampleNormalizationMethod::MeanCenter
-                | SampleNormalizationMethod::Tmm),
-            ) => Some(method),
-            _ => None,
-        },
-    )
+    Ok(match method {
+        Some(
+            method @ (SampleNormalizationMethod::Quantile
+            | SampleNormalizationMethod::Rlr
+            | SampleNormalizationMethod::Loess
+            | SampleNormalizationMethod::Hierarchical
+            | SampleNormalizationMethod::MedianCenter
+            | SampleNormalizationMethod::MeanCenter
+            | SampleNormalizationMethod::Tmm),
+        ) => Some(method),
+        _ => None,
+    })
 }
 
 /// `--filter-protein-fdr`: reject a row whose QPX protein group (as reported, before any renaming) failed.

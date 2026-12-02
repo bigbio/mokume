@@ -1,13 +1,13 @@
 mod feature;
 pub(crate) mod maxlfq;
 mod vref;
-pub(crate) use vref::VrefMedianAggregation;
 use crate::solvers::DirectLfqCells;
 use crate::state::{CellKey, PeptideCellKey};
 use crate::{
     HashMap, HashSet, PathBuf, PeptideId, PibaqFamilyRows, PibaqSharedMode, ProteinId, QuantMethod,
     RunCellKey, RunNormalizationTransform, SampleId,
 };
+pub(crate) use vref::VrefMedianAggregation;
 
 #[derive(Debug)]
 pub(crate) enum FeatureAggregation {

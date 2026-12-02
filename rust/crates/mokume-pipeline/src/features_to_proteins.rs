@@ -372,6 +372,7 @@ fn finish_protein_matrix(
         config.output.format,
         drop_empty_samples,
         missing_fill,
+        values_are_log2(config.quantification),
     )?;
     if let Some(path) = &config.output.export_precision {
         matrix.write_precision_csv(path, config.output.format, drop_empty_samples)?;
@@ -407,7 +408,7 @@ fn apply_protein_postprocessing(
     if config.irs.enabled {
         matrix.apply_irs(sdrf, raw_sdrf, &config.irs)?;
     }
-    let values_are_log2 = matches!(config.quantification, QuantMethod::Abd | QuantMethod::Ratio);
+    let values_are_log2 = values_are_log2(config.quantification);
     if config.normalization.protein_median_center {
         matrix.apply_median_centering(drop_empty_samples, values_are_log2);
     }
@@ -424,7 +425,13 @@ fn apply_protein_postprocessing(
     }
     if let Some(path) = &config.output.export_unimputed {
         let missing_fill = missing_protein_value(config)?;
-        matrix.write_csv(path, config.output.format, drop_empty_samples, missing_fill)?;
+        matrix.write_csv(
+            path,
+            config.output.format,
+            drop_empty_samples,
+            missing_fill,
+            values_are_log2,
+        )?;
     }
     if config.imputation.enabled {
         matrix.apply_imputation(&config.imputation, drop_empty_samples)?;
@@ -438,6 +445,12 @@ fn apply_protein_postprocessing(
         )?;
     }
     Ok(())
+}
+
+/// Methods whose protein values are log2 (any finite value is a measurement),
+/// not linear intensities (only positive values are).
+fn values_are_log2(method: QuantMethod) -> bool {
+    matches!(method, QuantMethod::Abd | QuantMethod::Ratio)
 }
 
 fn missing_protein_value(config: &FeatureToProteinsConfig) -> Result<Option<f64>> {

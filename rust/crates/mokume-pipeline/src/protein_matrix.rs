@@ -145,7 +145,7 @@ impl ProteinMatrix {
     ) -> Result<()> {
         let mut values = ProteinValues::Cells(std::mem::take(&mut self.precision));
         std::mem::swap(&mut self.values, &mut values);
-        let written = self.write_csv(path, output_format, drop_empty_samples, None);
+        let written = self.write_csv(path, output_format, drop_empty_samples, None, false);
         std::mem::swap(&mut self.values, &mut values);
         if let ProteinValues::Cells(precision) = values {
             self.precision = precision;
@@ -317,12 +317,15 @@ impl ProteinMatrix {
         (proteins, samples)
     }
 
+    /// Write the matrix. With `values_are_log2` every finite value is written
+    /// (log2 ratios may be zero or negative); otherwise only positive values.
     pub(crate) fn write_csv(
         &self,
         path: &Path,
         output_format: OutputFormat,
         drop_empty_samples: bool,
         missing_fill: Option<f64>,
+        values_are_log2: bool,
     ) -> Result<()> {
         create_parent_dir(path)?;
         let file = File::create(path).map_err(|source| MokumeError::Io {
@@ -336,7 +339,8 @@ impl ProteinMatrix {
             .enumerate()
             .map(|(index, (sample, _))| (*sample, index))
             .collect::<HashMap<_, _>>();
-        let column_missing = self.missing_column_values(&samples, missing_fill);
+        let observed = move |value: f64| is_observed(value, values_are_log2);
+        let column_missing = self.missing_column_values(&samples, missing_fill, observed);
         let mut header = Vec::with_capacity(samples.len() + 1);
         header.push(output_format.protein_column().to_owned());
         header.extend(samples.iter().map(|(_, sample)| (*sample).to_owned()));
@@ -344,7 +348,7 @@ impl ProteinMatrix {
             .write_record(header)
             .map_err(|source| csv_error(path, source))?;
 
-        self.write_protein_csv_rows(&mut writer, path, &sample_index, &column_missing)?;
+        self.write_protein_csv_rows(&mut writer, path, &sample_index, &column_missing, observed)?;
         writer.flush().map_err(|source| MokumeError::Io {
             path: path.to_path_buf(),
             source,
@@ -356,6 +360,7 @@ impl ProteinMatrix {
         &self,
         samples: &[(SampleId, &str)],
         missing_fill: Option<f64>,
+        observed_value: impl Fn(f64) -> bool,
     ) -> Vec<String> {
         // Per-column fill for cells with no observed (positive, finite) value.
         // Mirrors Python's `pivot_table(fill_value=0)` over the observed samples:
@@ -365,7 +370,7 @@ impl ProteinMatrix {
         // with no observations at all stays empty even for the additive methods,
         // because Python's pivot never densifies it (it is re-added as a NaN
         // column), not 0.
-        let observed = self.observed_samples();
+        let observed = self.observed_samples(observed_value);
         samples
             .iter()
             .map(|(sample, _)| match missing_fill {
@@ -381,6 +386,7 @@ impl ProteinMatrix {
         path: &Path,
         sample_index: &HashMap<SampleId, usize>,
         column_missing: &[String],
+        observed: impl Fn(f64) -> bool + Copy,
     ) -> Result<()> {
         let mut proteins = self
             .proteins
@@ -393,7 +399,7 @@ impl ProteinMatrix {
                 continue;
             }
             let mut row_values = column_missing.to_vec();
-            self.fill_row_values(protein, sample_index, &mut row_values);
+            self.fill_row_values(protein, sample_index, &mut row_values, observed);
             let mut row = Vec::with_capacity(column_missing.len() + 1);
             row.push(accession.to_owned());
             row.extend(row_values);
@@ -404,31 +410,31 @@ impl ProteinMatrix {
         Ok(())
     }
 
-    /// Samples carrying at least one observed (finite, strictly positive) value.
+    /// Samples carrying at least one observed value (see [`is_observed`]).
     /// These are the columns Python's `pivot_table(fill_value=0)` densifies; a
     /// sample absent from this set has no observations and stays empty even for the
     /// additive (0-fill) methods.
-    fn observed_samples(&self) -> HashSet<SampleId> {
-        let mut observed = HashSet::new();
+    fn observed_samples(&self, observed: impl Fn(f64) -> bool) -> HashSet<SampleId> {
+        let mut samples = HashSet::new();
         match &self.values {
             ProteinValues::Cells(values) => {
                 for (key, value) in values {
-                    if value.is_finite() && *value > 0.0 {
-                        observed.insert(key.sample);
+                    if observed(*value) {
+                        samples.insert(key.sample);
                     }
                 }
             }
             ProteinValues::Rows(rows) => {
                 for values in rows.values() {
                     for (sample, value) in values {
-                        if value.is_finite() && *value > 0.0 {
-                            observed.insert(*sample);
+                        if observed(*value) {
+                            samples.insert(*sample);
                         }
                     }
                 }
             }
         }
-        observed
+        samples
     }
 
     fn fill_row_values(
@@ -436,6 +442,7 @@ impl ProteinMatrix {
         protein: ProteinId,
         sample_index: &HashMap<SampleId, usize>,
         row_values: &mut [String],
+        observed: impl Fn(f64) -> bool,
     ) {
         // Only a finite, strictly positive intensity counts as observed; a missing
         // cell (absent, or the `0` directlfq/maxlfq emit for an unquantified sample)
@@ -450,8 +457,7 @@ impl ProteinMatrix {
                         sample: *sample,
                     });
                     if let Some(value) = value
-                        && value.is_finite()
-                        && *value > 0.0
+                        && observed(*value)
                     {
                         row_values[*index] = format_float(*value);
                     }
@@ -461,8 +467,7 @@ impl ProteinMatrix {
                 if let Some(values) = rows.get(&protein) {
                     for (sample, value) in values {
                         if let Some(index) = sample_index.get(sample)
-                            && value.is_finite()
-                            && *value > 0.0
+                            && observed(*value)
                         {
                             row_values[*index] = format_float(*value);
                         }
@@ -471,4 +476,10 @@ impl ProteinMatrix {
             }
         }
     }
+}
+
+/// Whether a matrix cell holds a measurement: any finite value for log2
+/// matrices, a finite strictly positive value for linear intensities.
+fn is_observed(value: f64, values_are_log2: bool) -> bool {
+    value.is_finite() && (values_are_log2 || value > 0.0)
 }

@@ -568,3 +568,35 @@ fn features2proteins_protein_median_center_equalizes_sample_medians() -> Result<
     assert!((value("P1", "S4")? / value("P2", "S4")? - 0.5).abs() < 1e-9);
     Ok(())
 }
+
+#[test]
+fn features2proteins_ratio_writes_ratios_at_or_below_the_reference() -> Result<(), Box<dyn Error>> {
+    let (_tempdir, root) = temp_root()?;
+    create_dir_all(&root)?;
+    let parquet = root.join("ratio_low.features.parquet");
+    let sdrf = root.join("ratio_low.sdrf.tsv");
+    let output = root.join("ratio_low.protein.csv");
+    write_qpx_rows(
+        &parquet,
+        &[
+            QpxRow::new("PEPTIDEAK", "ref.raw", 200.0, &["P1"]),
+            QpxRow::new("PEPTIDEAK", "case.raw", 100.0, &["P1"]),
+            QpxRow::new("APEPTIDECK", "ref.raw", 400.0, &["P1"]),
+            QpxRow::new("APEPTIDECK", "case.raw", 200.0, &["P1"]),
+            QpxRow::new("THIDPEAK", "ref.raw", 300.0, &["P2"]),
+            QpxRow::new("THIDPEAK", "case.raw", 300.0, &["P2"]),
+            QpxRow::new("ATHIDPECK", "ref.raw", 300.0, &["P2"]),
+            QpxRow::new("ATHIDPECK", "case.raw", 300.0, &["P2"]),
+        ],
+    )?;
+    write_ratio_sdrf(&sdrf)?;
+    let mut config = default_sum_config(parquet, sdrf, output.clone());
+    config.quantification = QuantMethod::Ratio;
+    config.irs.reference_samples = Some(vec!["plexA_1".to_owned()]);
+    run_features_to_proteins(&config)?;
+    let table = read_csv(&output)?;
+    // Ratio values are log2: a case at half the reference is -1, an equal one 0.
+    assert_numeric_cell_close(&table, "P1", "plexA_2", -1.0);
+    assert_numeric_cell_close(&table, "P2", "plexA_2", 0.0);
+    Ok(())
+}

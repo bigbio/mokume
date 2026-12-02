@@ -340,6 +340,14 @@ def _native_pibaq_options(bound: Mapping[str, object]) -> dict[str, object]:
     ).split()
     options = {name: bound[name] for name in names}
     options["quant_method"] = "pibaq"
+    ruler_values = (bound["ploidy"], bound["cpc"], bound["organism"])
+    if not bound["ruler"] and (
+        ruler_values == (2, 200, "human")
+        or (ruler_values[0] == 0 and ruler_values[1] == 0 and not ruler_values[2])
+    ):
+        # The 0.1 contract accepted the CLI defaults or zero sentinels without the
+        # ruler; the native command rejects ruler values unless --ruler is set.
+        options.update(ploidy=None, cpc=None, organism=None)
     if bound["families_yaml"] is not None:
         options["families"] = bound["families_yaml"]
     return options

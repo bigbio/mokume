@@ -127,15 +127,53 @@ def test_pibaq_compatibility_wrapper_dispatches_native(monkeypatch, tmp_path):
         "max_aa": 30,
         "tpa": False,
         "ruler": False,
-        "ploidy": 0,
-        "cpc": 0.0,
-        "organism": "",
+        "ploidy": None,
+        "cpc": None,
+        "organism": None,
         "output": str(tmp_path / "proteins.tsv"),
         "min_shared": 2,
         "min_anchors": 1,
         "high_anchor_threshold": 3,
         "families": "families.yaml",
     }
+
+
+@pytest.mark.parametrize(
+    ("ploidy", "cpc", "organism"), [(0, 0.0, ""), (2, 200.0, "human")]
+)
+def test_pibaq_compatibility_runs_without_ruler(tmp_path, ploidy, cpc, organism):
+    """Legacy ruler placeholders without --ruler run the native piBAQ command."""
+    fasta, _, _, peptide_table = _runtime_catalog_case(tmp_path, "Trypsin")
+    native = tmp_path / "native.tsv"
+    compatibility = tmp_path / "compatibility.tsv"
+    mokume.peptides2protein(
+        quant_method="pibaq",
+        peptides=str(peptide_table),
+        fasta=str(fasta),
+        enzyme="Trypsin",
+        min_aa=1,
+        max_aa=1000,
+        output=str(native),
+    )
+    compatibility_peptides_to_protein(
+        str(fasta),
+        str(peptide_table),
+        "Trypsin",
+        False,
+        1,
+        1000,
+        False,
+        False,
+        ploidy,
+        cpc,
+        organism,
+        str(compatibility),
+        False,
+        str(tmp_path / "qc.pdf"),
+    )
+    _assert_pibaq_equal(
+        pd.read_csv(compatibility, sep="\t"), pd.read_csv(native, sep="\t")
+    )
 
 
 def test_compute_wrapper_rejects_bad_method(tmp_path):

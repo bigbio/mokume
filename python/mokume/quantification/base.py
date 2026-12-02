@@ -18,10 +18,6 @@ from mokume.core.constants import (
 )
 
 
-INTENSITY_COLUMN = "Intensity"
-"""Standard output intensity column name for all quantification methods."""
-
-
 class ProteinQuantificationMethod(ABC):
     """
     Abstract base class for protein quantification methods.

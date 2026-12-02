@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import pytest
 
+import mokume
+from mokume import _command_flags
 from mokume._command_flags import flags_for
 
 
@@ -138,3 +140,23 @@ def test_features2proteins_transferred_features_keyword_maps_to_flag() -> None:
         "--transferred-features",
         "drop",
     ]
+
+
+def test_wrappers_cover_every_native_flag() -> None:
+    """Each wrapper accepts every native flag in the shape the command parses."""
+    for command in mokume.command_schema():
+        name = command["path"][-1]
+        flags = [flag for flag in command["flags"] if not flag["global"]]
+        keys = {flag["long"].replace("-", "_") for flag in flags}
+        booleans = {
+            flag["long"].replace("-", "_")
+            for flag in flags
+            if flag["default"] == ["false"]
+        }
+        repeats = {flag["long"].replace("-", "_") for flag in flags if flag["repeat"]}
+        wrapper_repeats = _command_flags._REPEAT.get(
+            name, set()
+        ) | _command_flags._PAIRED_REPEAT.get(name, set())
+        assert keys - _command_flags._ALLOWED[name] == set(), name
+        assert _command_flags._BOOLEAN[name] & keys == booleans, name
+        assert wrapper_repeats & keys == repeats, name

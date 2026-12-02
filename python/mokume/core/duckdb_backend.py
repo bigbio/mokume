@@ -27,7 +27,7 @@ Example
 """
 
 import logging
-from typing import List, Optional, Union
+from typing import List, Optional
 
 import duckdb
 import pandas as pd
@@ -319,35 +319,3 @@ class LazyFrame:
     def __contains__(self, item: str) -> bool:
         """Check if a column name exists."""
         return item in self.columns
-
-
-def is_lazy(obj) -> bool:
-    """Check if an object is a LazyFrame.
-
-    Parameters
-    ----------
-    obj : any
-        Object to check.
-
-    Returns
-    -------
-    bool
-    """
-    return isinstance(obj, LazyFrame)
-
-
-def ensure_dataframe(obj: Union[pd.DataFrame, "LazyFrame"]) -> pd.DataFrame:
-    """Convert a LazyFrame to DataFrame if needed.
-
-    Parameters
-    ----------
-    obj : pd.DataFrame or LazyFrame
-        Input data.
-
-    Returns
-    -------
-    pd.DataFrame
-    """
-    if isinstance(obj, LazyFrame):
-        return obj.df()
-    return obj

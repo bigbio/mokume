@@ -57,28 +57,6 @@ pub fn mean_finite(values: &[f64]) -> Option<f64> {
     (!values.is_empty()).then(|| values.iter().sum::<f64>() / values.len() as f64)
 }
 
-/// Population standard deviation over the finite values of `values`.
-pub fn finite_sd(values: &[f64]) -> Option<f64> {
-    let values = values
-        .iter()
-        .copied()
-        .filter(|value| value.is_finite())
-        .collect::<Vec<_>>();
-    if values.is_empty() {
-        return None;
-    }
-    let mean = values.iter().sum::<f64>() / values.len() as f64;
-    let variance = values
-        .iter()
-        .map(|value| {
-            let delta = value - mean;
-            delta * delta
-        })
-        .sum::<f64>()
-        / values.len() as f64;
-    Some(variance.sqrt())
-}
-
 /// Median of an already-filtered slice; sorts in place. No value filtering.
 pub fn median_sorted(values: &mut [f64]) -> Option<f64> {
     if values.is_empty() {

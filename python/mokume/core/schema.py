@@ -108,13 +108,3 @@ def validate_schema(df: pd.DataFrame, level: str) -> List[str]:
     return [
         f"Missing required column '{col}' for {level} level" for col in sorted(missing)
     ]
-
-
-def available_levels() -> List[str]:
-    """Return the list of available data levels.
-
-    Returns
-    -------
-    list[str]
-    """
-    return list(_LEVEL_SCHEMAS.keys())

@@ -39,20 +39,3 @@ class FilterLevel(Enum):
             if k.lower() == name_:
                 return v
         raise KeyError(f"Unknown filter level: {name}")
-
-
-class FilterAction(Enum):
-    """Actions taken when a filter condition is met."""
-
-    REMOVE = auto()  # Remove matching items
-    KEEP = auto()  # Keep only matching items
-    FLAG = auto()  # Flag but don't remove
-
-    @classmethod
-    def from_str(cls, name: str) -> "FilterAction":
-        """Convert string to enum value (case-insensitive)."""
-        name_ = name.lower()
-        for k, v in cls._member_map_.items():
-            if k.lower() == name_:
-                return v
-        raise KeyError(f"Unknown filter action: {name}")

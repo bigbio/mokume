@@ -11,8 +11,6 @@ pub(super) fn resolve_imputation(
         });
     }
     let tuning_supplied = args.impute_quantile.is_some()
-        || args.impute_shift.is_some()
-        || args.impute_scale.is_some()
         || args.impute_n_neighbors.is_some()
         || args.impute_seed.is_some()
         || args.impute_tune_sigma.is_some();
@@ -46,11 +44,6 @@ fn validate_imputation_method(
     if args.impute_quantile.is_some() && !matches!(method.as_str(), "mindet" | "minprob") {
         return Err(MokumeError::InvalidInput {
             message: "--impute-quantile only applies to mindet/minprob".to_owned(),
-        });
-    }
-    if args.impute_shift.is_some() || args.impute_scale.is_some() {
-        return Err(MokumeError::InvalidInput {
-            message: "MinProb now follows imputeLCMD; use --impute-tune-sigma instead of legacy --impute-shift/--impute-scale".to_owned(),
         });
     }
     if (args.impute_seed.is_some() || args.impute_tune_sigma.is_some())

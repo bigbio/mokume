@@ -52,3 +52,14 @@ default distribution. The pure-Python implementation continues as `mokume-py`.
 - `features2proteins --run` and `features2peptides --run` take the samples
   from a QPX run view (`run.samples`, matched by exact run and label) instead
   of an SDRF; each sample is its own condition.
+
+### Removed
+
+- Unused 0.1.0 helpers: `get_log_file_path`, `handle_nonstandard_aa`,
+  `SummarizationMethod.pandas_agg_func` and the `GLOBALMEDIAN` and
+  `CONDITIONMEDIAN` constants.
+- Unused 0.1.0 code in mokume-py: the `mokume.summarization` module,
+  `FilterAction`, `FilterPipeline.add_filter`, `Feature.csv2parquet`,
+  `Feature.iter_conditions`, `Feature.get_report_condition_from_database`,
+  `total_intensity_normalize`, `get_available_methods` and the
+  `Combiner.samples_number` and `Combiner.batch_index` attributes.

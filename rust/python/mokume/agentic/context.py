@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-import json
 from typing import Any
 
 from .contract import (
@@ -77,10 +76,6 @@ class BoundContext:
             "blocks": [block.to_dict() for block in self.blocks],
             "generation_scope": self.scope.to_dict(),
         }
-
-    def to_json(self) -> str:
-        """Serialize the bound context deterministically for prompts and audit."""
-        return json.dumps(self.to_dict(), indent=2, sort_keys=True)
 
     @property
     def evidence(self) -> tuple[EvidenceRecord, ...]:

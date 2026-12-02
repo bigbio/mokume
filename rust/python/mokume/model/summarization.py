@@ -86,24 +86,6 @@ class SummarizationMethod(Enum):
             raise ValueError(f"Unknown summarization method: {self}")
 
     @property
-    def pandas_agg_func(self) -> str:
-        """
-        Get the pandas aggregation function name for this method.
-
-        Returns
-        -------
-        str
-            The pandas aggregation function name.
-        """
-        mapping = {
-            SummarizationMethod.MEDIAN: "median",
-            SummarizationMethod.MEAN: "mean",
-            SummarizationMethod.SUM: "sum",
-            SummarizationMethod.MAX: "max",
-        }
-        return mapping.get(self, "sum")
-
-    @property
     def description(self) -> str:
         """
         Get a human-readable description of the summarization method.

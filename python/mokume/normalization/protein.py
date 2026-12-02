@@ -122,25 +122,3 @@ def median_center(df: pd.DataFrame, axis: int = 0) -> pd.DataFrame:
         return df - median
     else:
         return df.sub(median, axis=0)
-
-
-def total_intensity_normalize(
-    df: pd.DataFrame, target_sum: float = 1e9
-) -> pd.DataFrame:
-    """
-    Normalize by total intensity (column sums).
-
-    Parameters
-    ----------
-    df : pd.DataFrame
-        The DataFrame to normalize.
-    target_sum : float, optional
-        The target sum for each column. Defaults to 1e9.
-
-    Returns
-    -------
-    pd.DataFrame
-        The normalized DataFrame.
-    """
-    col_sums = df.sum(axis=0)
-    return df * (target_sum / col_sums)

@@ -262,8 +262,6 @@ struct ImputationOptions {
     tune_sigma: f64,
     threads: Option<usize>,
     quantile_supplied: bool,
-    shift_supplied: bool,
-    scale_supplied: bool,
     n_neighbors_supplied: bool,
     stochastic_supplied: bool,
 }
@@ -278,8 +276,6 @@ impl ImputationOptions {
             tune_sigma: defaults.tune_sigma,
             threads: None,
             quantile_supplied: false,
-            shift_supplied: false,
-            scale_supplied: false,
             n_neighbors_supplied: false,
             stochastic_supplied: false,
         };
@@ -297,14 +293,6 @@ impl ImputationOptions {
             "quantile" => {
                 self.quantile = value.extract()?;
                 self.quantile_supplied = true;
-            }
-            "shift" => {
-                value.extract::<f64>()?;
-                self.shift_supplied = true;
-            }
-            "scale" => {
-                value.extract::<f64>()?;
-                self.scale_supplied = true;
             }
             "n_neighbors" => {
                 self.n_neighbors = value.extract()?;
@@ -333,11 +321,6 @@ impl ImputationOptions {
         if self.quantile_supplied && !matches!(method.as_str(), "mindet" | "minprob") {
             return Err(PyTypeError::new_err(
                 "`quantile` only applies to mindet/minprob imputation",
-            ));
-        }
-        if self.shift_supplied || self.scale_supplied {
-            return Err(PyTypeError::new_err(
-                "MinProb now follows imputeLCMD; use `tune_sigma` instead of legacy `shift`/`scale`",
             ));
         }
         if self.stochastic_supplied && !matches!(method.as_str(), "minprob" | "qrilc") {

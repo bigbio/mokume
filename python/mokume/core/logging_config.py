@@ -53,33 +53,3 @@ def initialize_logging(
     logger.info("Logging initialized at level %s", env_level.upper())
     if env_log_file:
         logger.info("Log file: %s", env_log_file)
-
-
-def get_log_file_path(base_dir: Optional[str] = None) -> str:
-    """
-    Get a default log file path based on the current date.
-
-    Parameters
-    ----------
-    base_dir : str, optional
-        Optional base directory for log files.
-
-    Returns
-    -------
-    str
-        A path to a log file.
-    """
-    import datetime
-
-    # Default to logs directory in current working directory
-    if base_dir is None:
-        base_dir = os.path.join(os.getcwd(), "logs")
-
-    # Create logs directory if it doesn't exist
-    os.makedirs(base_dir, exist_ok=True)
-
-    # Create log file name based on current date
-    date_str = datetime.datetime.now().strftime("%Y-%m-%d")
-    log_file = os.path.join(base_dir, f"mokume_{date_str}.log")
-
-    return log_file

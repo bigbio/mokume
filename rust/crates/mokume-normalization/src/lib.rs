@@ -16,12 +16,6 @@ pub use sample::{
     parse_sample_normalization_method, tmm_norm_factors,
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NormalizationScale {
-    Linear,
-    Log2,
-}
-
 #[cfg(test)]
 mod tests {
     use super::{

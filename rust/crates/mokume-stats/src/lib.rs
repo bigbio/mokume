@@ -8,9 +8,3 @@
 
 pub mod batch;
 pub mod de;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MatrixOrientation {
-    ProteinsBySamples,
-    SamplesByProteins,
-}

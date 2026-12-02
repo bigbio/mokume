@@ -249,20 +249,6 @@ class QpxDataset:
             )
         setattr(self, level, data)
 
-    def is_lazy(self, level: str) -> bool:
-        """Check if a data level is lazy (DuckDB-backed).
-
-        Parameters
-        ----------
-        level : str
-            Data level name.
-
-        Returns
-        -------
-        bool
-        """
-        return _is_lazy(getattr(self, level, None))
-
     @property
     def populated_levels(self) -> List[str]:
         """Return names of data levels that have been populated."""
@@ -271,11 +257,6 @@ class QpxDataset:
             if getattr(self, name) is not None:
                 levels.append(name)
         return levels
-
-    @property
-    def lazy_levels(self) -> List[str]:
-        """Return names of data levels that are lazy (DuckDB-backed)."""
-        return [name for name in self._VALID_LEVELS if self.is_lazy(name)]
 
     # ------------------------------------------------------------------
     # Materialization
@@ -371,76 +352,6 @@ class QpxDataset:
             values=value_col,
             aggfunc="first",
         )
-
-    def to_long_format(
-        self,
-        level: str = "proteins",
-    ) -> pd.DataFrame:
-        """Return a data level in long format (copy).
-
-        Parameters
-        ----------
-        level : str
-            Data level to return.
-
-        Returns
-        -------
-        pd.DataFrame
-            Copy of the level's DataFrame.
-        """
-        df = self.get_level(level)
-        if df is None:
-            raise ValueError(f"Data level '{level}' is not populated")
-        return df.copy()
-
-    def peptide_protein_map(self) -> pd.DataFrame:
-        """Return a peptide-to-protein mapping table.
-
-        Uses the first available level that has both ProteinName and
-        a peptide column.
-
-        Returns
-        -------
-        pd.DataFrame
-            DataFrame with ProteinName and peptide columns.
-        """
-        from mokume.core.constants import PEPTIDE_CANONICAL, PEPTIDE_SEQUENCE
-
-        for level_name in ("peptides", "features", "psms"):
-            raw = self.get_level_raw(level_name)
-            if raw is None:
-                continue
-
-            # Get column names (works for both DataFrame and LazyFrame)
-            cols = raw.columns
-            pep_col = None
-            if PEPTIDE_CANONICAL in cols:
-                pep_col = PEPTIDE_CANONICAL
-            elif PEPTIDE_SEQUENCE in cols:
-                pep_col = PEPTIDE_SEQUENCE
-
-            if pep_col and PROTEIN_NAME in cols:
-                df = self.get_level(level_name)  # materialize if needed
-                return df[[PROTEIN_NAME, pep_col]].drop_duplicates()
-
-        raise ValueError("No data level with protein and peptide columns found")
-
-    def sample_metadata(self) -> pd.DataFrame:
-        """Return sample metadata.
-
-        Returns
-        -------
-        pd.DataFrame
-            Sample metadata DataFrame.
-
-        Raises
-        ------
-        ValueError
-            If sample_info is not populated.
-        """
-        if self.sample_info is None:
-            raise ValueError("sample_info is not populated")
-        return self.sample_info.copy()
 
     # ------------------------------------------------------------------
     # Subsetting

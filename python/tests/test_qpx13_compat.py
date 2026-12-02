@@ -110,7 +110,7 @@ def test_struct_score_requires_layout(tmp_path, layout, name, error):
         qpx_feature.Feature(str(path), builder)
 
 
-@pytest.mark.parametrize("value", [None, float("inf"), float("nan")])
+@pytest.mark.parametrize("value", [float("inf"), float("nan")])
 def test_struct_score_invalid_field(tmp_path, value):
     """Struct score invalid field."""
     path = tmp_path / "struct.parquet"
@@ -118,19 +118,24 @@ def test_struct_score_invalid_field(tmp_path, value):
     builder = qpx_feature.SQLFilterBuilder(
         named_score_name="quality", named_score_threshold=0.5
     )
-    with pytest.raises(ValueError, match="null or non-finite"):
+    with pytest.raises(ValueError, match="non-finite"):
         qpx_feature.Feature(str(path), builder)
 
 
-def test_null_struct_is_missing_score(tmp_path):
-    """Null struct is missing score."""
+@pytest.mark.parametrize("missing", [None, {"quality": None, "qvalue": 0.01}])
+def test_null_struct_or_field_is_missing_score(tmp_path, caplog, missing):
+    """A null struct or a null field is a row without the score."""
     path = tmp_path / "struct.parquet"
-    _qpx13_scores(path, [{"quality": 0.9, "qvalue": 0.01}, None])
+    _qpx13_scores(path, [{"quality": 0.9, "qvalue": 0.01}, missing])
     builder = qpx_feature.SQLFilterBuilder(
         named_score_name="quality", named_score_threshold=0.5
     )
-    feature = qpx_feature.Feature(str(path), builder)
+    with caplog.at_level("INFO"):
+        feature = qpx_feature.Feature(str(path), builder)
     try:
+        assert (
+            "Dropped 1 QPX feature rows because score 'quality' is null" in caplog.text
+        )
         assert len(feature.get_report_from_database(feature.samples)) == 1
     finally:
         feature.parquet_db.close()

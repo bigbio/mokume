@@ -626,9 +626,8 @@ fn selected_score_value(
     match scores {
         ScoreColumn::List(array) => named_score_value(array, row, name),
         ScoreColumn::Scalar(array, higher_better, parent) => {
-            if parent.is_some_and(|parent| parent.is_null(row))
-                || (parent.is_none() && array.is_null(row))
-            {
+            // A null field, like a null struct, is a row without the score.
+            if parent.is_some_and(|parent| parent.is_null(row)) || array.is_null(row) {
                 return Ok(None);
             }
             Ok(Some(QpxScoreValue {
@@ -1368,11 +1367,26 @@ mod tests {
     }
 
     #[test]
+    fn struct_null_field_is_missing_score() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("scores.parquet");
+        write_scores(&path, &[score_batch(None)?], true)?;
+        let mut reader = QpxParquetReader::open(&path, 8, Some("quality"), false, false)?;
+        let batch = reader.next_raw_batch().ok_or("missing batch")??;
+        assert!(
+            super::flatten_qpx_batch_with_score(&batch, "quality")?[0]
+                .selected_score
+                .is_none()
+        );
+        Ok(())
+    }
+
+    #[test]
     fn struct_scores_distinguish_null_parent_and_invalid_field()
     -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("scores.parquet");
-        for value in [None, Some(f32::INFINITY), Some(f32::NAN)] {
+        for value in [Some(f32::INFINITY), Some(f32::NAN)] {
             write_scores(&path, &[score_batch(value)?], true)?;
             let mut reader = QpxParquetReader::open(&path, 8, Some("quality"), false, false)?;
             let batch = reader.next_raw_batch().ok_or("missing batch")??;

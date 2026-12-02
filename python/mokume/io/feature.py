@@ -526,26 +526,21 @@ class Feature:
             )
 
     def _validate_scalar_score(self, name: str, expression: str) -> None:
-        """Null structs have no score; non-null structs must have a finite field."""
-        present = (
-            "additional_scores IS NOT NULL"
-            if expression.startswith("additional_scores.")
-            else f"{expression} IS NOT NULL"
-        )
+        """A null value, of the field or its whole struct, is a row without the score."""
         values = (
             self.parquet_db.table("parquet_db_raw")
-            .filter(present)
+            .filter(f"{expression} IS NOT NULL")
             .project(f"{expression} AS score_value")
         )
         count, invalid = values.aggregate(
-            "count(*), count(*) FILTER (WHERE score_value IS NULL OR NOT isfinite(score_value))"
+            "count(*), count(*) FILTER (WHERE NOT isfinite(score_value))"
         ).fetchall()[0]
         if not count:
             raise ValueError(
                 f"--filter-score found no non-null values for QPX score `{name}`"
             )
         if invalid:
-            raise ValueError(f"QPX score `{name}` contains null or non-finite values")
+            raise ValueError(f"QPX score `{name}` contains non-finite values")
 
     def _log_missing_named_scores(self, name: str) -> None:
         """Report raw feature rows discarded for having no requested score."""
@@ -553,11 +548,7 @@ class Feature:
         params = []
         if source is not None:
             expression, _ = source
-            missing = (
-                "additional_scores IS NULL"
-                if expression.startswith("additional_scores.")
-                else f"{expression} IS NULL"
-            )
+            missing = f"{expression} IS NULL"
         elif self._has_additional_scores:
             missing = (
                 "NOT EXISTS (SELECT 1 FROM UNNEST(additional_scores) AS item(score) "

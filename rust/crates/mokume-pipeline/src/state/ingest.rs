@@ -44,6 +44,7 @@ impl FeatureToProteinState {
             quantile_bounds: HashMap::new(),
             cv_dropped: HashSet::new(),
             replicate_agreement_wipes_all: false,
+            feature_rows: 0,
         })
     }
 
@@ -58,6 +59,7 @@ impl FeatureToProteinState {
         intensity_factors: Option<&IntensityFactors>,
         deferred: Option<&mut Vec<IngestRecord>>,
     ) -> Result<()> {
+        self.feature_rows += u64::from(feature.row_start);
         // ReplicateAgreementFilter degeneracy (Python `intensity.py:194-242` under
         // the per-sample pipeline): `min_replicate_agreement > 1` drops every row
         // because the per-sample `nunique(SampleID)` is always 1. No feature is
@@ -245,6 +247,7 @@ impl FeatureToProteinState {
             intensity,
             charge: feature.charge,
             transferred: feature.transferred,
+            row: self.feature_rows,
         })
     }
 

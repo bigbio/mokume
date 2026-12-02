@@ -274,8 +274,20 @@ pub(crate) fn dataset_sample_normalization_method(
     ) {
         return Ok(None);
     }
+    let method = parse_sample_normalization_method(&config.normalization.sample_method)?;
+    if config.quantification == QuantMethod::VrefMedian {
+        // Only the per-sample factors applied at ingest reach feature rows.
+        return match method {
+            None
+            | Some(SampleNormalizationMethod::GlobalMedian)
+            | Some(SampleNormalizationMethod::ConditionMedian) => Ok(None),
+            Some(_) => Err(invalid_input(
+                "vref-median accepts global-median, condition-median or no sample normalization",
+            )),
+        };
+    }
     Ok(
-        match parse_sample_normalization_method(&config.normalization.sample_method)? {
+        match method {
             Some(
                 method @ (SampleNormalizationMethod::Quantile
                 | SampleNormalizationMethod::Rlr

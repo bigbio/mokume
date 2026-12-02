@@ -8,6 +8,7 @@ use crate::{
     File, HashMap, HashSet, ImputationConfig, MokumeError, OutputFormat, Path, ProteinId, Result,
     SampleId, SdrfTable, StringIdRegistry, WriterBuilder, coverage_filtered_proteins,
     create_parent_dir, csv_error, format_float, imputed_values, invalid_input, matrix,
+    median_finite,
 };
 
 #[derive(Debug)]
@@ -223,6 +224,56 @@ impl ProteinMatrix {
             |protein, sample| self.value(protein, sample),
         );
         Ok(())
+    }
+
+    /// Shift every sample so that its median over the kept proteins equals the
+    /// median of all sample medians. Linear values are centred in log2 space,
+    /// i.e. scaled by one factor per sample; log2 values are shifted directly.
+    pub(crate) fn apply_median_centering(&mut self, drop_empty_samples: bool, values_are_log2: bool) {
+        let to_log2 = move |value: f64| {
+            if values_are_log2 {
+                value.is_finite().then_some(value)
+            } else {
+                (value.is_finite() && value > 0.0).then(|| value.log2())
+            }
+        };
+        let proteins = self.allowed_proteins.iter().copied().collect::<Vec<_>>();
+        let samples = self
+            .sample_columns(drop_empty_samples)
+            .into_iter()
+            .map(|(sample, _)| sample)
+            .collect::<Vec<_>>();
+        let mut medians = Vec::with_capacity(samples.len());
+        for sample in samples {
+            let mut column = proteins
+                .iter()
+                .filter_map(|&protein| self.value(protein, sample).and_then(to_log2))
+                .collect::<Vec<_>>();
+            if let Some(median) = median_finite(&mut column) {
+                medians.push((sample, median));
+            }
+        }
+        let mut sample_medians = medians.iter().map(|(_, median)| *median).collect();
+        let Some(target) = median_finite(&mut sample_medians) else {
+            return;
+        };
+        for (sample, median) in medians {
+            let shift = target - median;
+            for &protein in &proteins {
+                let Some(value) = self.value(protein, sample) else {
+                    continue;
+                };
+                if to_log2(value).is_none() {
+                    continue;
+                }
+                let centred = if values_are_log2 {
+                    value + shift
+                } else {
+                    value * shift.exp2()
+                };
+                self.set_value(protein, sample, centred);
+            }
+        }
     }
 
     pub(crate) fn apply_imputation(

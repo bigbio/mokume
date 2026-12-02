@@ -408,6 +408,9 @@ fn apply_protein_postprocessing(
         matrix.apply_irs(sdrf, raw_sdrf, &config.irs)?;
     }
     let values_are_log2 = matches!(config.quantification, QuantMethod::Abd | QuantMethod::Ratio);
+    if config.normalization.protein_median_center {
+        matrix.apply_median_centering(drop_empty_samples, values_are_log2);
+    }
     if let Some(threshold) = config.sample_correlation_threshold {
         matrix.apply_sample_correlation_filter(
             sdrf,
@@ -454,6 +457,7 @@ fn missing_protein_value(config: &FeatureToProteinsConfig) -> Result<Option<f64>
         | QuantMethod::Abd
         | QuantMethod::MaxLfq
         | QuantMethod::Ratio
+        | QuantMethod::VrefMedian
         | QuantMethod::Pibaq => None,
     })
 }

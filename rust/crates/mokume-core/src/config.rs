@@ -392,6 +392,11 @@ pub struct NormalizationConfig {
     pub run_method: String,
     pub sample_method: String,
     pub normalization_proteins: Option<PathBuf>,
+    /// After protein aggregation (and IRS, when enabled), shift each sample so
+    /// its median over the quantified proteins equals the median of all sample
+    /// medians (`--protein-median-center`).
+    #[serde(default)]
+    pub protein_median_center: bool,
 }
 
 impl Default for NormalizationConfig {
@@ -400,6 +405,7 @@ impl Default for NormalizationConfig {
             run_method: "median".to_string(),
             sample_method: "globalmedian".to_string(),
             normalization_proteins: None,
+            protein_median_center: false,
         }
     }
 }

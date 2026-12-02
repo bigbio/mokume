@@ -18,6 +18,7 @@ _ALLOWED = {
         "parquet msstats psm output sdrf run quant_method min_aa "
         "min_unique filter_protein_fdr transferred_features transferred_weight "
         "keep_contaminants run_normalization sample_normalization normalization_proteins "
+        "protein_median_center "
         "fasta pibaq_enzyme pibaq_max_aa pibaq_missed_cleavages "
         "pibaq_min_shared pibaq_families pibaq_min_anchors "
         "pibaq_shared pibaq_family_rows pibaq_evidence "
@@ -75,7 +76,7 @@ _BOOLEAN = {
     "features2proteins": set(
         "keep_contaminants batch_correction batch_nonparametric "
         "batch_mean_only irs irs_remove_reference de_precision_weights stabilize "
-        "directlfq_no_sample_normalization".split()
+        "directlfq_no_sample_normalization protein_median_center".split()
     ),
     "peptides2protein": {"normalize", "tpa", "ruler", "stabilize"},
     "correct-batches": {"export_anndata"},

@@ -75,7 +75,7 @@ so it cannot be combined with `drop`, and it is unavailable for MSstats input.
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `--quant-method` | `maxlfq` | Method: maxlfq, directlfq, pibaq, `top<N>`, sum, median, ratio, abd, intensity, peptide-count, spectral-count |
+| `--quant-method` | `maxlfq` | Method: maxlfq, directlfq, pibaq, `top<N>`, sum, median, ratio, vref-median, abd, intensity, peptide-count, spectral-count |
 | `--maxlfq-min-ratio-count` | `2` | Minimum shared peptide species per sample pair (MaxLFQ only) |
 | `--stabilize` | off | Enable overlap-dependent large-ratio stabilization (MaxLFQ only; may worsen some ratios) |
 | `-f/--fasta` | none | FASTA file (required for piBAQ) |
@@ -104,6 +104,7 @@ so it cannot be combined with `drop`, and it is unavailable for MSstats input.
 | `--run-normalization` | method-dependent | Run-level: median, mean, max, global, max-min, iqr, none |
 | `--sample-normalization` | method-dependent | Sample-level: global-median, condition-median, hierarchical, quantile, median-center, mean-center, rlr, loess, tmm, none |
 | `--normalization-proteins` | none | Protein-ID file for applicable intensity normalizers; unavailable for directlfq, ratio, peptide-count, and spectral-count |
+| `--protein-median-center` | off | After aggregation and IRS, scale each sample so its median over proteins equals the median of all sample medians |
 
 DirectLFQ and Ratio manage normalization internally. `peptide-count` and
 `spectral-count` count evidence identities and do not use intensity
@@ -114,6 +115,9 @@ passing a non-`none` value is rejected. Other methods default to `median` /
 `--normalization-proteins` is given): the median of a sample's detected features
 moves with detection depth, match-between-runs transfers and spike-in
 composition, while hierarchical alignment compares the peptides that samples share.
+`vref-median` accepts only `global-median` (default), `condition-median` or
+`none` as sample normalization, because it centres every PSM on its own
+channels before aggregating.
 
 ### IRS (Multi-Plex TMT)
 

@@ -314,6 +314,7 @@ fn features2peptides_default_patterns_drop_contam_prefix() -> Result<(), Box<dyn
                 "ENTRAP".to_owned(),
                 "DECOY".to_owned(),
             ],
+            min_unique_peptides: 2,
             ..ProteinFilterConfig::default()
         },
         ..gated_filter_pipeline()

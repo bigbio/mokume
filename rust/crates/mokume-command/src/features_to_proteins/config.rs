@@ -261,20 +261,6 @@ fn validate_normalization_options(
     run_normalization: &str,
     sample_normalization: &str,
 ) -> mokume_core::Result<()> {
-    // vref-median centres every feature row on its own channels, so only
-    // per-sample scale factors applied to the features carry over; methods that
-    // rewrite peptide cells have nothing to act on.
-    if method == QuantMethod::VrefMedian
-        && !matches!(
-            sample_normalization.to_ascii_lowercase().as_str(),
-            "none" | "globalmedian" | "conditionmedian"
-        )
-    {
-        return Err(invalid_input(
-            "vref-median accepts --sample-normalization global-median, condition-median or none; \
-             use --protein-median-center to centre the protein matrix",
-        ));
-    }
     if args.normalization_proteins.is_some()
         && !matches!(
             sample_normalization.to_ascii_lowercase().as_str(),

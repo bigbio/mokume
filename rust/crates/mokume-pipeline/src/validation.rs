@@ -282,7 +282,8 @@ pub(crate) fn dataset_sample_normalization_method(
             | Some(SampleNormalizationMethod::GlobalMedian)
             | Some(SampleNormalizationMethod::ConditionMedian) => Ok(None),
             Some(_) => Err(invalid_input(
-                "vref-median accepts global-median, condition-median or no sample normalization",
+                "vref-median accepts global-median, condition-median or no sample \
+                 normalization; use --protein-median-center to centre the protein matrix",
             )),
         };
     }

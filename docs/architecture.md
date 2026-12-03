@@ -6,9 +6,8 @@ command, and the Python periphery. It does not ship a separate Rust executable.
 
 For Rust-backed commands, computed values are single-sourced in the kernel.
 Plotting, interactive reports, and piBAQ QC read the tables the kernel writes;
-TissueMap derives a downstream atlas from QPX outputs. Explicit Python-only
-method fallbacks compute capabilities that the kernel does not provide. These
-periphery and fallback paths are documented separately below.
+TissueMap derives a downstream atlas from QPX outputs. These periphery paths are
+documented separately below.
 
 ## The Rust wheel
 
@@ -77,10 +76,8 @@ and Python API:
 
 Plotting and reporting render kernel tables without re-running the
 kernel-supported computation. TissueMap performs its documented downstream
-analysis, while the `missforest` imputer is an explicit fallback for an operation
-the kernel does not provide (see
-[Rust Wheel](rust-wheel.md), [Python Periphery](periphery/index.md), and
-[Analysis Fallbacks](periphery/analysis-fallbacks.md)).
+analysis and calls the Rust kernel for imputation and ComBat (see
+[Rust Wheel](rust-wheel.md) and [Python Periphery](periphery/index.md)).
 
 piBAQ is a deliberate cross-language path within the base wheel: Python reads the
 installed pyOpenMS `ProteaseDB` and digests the FASTA, PyO3 transfers the complete

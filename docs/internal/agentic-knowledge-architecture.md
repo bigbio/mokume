@@ -74,8 +74,7 @@ cannot bypass policy by directly calling the execution tool.
 ## Evaluation
 
 The service calls the default wheel's Rust matrix APIs for normalization,
-native imputation, and differential expression. `missforest` remains the
-documented Python fallback. Each round writes candidate DE tables and a strict
+imputation, differential expression, and adaptive FDR. Each round writes candidate DE tables and a strict
 JSON audit artifact containing the knowledge fingerprint, evidence references,
 confidence, limitations, diagnostics, input scale, measurements, and cache
 statistics. Exploratory rounds also write a signed-call method-sensitivity table.

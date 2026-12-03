@@ -39,10 +39,8 @@ mokume uses optional dependencies for the periphery commands:
     ```
 
     Enables `mokume plot tsne`, `mokume plot pca`, `mokume plot de`, the piBAQ
-    QC report, `mokume interactive-report`, the QC / workflow-comparison
-    reports, and the pure-Python method fallback the Rust kernel does not
-    reproduce — `mokume.impute(method="missforest")` (numpy, pandas, scipy,
-    scikit-learn, matplotlib, seaborn, plotly).
+    QC report, `mokume interactive-report`, and the QC / workflow-comparison
+    reports (numpy, pandas, scipy, scikit-learn, matplotlib, seaborn, plotly).
 
 === "TissueMap"
 
@@ -52,7 +50,7 @@ mokume uses optional dependencies for the periphery commands:
 
     Enables `mokume tissuemap` for per-dataset tissue atlas analysis, including
     AdaTiSS tissue-specificity scoring, embeddings, and atlas plots (scanpy,
-    anndata, umap-learn, combat, matplotlib, seaborn, pyarrow).
+    anndata, umap-learn, matplotlib, seaborn, pyarrow).
 
 === "Mokume Plugin"
 
@@ -116,11 +114,8 @@ pip install ./rust
 - Periphery extras select additional packages such as scipy, scikit-learn,
   pyarrow, plotly, scanpy, and friends for the commands that need them
 - The quantification methods (DirectLFQ, MaxLFQ, piBAQ), ComBat batch correction,
-  DE methods (limma, DEqMS, proDA, LimROTS, ROTS), and most imputation methods
+  DE methods (limma, DEqMS, proDA, LimROTS, ROTS), and the imputation methods
   run in the **native Rust kernel** — no R or rpy2 required. ComBat is
-  oracle-verified against inmoose
-- A method stays in the Python periphery because the kernel cannot reproduce
-  it cross-language: the `missforest` imputer (`mokume.impute`), in the
-  `analysis` extra
+  checked against Bioconductor sva 3.58.0
 - The Mokume Plugin requires an agent host plus `mokume[plugin]`; its bundled
   stdio MCP server is started by the host and calls the local Rust-backed wheel

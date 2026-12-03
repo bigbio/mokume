@@ -10,7 +10,7 @@ The Rust-native compute commands and Python periphery commands exposed by
 
 ## [Python API (wheel)](python-api.md)
 
-The thin `pip install mokume` wheel: the in-process compute wrappers (`mokume.features2proteins(...)`, `mokume.run([...])`, ...) and the Python periphery functions (t-SNE, tissue maps, DE plots, interactive reports, QC, the missforest fallback).
+The thin `pip install mokume` wheel: the in-process compute wrappers (`mokume.features2proteins(...)`, `mokume.run([...])`, ...) and the Python periphery functions (t-SNE, tissue maps, DE plots, interactive reports, QC).
 
 ## [Computed Values](computed-values.md)
 

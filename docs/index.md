@@ -40,7 +40,7 @@ and an installed `mokume` console command.
 
     ---
 
-    Remove technical variation while preserving biological signal using native Rust ComBat (oracle-verified vs inmoose).
+    Remove technical variation while preserving biological signal using native Rust ComBat (checked against Bioconductor sva).
 
     [:octicons-arrow-right-24: Batch correction](concepts/batch-correction.md)
 

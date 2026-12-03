@@ -96,48 +96,44 @@ ProteinName  SampleID            Condition     NormIntensity  PiBAQ    FamilyId 
 A0A075B6I0   PXD017834-Sample-1  Blood Plasma  34.218126      8.554531 A0A075B6I0 medium        1           12806.123706     0.002672  1.063371e+10 0.000018     0.226127    116531.957623
 ```
 
-## Normalizing piBAQ in Python
+## Normalized piBAQ columns
 
-The wheel exposes the piBAQ normalization step directly. `normalize_pibaq` takes a
-DataFrame with `ProteinName`, `SampleID`, `Condition`, and `PiBAQ` columns and adds
-the PRIDE/ProteomicsDB-normalized columns.
+`--normalize` appends the PRIDE/ProteomicsDB-normalized piBAQ columns:
+`PiBAQNorm` is the per-sample fraction, `PiBAQLog` is `10 + log10(PiBAQNorm)`,
+and `PiBAQPpb` is `PiBAQNorm * 1e8`.
+
+=== "CLI"
+
+    ```bash
+    mokume quantify peptides2protein \
+        --quant-method pibaq --normalize \
+        -f rust/tests/example/Homo-sapiens-uniprot-reviewed-contaminants-decoy-202210.fasta \
+        -p rust/tests/example/PXD017834-peptides.csv \
+        -o proteins_pibaq_normalized.tsv
+    ```
 
 === "Python (wheel)"
 
     ```python
-    import pandas as pd
-    from mokume.quantification import normalize_pibaq
+    import mokume
 
-    df = pd.DataFrame(
-        {
-            "ProteinName": ["P1", "P2", "P3"],
-            "SampleID": ["s1", "s1", "s1"],
-            "Condition": ["ctrl", "ctrl", "ctrl"],
-            "PiBAQ": [10.0, 30.0, 60.0],
-        }
+    mokume.peptides2protein(
+        quant_method="pibaq",
+        normalize=True,
+        fasta="rust/tests/example/Homo-sapiens-uniprot-reviewed-contaminants-decoy-202210.fasta",
+        peptides="rust/tests/example/PXD017834-peptides.csv",
+        output="proteins_pibaq_normalized.tsv",
     )
-    result = normalize_pibaq(df)
-    print(result[["ProteinName", "PiBAQ", "PiBAQNorm", "PiBAQLog", "PiBAQPpb"]])
     ```
 
-    Output — `PiBAQNorm` is the per-sample fraction, `PiBAQLog` is
-    `10 + log10(PiBAQNorm)`, and `PiBAQPpb` is `PiBAQNorm * 1e8`:
-
-    ```text
-      ProteinName  PiBAQ  PiBAQNorm  PiBAQLog    PiBAQPpb
-    0          P1   10.0        0.1  9.000000  10000000.0
-    1          P2   30.0        0.3  9.477121  30000000.0
-    2          P3   60.0        0.6  9.778151  60000000.0
-    ```
-
-    The full end-to-end function `mokume.quantification.peptides_to_protein`
-    (FASTA + peptide table -> absolute table with an optional QC-report PDF) is
-    the machinery behind the `peptides2protein` command; drive it through the CLI
-    or wheel wrapper shown above rather than calling it directly.
+The end-to-end function `mokume.quantification.peptides_to_protein` (FASTA +
+peptide table -> absolute table with an optional QC-report PDF) is the machinery
+behind the `peptides2protein` command; drive it through the CLI or wheel wrapper
+shown above rather than calling it directly.
 
 ## Computed columns
 
-`peptides2protein --quant-method pibaq --tpa --ruler` produces these columns. The
+`peptides2protein --quant-method pibaq --normalize --tpa --ruler` produces these columns. The
 `EvidenceLevel` records the strength of member-resolving anchor evidence.
 `family_only` means that no family member reaches the minimum anchor threshold;
 shared signal is split equally rather than duplicated across the family.

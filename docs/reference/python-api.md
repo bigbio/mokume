@@ -4,17 +4,16 @@
 kernel, in the PyO3/maturin layout used by projects such as polars and
 pydantic-core (Python imports a compiled Rust extension). Its
 kernel-supported compute runs in-process through the `mokume._mokume` extension;
-plotting and reporting read the kernel's tables, TissueMap derives downstream
-atlas outputs from QPX data, and explicitly documented Python-only fallbacks
-compute operations the kernel does not provide.
+plotting and reporting read the kernel's tables, and TissueMap derives
+downstream atlas outputs from QPX data.
 
 The package has two layers:
 
 - **Compute wrappers** — full commands such as `mokume.features2proteins(...)`
   plus matrix-level `normalize_matrix`, `impute_matrix`, and
   `differential_expression` calls. They run **in-process, with no subprocess**.
-- **Periphery and fallbacks** — plotting, tissue maps, DE plots, interactive
-  reports, piBAQ QC, and explicit pure-Python fallbacks such as `missforest`.
+- **Periphery** — plotting, tissue maps, DE plots, interactive reports, and
+  piBAQ QC.
   These live in `mokume.commands.*` / `mokume.reports.*` and are reached through
   the ergonomic wrappers below. Each needs an
   [install extra](#install-extras).
@@ -131,7 +130,9 @@ de_rows = mokume.differential_expression(
 
 `normalize_matrix` supports `none`, `median`, `mean`, `quantile`, `rlr`,
 `loess`, `hierarchical`, and `tmm`. `impute_matrix` supports every native Rust
-imputer; `missforest` remains the explicit Python fallback. The DE call supports
+imputer, and `mokume.impute(matrix, method, output=None, **options)` applies it
+to a wide protein-matrix CSV path or DataFrame (rows are proteins, columns are
+samples), returning the imputed DataFrame and writing `output` if given. The DE call supports
 `limma`, `deqms`, `rots`, `limrots`, `proda`, and `ensemble`, returning a list
 of dictionaries with the same result-column names as the corresponding command
 table. Because matrix-level DE has no quantification context, it requires a
@@ -149,8 +150,7 @@ cell and `None` elsewhere, as written by `--export-precision`.
 
 The plotting and reporting periphery reads the tables the kernel wrote without
 recomputing them, so the cells in its plots match the kernel output. TissueMap
-derives downstream atlas outputs from QPX data, while explicit fallbacks compute
-operations unsupported by the Rust kernel. Each command lives in
+derives downstream atlas outputs from QPX data. Each command lives in
 `mokume.commands.<name>` with a `main(argv)` entry point, is routed by the
 unified `mokume` console command, and usually has an ergonomic wrapper on the
 top-level package.
@@ -214,17 +214,6 @@ Both need the `analysis` extra. `qc_report` also accepts `highlight_genes` and t
 optional `peptides`, `unnormalized_peptides` and `unimputed_matrix` exports
 (see [Visualization](../periphery/visualization.md#single-matrix-qc-report)).
 
-### Pure-Python method fallback
-
-A method not reproducible bit-for-bit in the Rust kernel: the kernel's `features2proteins` errors point here (needs the `analysis` extra):
-
-```python
-# missforest — wraps scikit-learn's IterativeImputer
-mokume.impute("proteins.csv", method="missforest", output="imputed.csv")
-```
-
-`mokume.impute` also reaches every other supported method (`knn`, `minprob`, `qrilc`, ...); it accepts a wide protein-matrix CSV path or a DataFrame and returns the imputed DataFrame, writing `output` if given.
-
 ### Runtime piBAQ protease catalog
 
 ```python
@@ -246,7 +235,7 @@ periphery command you run:
 
 ```bash
 pip install mokume                 # compute kernel + Python API
-pip install "mokume[analysis]"     # + plots, reports, QC, comparison, and missforest
+pip install "mokume[analysis]"     # + plots, reports, QC, and workflow comparison
 pip install "mokume[tissuemap]"    # + per-dataset tissue proteome analysis
 pip install "mokume[plugin]"       # + local MCP service for the Mokume Plugin
 pip install "mokume[all]"          # everything
@@ -258,10 +247,9 @@ pip install "mokume[all]"          # everything
 | `mokume.peptides2protein_qc` | `analysis` | numpy, pandas, matplotlib, seaborn |
 | `mokume.de_plots` | `analysis` | numpy, pandas, matplotlib, seaborn, scikit-learn |
 | `mokume.interactive_report` | `analysis` | numpy, pandas, plotly |
-| `mokume.tissuemap` | `tissuemap` | scanpy, anndata, umap-learn, combat, matplotlib, seaborn, pyarrow |
+| `mokume.tissuemap` | `tissuemap` | scanpy, anndata, umap-learn, matplotlib, seaborn, pyarrow |
 | `mokume.qc_report` / `mokume.workflow_comparison` | `analysis` | numpy, pandas, scipy, scikit-learn |
-| `mokume.impute` | `analysis` | numpy, pandas, scipy, scikit-learn |
-| Mokume Plugin MCP service | `plugin` | mcp, numpy, pandas, scipy, scikit-learn, statsmodels, PyYAML |
+| Mokume Plugin MCP service | `plugin` | mcp, numpy, pandas, scipy, scikit-learn, PyYAML |
 
 The exact dependency lists are declared in `pyproject.toml`. DirectLFQ and ComBat
 are native Rust, while pyOpenMS-backed digestion is part of the base piBAQ path.

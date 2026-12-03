@@ -1,39 +1,14 @@
-# Analysis Fallbacks
+# QC and Comparison Reports
 
-A handful of methods stay **Python-only**: the Rust kernel does not reproduce
-them, so the wheel ships them and the kernel's errors point here. They all live
-in the `analysis` extra:
+Two HTML reports summarize protein matrices the kernel wrote. Both live in the
+`analysis` extra:
 
 ```bash
 pip install "mokume[analysis]"   # numpy, pandas, scipy, scikit-learn
 ```
 
-This page covers the three `analysis`-extra entry points:
-
-- `mokume.impute(method='missforest')` — the scikit-learn imputer
 - `mokume.qc_report` — single-matrix QC HTML report
 - `mokume.workflow_comparison` — multi-workflow comparison HTML report
-
-## `mokume.impute(method=...)` — missforest
-
-The Python imputer, reaching `missforest` (which the Rust kernel does not
-reproduce) plus every other supported method. `matrix` is a wide protein matrix
-CSV or DataFrame; it writes `output` if given and returns the imputed DataFrame.
-
-```python
-import mokume
-
-mokume.impute("proteins.csv", method="missforest", output="imputed.csv")
-```
-
-!!! warning "missforest is wheel-only"
-    `missforest` wraps scikit-learn's `IterativeImputer`, driven by
-    `RandomForestRegressor`. Its output is the artifact of sklearn's exact
-    tree-building internals **plus** its RNG — the model differs structurally,
-    not just in RNG draws, so no cross-language tolerance tier is reachable (a
-    Rust ML crate would not align either). The Rust `features2proteins` CLI does
-    not advertise `missforest`; call `mokume.impute(..., method="missforest")`
-    from the Python analysis periphery instead.
 
 ## `mokume.qc_report` — single-matrix QC report
 
@@ -71,13 +46,8 @@ mokume.workflow_comparison(
 )
 ```
 
-## Why these are Python-only
+## Why these stay in Python
 
 The QC and workflow-comparison reports were never a Rust porting target — they
 summarize and visualize the kernel's output rather than computing the
-single-sourced numbers. `missforest` is different: it is a genuine computation
-method whose **RNG / estimator internals cannot be matched cross-language**
-(scikit-learn's exact tree internals plus RNG). Rather than reproduce a method
-unfaithfully, the Rust kernel fails fast with a `NotImplemented` error that
-points here, so a requested method never looks applied when it is not. Install
-the `analysis` extra and run the wheel fallback on the kernel's output matrix.
+single-sourced numbers.

@@ -9,8 +9,7 @@ in the PyO3/maturin layout used by projects such as polars and pydantic-core
   `crates/` and is exposed in-process through the compiled `mokume._mokume`
   extension that maturin builds from `crates/mokume-py`.
 - The periphery lives here in `mokume/commands/`. Plotting and reporting consume
-  kernel tables, TissueMap derives downstream atlas outputs from QPX data, and
-  explicit Python-only fallbacks handle operations the kernel does not provide.
+  kernel tables, and TissueMap derives downstream atlas outputs from QPX data.
 
 The wheel also installs a `mokume` console command. Both that command and the
 Python API run the compiled extension in-process; the periphery is reached only
@@ -20,7 +19,7 @@ through this wheel.
 
 ```bash
 pip install mokume              # compute kernel + Python API
-pip install "mokume[analysis]"  # + plots, reports, QC, comparison, and missforest
+pip install "mokume[analysis]"  # + plots, reports, QC, and workflow comparison
 pip install "mokume[tissuemap]" # + per-dataset tissue proteome analysis
 pip install "mokume[plugin]"    # + local MCP service
 pip install "mokume[all]"       # everything
@@ -64,6 +63,9 @@ rows = mokume.differential_expression(
 )
 ```
 
+`mokume.impute(matrix, method, output=None, **options)` runs the same imputation
+on a wide protein-matrix CSV or DataFrame and returns a DataFrame.
+
 ## Periphery commands
 
 Each lives in `mokume.commands.<name>` with a `main(argv)` entry point, is
@@ -79,16 +81,14 @@ mokume.peptides2protein_qc(protein_table="proteins.tsv", qc_report="QC.pdf")
 mokume.de_plots(["--protein-matrix", "proteins.csv", "--outdir", "plots",
                  "--volcano", "--contrast", "c1", "A", "B", "de.csv"])
 
-# QC / comparison reports + the Python method fallbacks (analysis extra):
+# QC / comparison reports (analysis extra):
 mokume.qc_report(protein_matrix="proteins.csv", sdrf="x.sdrf.tsv", output="qc.html")
-mokume.impute("proteins.csv", method="missforest", output="imputed.csv")
 ```
 
 The plotting and reporting functions read the tables the kernel wrote without
 recomputing them. pyOpenMS is a base dependency (and itself installs numpy,
 pandas, and matplotlib): both piBAQ commands query its complete runtime protease
 catalog and pass the theoretical-peptide map into Rust.
-`impute(method="missforest")` remains an explicit Python fallback.
 
 | Command                       | Extra        | Third-party libraries                                  |
 | ----------------------------- | ------------ | ------------------------------------------------------ |
@@ -96,11 +96,8 @@ catalog and pass the theoretical-peptide map into Rust.
 | `mokume.peptides2protein_qc`  | `analysis`   | numpy, pandas, matplotlib, seaborn                     |
 | `mokume.de_plots`             | `analysis`   | numpy, pandas, matplotlib, seaborn, scikit-learn       |
 | `mokume.interactive_report`   | `analysis`   | numpy, pandas, plotly                                  |
-| `mokume.tissuemap`            | `tissuemap`  | scanpy, anndata, umap-learn, combat, matplotlib, seaborn, pyarrow |
+| `mokume.tissuemap`            | `tissuemap`  | scanpy, anndata, umap-learn, matplotlib, seaborn, pyarrow |
 | `mokume.qc_report` / `mokume.workflow_comparison` | `analysis` | numpy, pandas, scipy, scikit-learn         |
-| `mokume.impute`                                   | `analysis` | numpy, pandas, scipy, scikit-learn         |
 
 The exact dependency lists are declared in `pyproject.toml`'s
-`[project.optional-dependencies]`. `mokume.impute(method="missforest")` reaches the
-Python imputer the Rust kernel does not reproduce (it wraps a scikit-learn
-estimator); the kernel's `features2proteins` errors point here.
+`[project.optional-dependencies]`.

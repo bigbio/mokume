@@ -420,7 +420,7 @@ mokume quantify features2proteins \
 
 ## Batch Correction
 
-ComBat runs as a native Rust kernel (oracle-verified vs inmoose), so no extra dependency is needed.
+ComBat runs as a native Rust kernel (checked against Bioconductor sva), so no extra dependency is needed.
 
 === "CLI"
 
@@ -624,17 +624,6 @@ mokume quantify features2proteins \
 Imputation tuning options are method-scoped: quantile applies to MinDet/MinProb,
 tune sigma and seed to MinProb/QRILC, and neighbour count to KNN/SeqKNN.
 Passing them to another method is rejected.
-
-!!! warning "`missforest` is Python analysis periphery"
-    `missforest` is not offered by the Rust compute command because it wraps
-    scikit-learn. Install the Rust-backed wheel's `analysis` dependencies and
-    call the Python API:
-
-    ```python
-    import mokume
-
-    mokume.impute("proteins.csv", method="missforest", output="imputed.csv")
-    ```
 
 ## Plots and Reports
 

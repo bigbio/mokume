@@ -39,7 +39,7 @@ the base wheel so piBAQ can use every protease in the runtime catalog. Optional
 analysis, tissue-map, and Plugin stacks remain extras:
 
 ```bash
-pip install "mokume[analysis]"   # plots, reports, QC, comparison, and missforest
+pip install "mokume[analysis]"   # plots, reports, QC, and workflow comparison
 pip install "mokume[tissuemap]"  # tissue-map + AnnData export
 pip install "mokume[plugin]"     # local MCP service for the Mokume Plugin
 pip install "mokume[all]"        # everything above

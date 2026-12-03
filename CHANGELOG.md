@@ -62,8 +62,11 @@ computation runs in the Rust kernel; the 0.1.0 Python computation API is removed
 - The 0.1.0 Python computation API: the `mokume.quantification` method classes
   (`TopNQuantification`, `MaxLFQQuantification`, ...), the
   `mokume.normalization` feature, peptide and protein normalizers,
-  `mokume.preprocessing`, `mokume.postprocessing`, `mokume.summarization` and
-  the `mokume_cli` entry point. The Rust kernel computes these steps; reach it
-  through the `mokume` command, keyword wrappers such as
-  `mokume.features2proteins(...)`, or the matrix-level `normalize_matrix`,
-  `impute_matrix` and `differential_expression` calls.
+  `mokume.imputation` (`impute_missing_values`), `mokume.model`, `mokume.data`,
+  `mokume.preprocessing`, `mokume.postprocessing`, `mokume.summarization`,
+  `mokume.core.write_queue` and the `mokume_cli` entry point. The Rust kernel
+  computes these steps; reach it through the `mokume` command, keyword wrappers
+  such as `mokume.features2proteins(...)`, or the matrix-level
+  `normalize_matrix`, `impute_matrix` and `differential_expression` calls.
+  `mokume.impute` runs the Rust imputers on a wide protein-matrix CSV or
+  DataFrame.

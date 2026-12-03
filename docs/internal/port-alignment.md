@@ -2,6 +2,8 @@
 
 > 状态:**已执行并归档**(2026-07-16)。本文档记录 mokume 中四个「参考实现在 R、内核重写在 Python」的组件与原 R 包的数值核对结果,数据、脚本、命令与结论均可复现。
 
+> 更新(2026-12-03,#132):Python 的 `adaptive_fdr` 模块(最后位于 `mokume.agentic.adaptive_fdr`)已删除。agentic 评估改调 `mokume._mokume.adjust_pvalues` / `estimate_pi0`(Rust `mokume-stats` 的 `de/correct.rs`),删除前核对过它与该模块的输出逐位一致,因此第 1、2 项的结论对 Rust 实现同样成立。
+
 移植件采用与否的判据不是「像」,而是:**逐行移植的必须数值一致,非逐行移植的必须如实标注、只声称同族/同量级/同方向**。本文档对四项分别给出裁决。
 
 ## 0. 复现环境与数据

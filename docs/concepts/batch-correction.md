@@ -11,7 +11,7 @@ Common sources include:
 - Different reagent lots
 - Multi-site studies with different labs
 
-mokume uses the **ComBat algorithm** to remove batch effects while preserving biological signal. ComBat is a native Rust implementation, oracle-verified against [inmoose](https://github.com/epigenelabs/inmoose) (~1e-6 / 1e-9). It needs no third-party Python dependency.
+mokume uses the **ComBat algorithm** to remove batch effects while preserving biological signal. ComBat is a native Rust implementation of Bioconductor [sva](https://bioconductor.org/packages/sva/) 3.58.0 `ComBat`, checked against its output to within 1e-9. It needs no third-party Python dependency.
 
 ## Key Concepts
 

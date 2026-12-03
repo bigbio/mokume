@@ -26,7 +26,7 @@ Quantifies proteins from normalized peptide data. Supports piBAQ (with TPA and P
 
 ### [correct-batches: Batch Correction](batch-correct.md)
 
-Standalone batch correction for already-quantified protein data. Combines multiple files and applies native Rust ComBat (oracle-verified vs inmoose) correction.
+Standalone batch correction for already-quantified protein data. Combines multiple files and applies native Rust ComBat (checked against Bioconductor sva) correction.
 
 ## Python periphery commands
 

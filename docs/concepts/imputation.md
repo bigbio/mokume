@@ -29,7 +29,6 @@ methods (MinProb / MinDet / QRILC) which assume log-normal intensities.
 |--------|---------|------------|
 | **Censored / MNAR** | `minprob`, `mindet`, `qrilc` | Missing values are systematically low |
 | **Local-similarity (MAR)** | `knn`, `seqknn` | Similar samples / proteins share intensity patterns |
-| **Iterative model (MAR)** | `missforest` | Missingness depends on observed values |
 | **Latent / matrix-completion** | `bpca`, `gms`, `impseq`, `impseqrob` | A low-rank structure underlies the matrix |
 
 ## Censored-Aware Methods
@@ -101,20 +100,6 @@ mokume quantify features2proteins -p data.parquet -o out.csv \
     --impute-method seqknn --impute-n-neighbors 5
 ```
 
-## Iterative Model Methods
-
-### missForest
-
-Random-forest-based iterative imputation (Stekhoven & Buehlmann 2011).
-Generally the most accurate of the MAR family but the slowest.
-
-!!! warning "Wheel-only"
-    `missforest` is **not** ported to the Rust kernel — it wraps scikit-learn's
-    `IterativeImputer` driven by `RandomForestRegressor`, whose tree-building and
-    RNG cannot be reproduced cross-language. The Rust compute CLI does not
-    advertise this method; use the wheel's Python analysis API:
-    `mokume.impute(matrix, method="missforest")` (`pip install mokume[analysis]`).
-
 ## Latent / Matrix-Completion Methods
 
 ### BPCA
@@ -162,10 +147,9 @@ graph TD
     B --> D{Need stochastic<br/>variance?}
     D -->|Yes| E[minprob / qrilc]
     D -->|No, deterministic| F[mindet]
-    C --> G{Sample size?}
-    G -->|Small| H[knn / seqknn]
-    G -->|Large| I[missforest]
-    G -->|Low-rank<br/>structure| J[bpca / impseq / impseqrob]
+    C --> G{Low-rank<br/>structure?}
+    G -->|No| H[knn / seqknn]
+    G -->|Yes| J[bpca / impseq / impseqrob]
 ```
 
 Practical defaults:
@@ -173,15 +157,13 @@ Practical defaults:
 - **DIA / DirectLFQ**: `mindet` (low missingness, mostly MNAR)
 - **DDA-LFQ**: `minprob` for biology-driven MNAR, `knn` for technical MAR
 - **TMT**: usually no imputation; if needed, `bpca` (MaxQuant) or `gms` (FragPipe) rank best in the OpDEA benchmark, otherwise `seqknn`
-- **Single-cell proteomics**: `knn` or `missforest`
+- **Single-cell proteomics**: `knn`
 
 ## Standalone API
 
-The wheel runs the kernel methods on a row-major linear-intensity matrix
-with `mokume.impute_matrix`, and the scikit-learn based methods (`knn`,
-`mean`, `median`, `seqknn` and the wheel-only `missforest`) on a wide
-protein matrix CSV (or DataFrame) with `mokume.impute`, available with
-`pip install mokume[analysis]`:
+The wheel runs the same methods outside the pipeline: `mokume.impute_matrix`
+takes a row-major linear-intensity matrix, and `mokume.impute` takes a wide
+protein matrix CSV (or DataFrame) and returns a DataFrame:
 
 ```python
 import mokume
@@ -191,11 +173,10 @@ filled = mokume.impute_matrix(values, "minprob", quantile=0.01, tune_sigma=1.0, 
 
 # Wide matrix: rows=proteins, columns=samples
 mokume.impute("proteins.csv", method="knn", n_neighbors=5, output="imputed.csv")
-mokume.impute("proteins.csv", method="missforest", output="imputed.csv")
 ```
 
-The same methods run inside the pipeline via `--impute-method <name>`,
-which is the single-sourced path for the kernel-ported imputers.
+Both take the method names and options of `--impute-method` and impute on the
+log2 scale, as the pipeline does.
 
 ## Caveats
 

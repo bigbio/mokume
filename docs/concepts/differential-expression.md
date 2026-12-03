@@ -123,7 +123,7 @@ Peptide counts are supplied automatically by the pipeline.
 
 The quadratic LOESS count prior needs at least four valid proteins. Fewer
 points, identical counts, or a non-finite trend caused by heavily tied counts
-use standard limma eBayes instead. The Python path logs this fallback.
+use standard limma eBayes instead.
 
 ### Precision weights
 

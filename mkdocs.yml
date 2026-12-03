@@ -135,7 +135,7 @@ nav:
       - periphery/index.md
       - Tissue Proteome Atlas: periphery/tissuemap.md
       - Visualization & Reports: periphery/visualization.md
-      - Analysis Fallbacks: periphery/analysis-fallbacks.md
+      - QC and Comparison Reports: periphery/analysis-fallbacks.md
   - Reference:
       - reference/index.md
       - CLI Reference: reference/cli.md

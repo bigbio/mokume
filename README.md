@@ -64,7 +64,7 @@ that runtime's complete protease catalog and passes the theoretical peptide map
 into the Rust kernel. Extras select Mokume's additional periphery stacks:
 
 ```bash
-pip install "mokume[analysis]"   # plots, reports, QC, comparison, and missforest
+pip install "mokume[analysis]"   # plots, reports, QC, and workflow comparison
 pip install "mokume[tissuemap]"  # tissue-specificity pipeline
 pip install "mokume[plugin]"     # local MCP service used by the Mokume Plugin
 pip install "mokume[all]"        # all Python periphery dependencies

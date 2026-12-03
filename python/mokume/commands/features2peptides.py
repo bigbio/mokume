@@ -158,9 +158,17 @@ def _resolved_filter_thresholds(
         )
     min_aa = ctx.params["min_aa"]
     min_unique = ctx.params["min_unique"]
-    if config is not None and not _command_line_value(ctx, "min_aa"):
+    if config is None:
+        return min_aa, min_unique
+    # An explicit threshold also sets the filter pipeline, whose MinPeptideFilter
+    # runs under --keep-shared-peptides too.
+    if _command_line_value(ctx, "min_aa"):
+        config.peptide.min_peptide_length = min_aa
+    else:
         min_aa = config.peptide.min_peptide_length
-    if config is not None and not _command_line_value(ctx, "min_unique"):
+    if _command_line_value(ctx, "min_unique"):
+        config.protein.min_unique_peptides = min_unique
+    else:
         min_unique = config.protein.min_unique_peptides
     return min_aa, min_unique
 

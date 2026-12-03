@@ -9,9 +9,8 @@
 # single `cp310-abi3` wheel per platform that runs on CPython 3.10+.
 #
 # This workflow only BUILDS wheels + an sdist and uploads them as artifacts (on
-# push / PR / tag / manual dispatch); it does not publish to PyPI. The
-# pure-Python `mokume-py` package is released by the separate `python-publish.yml`;
-# the Rust wheels here are left as downloadable artifacts for now.
+# push / PR / tag / manual dispatch); it does not publish to PyPI.
+# `rust-publish.yml` publishes the wheels when a GitHub Release is published.
 name: wheels
 
 on:

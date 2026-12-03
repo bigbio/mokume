@@ -1,7 +1,6 @@
 # maturin build backend: compiles the `mokume-py` PyO3 crate into the
 # `mokume._mokume` extension and packages it together with the Python source
-# under `python/mokume/` into a `pip install mokume` wheel (the separate
-# pure-Python distribution is named `mokume-py`; both import as `mokume`).
+# under `python/mokume/` into a `pip install mokume` wheel.
 [build-system]
 requires = ["maturin>=1.7,<2.0"]
 build-backend = "maturin"
@@ -119,8 +118,7 @@ exclude = ["python/**/__pycache__/**"]
 [tool.pylint.design]
 # Scientific code: dataclasses aggregate many fields, helper functions take many
 # tabular inputs, and analysis pipelines accumulate intermediates. The library
-# defaults (5 / 7 / 15) are too tight for the periphery commands. Mirrors the
-# upstream mokume package this periphery code was factored out of.
+# defaults (5 / 7 / 15) are too tight for the periphery commands.
 max-args = 6
 max-attributes = 25
 max-locals = 18
@@ -128,8 +126,8 @@ max-positional-arguments = 6
 
 [tool.pylint."MESSAGES CONTROL"]
 # C0114/0115/0116: missing module/class/function docstrings — covered by the
-# documentation policy. The three behavioural checks match the upstream mokume
-# package's .pylintrc.
+# documentation policy. The three behavioural checks match the pylint options
+# in `.codacy.yml`.
 disable = [
     "C0114",
     "C0115",

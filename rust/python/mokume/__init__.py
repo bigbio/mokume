@@ -19,7 +19,6 @@ reverse booleans. For full control, call :func:`run` with explicit argv.
 """
 
 import importlib
-import importlib.metadata
 import json
 import sys
 import warnings
@@ -39,21 +38,6 @@ _native_run_cli_with_pibaq_digest = getattr(
     _NATIVE_EXTENSION, "run_cli_with_pibaq_digest"
 )
 _native_run_with_pibaq_digest = getattr(_NATIVE_EXTENSION, "run_with_pibaq_digest")
-
-# `mokume` (this Rust kernel) and `mokume-py` (pure Python) both install the
-# `mokume` import package, so pip silently overwrites files when both are
-# present. Warn so the user keeps only one.
-try:
-    importlib.metadata.distribution("mokume-py")
-    warnings.warn(
-        "Both 'mokume' (Rust kernel) and 'mokume-py' (pure-Python) are installed; "
-        "they share the 'mokume' import name and overwrite each other's files. "
-        "Keep only one: uninstall the other (`pip uninstall mokume-py`).",
-        RuntimeWarning,
-        stacklevel=2,
-    )
-except importlib.metadata.PackageNotFoundError:
-    pass
 
 __all__ = [
     "version",

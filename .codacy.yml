@@ -20,7 +20,6 @@ engines:
 exclude_paths:
   - "docs/spec/**"
   - ".github/workflows/**"
-  - "python/tests/**"
   - "rust/tests/**"
   - "rust/crates/*/tests/**"
   - "benchmarks/*/scripts/**"

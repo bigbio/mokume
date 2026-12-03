@@ -154,6 +154,40 @@ fn canonical_kebab_case_values_map_to_internal_config() {
 }
 
 #[test]
+fn ratio_accepts_sdrf_reference_and_median_normalization() {
+    let cli = Cli::parse_from([
+        "mokume",
+        "quantify",
+        "features2proteins",
+        "-p",
+        "input.parquet",
+        "-o",
+        "protein.csv",
+        "-s",
+        "input.sdrf.tsv",
+        "--quant-method",
+        "ratio",
+        "--irs-sdrf-column",
+        "comment[label]",
+        "--irs-sdrf-value",
+        "SILAC light",
+        "--ratio-normalization",
+        "MEDIAN",
+    ]);
+    let config = match features_to_proteins_args(cli).into_config() {
+        Ok(config) => config,
+        Err(error) => panic!("expected a valid ratio config: {error}"),
+    };
+    assert!(!config.irs.enabled);
+    assert_eq!(config.irs.sdrf_column.as_deref(), Some("comment[label]"));
+    assert_eq!(
+        config.irs.sdrf_values.as_deref(),
+        Some(&["SILAC light".to_owned()][..])
+    );
+    assert_eq!(config.ratio.normalization, "median");
+}
+
+#[test]
 fn rejects_removed_ibaq_method_name() {
     let features = Cli::try_parse_from([
         "mokume",

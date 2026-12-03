@@ -93,15 +93,13 @@ fn validate_ratio_reference_options(args: &Features2ProteinsArgs) -> mokume_core
     if args.irs {
         return Err(invalid_input("Ratio quantification cannot also apply IRS"));
     }
-    if args.irs_sdrf_column.is_some()
-        || !args.irs_sdrf_value.is_empty()
-        || args.irs_stat.is_some()
+    if args.irs_stat.is_some()
         || args.irs_remove_reference
         || args.irs_plex_column.is_some()
         || args.irs_missing_reference.is_some()
     {
         return Err(invalid_input(
-            "Ratio accepts --irs-reference-sample or --irs-reference-regex; IRS-only options require --irs",
+            "Ratio accepts --irs-reference-sample, --irs-sdrf-column with --irs-sdrf-value, or --irs-reference-regex; IRS-only options require --irs",
         ));
     }
     Ok(())

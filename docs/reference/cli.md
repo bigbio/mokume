@@ -200,6 +200,12 @@ would no longer represent an integer evidence count.
 | Option | Default | Description |
 |--------|---------|-------------|
 | `--ratio-fraction-merge` | `mean` | Fraction merge strategy: mean or max |
+| `--ratio-normalization` | `none` | `median` subtracts each sample's median peptide log2 ratio before the protein median |
+
+Ratio takes its reference samples from `--irs-reference-sample`,
+`--irs-sdrf-column` with `--irs-sdrf-value`, `--irs-reference-regex`, or
+`characteristics[pooled sample]`, without `--irs`. Every plex needs a reference
+sample.
 
 ### Batch Correction
 

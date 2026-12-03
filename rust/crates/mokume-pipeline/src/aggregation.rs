@@ -183,6 +183,7 @@ pub(crate) struct RatioAggregation {
     /// authoritative SDRF map rather than re-parsing each sample name.
     pub(crate) sample_to_plex: HashMap<String, String>,
     pub(crate) fraction_merge: RatioFractionMerge,
+    pub(crate) normalization: RatioNormalization,
     pub(crate) min_unique_peptides: usize,
     /// Median log2 ratio per (protein, peptide, sample), reduced from `records`
     /// once ingest ends.
@@ -214,6 +215,16 @@ pub(crate) struct RatioPsm {
 pub(crate) enum RatioFractionMerge {
     Mean,
     Max,
+}
+
+/// Centring of each sample's peptide log2 ratios before the protein median.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RatioNormalization {
+    None,
+    /// Subtract the sample's median peptide log2 ratio, so a ratio offset shared
+    /// by the whole sample (a SILAC mixing error, a loading difference to the
+    /// reference channel) is removed.
+    Median,
 }
 
 #[derive(Debug, Default)]

@@ -420,6 +420,39 @@ mokume quantify features2proteins \
     Ratio quantification handles cross-plex normalization inherently via
     per-plex reference division. Combining it with `--irs` is rejected.
 
+## Ratio Quantification for SILAC
+
+A SILAC run is a plex of two or three channels. Ratio quantification gives each
+protein the median of its peptides' log2(channel / reference) within the run,
+so a peptide counts only when both channels were measured, and runs need no
+cross-run normalization.
+
+```bash
+mokume quantify features2proteins \
+    -p features.parquet -o ratios.csv -s experiment.sdrf.tsv \
+    --quant-method ratio \
+    --irs-sdrf-column "comment[label]" --irs-sdrf-value "SILAC light" \
+    --ratio-normalization median \
+    --min-unique 2
+```
+
+- The reference is the channel whose `comment[label]` is `SILAC light`. The
+  value is matched on the `NT=` name of an ontology cell such as
+  `NT=SILAC light;AC=PRIDE:0000326`. For label-swapped runs, choose the
+  reference by a condition column instead, for example
+  `--irs-sdrf-column "factor value[treatment]" --irs-sdrf-value control`.
+- A plex is the set of samples that share their data files, so fractions of one
+  SILAC experiment form one plex. Use `--irs-plex-column` when this does not
+  hold. Every plex needs a reference sample.
+- `--ratio-normalization median` subtracts each sample's median peptide log2
+  ratio, which removes the mixing error of the run (the same assumption as
+  MaxQuant's normalized ratios: most proteins do not change).
+- `--min-unique` counts the peptides with a ratio in the sample, like
+  MaxQuant's minimum ratio count.
+- The output holds log2 ratios. A label-swapped design gives every ratio
+  column the same condition, so `--de-contrast` cannot compare two groups of
+  these columns.
+
 ## Batch Correction
 
 ComBat runs as a native Rust kernel (oracle-verified vs inmoose), so no extra dependency is needed.

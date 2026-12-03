@@ -78,6 +78,10 @@ const OPTION_CONFLICTS: &[(&str, &str)] = &[
         "IRS-only options require --irs",
     ),
     (
+        "-p in.parquet --ratio-normalization median",
+        "--ratio-normalization only applies to --quant-method ratio",
+    ),
+    (
         "-p in.parquet --coverage-threshold 0.5",
         "coverage-threshold requires --sdrf option",
     ),

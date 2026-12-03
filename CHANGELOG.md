@@ -63,8 +63,22 @@ default distribution. The pure-Python implementation continues as `mokume-py`.
   their log2 again, and keeps zero and negative values as measurements, also in
   the coverage filter. `abd` IRS computes its factors on 2^value and shifts
   the log2 values by them. `ratio` rejects imputation.
+- The Rust `ratio` fails when a plex has samples but no reference sample, and
+  names the plex and its samples; those samples were dropped from the matrix
+  without a message before.
+- `--irs-sdrf-value` matches an ontology cell such as
+  `NT=SILAC light;AC=PRIDE:0000326` on its `NT=` name, for IRS and `ratio`.
 
 ### Added
+
+- `features2proteins --quant-method ratio` accepts `--irs-sdrf-column` with
+  `--irs-sdrf-value` to choose the reference channel, so a SILAC run can use
+  `comment[label]` = `SILAC light`, or a condition column for label-swapped
+  runs (Rust kernel only).
+- `features2proteins --ratio-normalization median` subtracts from each
+  sample's peptide log2 ratios their median before the protein median, which
+  removes the mixing error of a SILAC run; the default `none` keeps the
+  previous output (Rust kernel only).
 
 - `features2proteins --quant-method vref-median`: centres each PSM's reporter
   log2 intensities on their mean and takes the per-channel median over the

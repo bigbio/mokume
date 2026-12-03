@@ -21,19 +21,21 @@ argv contract:
 
     mokume plot de \
         -p <proteins.csv> -o <plots/> \
+        [--log2] \
         [--sdrf <sdrf.tsv>] \
         [--volcano] [--heatmap] \
         [--log2fc 0.5] [--fdr 0.05] \
         [--highlight-protein PROTEIN] ... \
         [--contrast <key> <condA> <condB> <de_csv>] ...
 
-    mokume plot pca -p <proteins.csv> -s <sdrf.tsv> -o <pca.png>
+    mokume plot pca -p <proteins.csv> -s <sdrf.tsv> -o <pca.png> [--log2]
 
 Each ``--contrast`` flag carries one contrast: its output-file key (Python's
 ``f"{condA}-{condB}"`` or the single-contrast ``--de-output`` stem), the two
 condition labels, and the path to the DE result CSV Rust wrote. Volcano and
 heatmap plots are per-contrast; the PCA plot is one figure over all conditions
-and needs no DE table.
+and needs no DE table. ``--log2`` marks a matrix that already holds log2 values
+(ratio and abd output); others are log2-transformed for the heatmap, PCA and MA.
 
 Exit code 0 on success; non-zero (with a message on stderr) otherwise.
 """
@@ -172,11 +174,12 @@ def _generate_heatmap_plots(
                 key, len(sig_proteins), len(sig)
             ),
             output_file=output_file,
+            is_log2=args.log2,
         )
         print("Heatmap saved to {0}".format(output_file))
 
 
-def _generate_pca_plot(protein_df, sample_to_condition, output_file):
+def _generate_pca_plot(protein_df, sample_to_condition, output_file, is_log2):
     """Mirror ``stages._generate_pca_plot``: one PCA figure over all conditions."""
     from mokume.plotting.differential_expression import plot_pca_conditions
 
@@ -185,6 +188,7 @@ def _generate_pca_plot(protein_df, sample_to_condition, output_file):
         sample_to_condition,
         title="PCA by Condition",
         output_file=output_file,
+        is_log2=is_log2,
     )
     print("PCA plot saved to {0}".format(output_file))
 
@@ -266,7 +270,7 @@ def main(argv=None, mode="de"):
     if mode == "pca":
         output = Path(args.output)
         output.parent.mkdir(parents=True, exist_ok=True)
-        _generate_pca_plot(protein_df, sample_to_condition, str(output))
+        _generate_pca_plot(protein_df, sample_to_condition, str(output), args.log2)
         return 0
 
     plot_dir = Path(args.outdir)

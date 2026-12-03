@@ -86,6 +86,10 @@ kernel's `--de-log2fc` / `--de-fdr` so the significance cutoffs match. Volcano,
 MA and heatmap require at least one `--contrast`; heatmap requires `--sdrf`.
 Invalid option scopes are rejected instead of producing an empty plot directory.
 
+The plots log2-transform the protein matrix. Pass `--log2` when it already
+holds log2 values, as `--quant-method ratio` and `abd` write it; this applies to
+`plot de`, `plot pca` and `interactive-report`.
+
 Render PCA as a separate command because it produces one output file:
 
 ```bash

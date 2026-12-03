@@ -45,6 +45,9 @@ default distribution. The pure-Python implementation continues as `mokume-py`.
   the log2 values by them, and `ratio` rejects imputation. mokume-py's `ratio`
   averages fractions over positive intensities only, and `run_pipeline` now
   runs `ratio` and the `abd` aliases, which it failed to construct before.
+- `mokume plot de`, `mokume plot pca` and `mokume interactive-report` take
+  `--log2` for a protein matrix that already holds log2 values, as `ratio` and
+  `abd` write it; they took the log2 of such a matrix again.
 - `--filter-score` reads the typed `peptide_qvalue`, `precursor_qvalue` and
   `global_qvalue` columns whenever the file has them, also when some rows are
   null; a null value fails the filter. QPX files without these columns still use

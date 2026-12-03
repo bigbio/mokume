@@ -49,7 +49,13 @@ def ma_values(de, protein_df, conditions, sample_to_condition, *, is_log2=False)
 @static_style()
 def plot_ma(de, protein_df, sample_to_condition, output_file, options):
     """Draw significance or composition groups with optional expected ratios."""
-    abundance = ma_values(de, protein_df, options["conditions"], sample_to_condition)
+    abundance = ma_values(
+        de,
+        protein_df,
+        options["conditions"],
+        sample_to_condition,
+        is_log2=options.get("is_log2", False),
+    )
     groups = options.get("groups")
     labels, names = _group_labels(de, groups)
     # Significance classes keep their fixed order; user groups sort like other categories.

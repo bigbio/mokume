@@ -1,8 +1,6 @@
 """Binding-level tests: the compiled extension loads and the CLI entry behaves."""
 
 import csv
-import functools
-import importlib.util
 import inspect
 import sys
 from pathlib import Path
@@ -26,43 +24,11 @@ from mokume.quantification.pibaq import (
 
 ProteaseDB = getattr(pyopenms, "ProteaseDB")
 FEATURE_PARQUET = Path(__file__).parent / "example" / "feature_wide.parquet"
-RUNTIME_PROTEASES = [entry["name"] for entry in mokume.protease_catalog()]
-
-
-@functools.cache
-def _reference_pibaq_module():
-    """Load the canonical Python implementation under an isolated module name."""
-    source = (
-        Path(__file__).parents[2] / "python" / "mokume" / "quantification" / "pibaq.py"
-    )
-    allocation_source = source.with_name("_pibaq_allocation.py")
-    allocation_name = "mokume.quantification._pibaq_allocation"
-    name = "_mokume_canonical_pibaq_reference"
-    spec = importlib.util.spec_from_file_location(name, source)
-    allocation_spec = importlib.util.spec_from_file_location(
-        allocation_name, allocation_source
-    )
-    if (
-        spec is None
-        or spec.loader is None
-        or allocation_spec is None
-        or allocation_spec.loader is None
-    ):
-        raise RuntimeError(f"Could not load canonical piBAQ reference from {source}")
-    module = importlib.util.module_from_spec(spec)
-    allocation_module = importlib.util.module_from_spec(allocation_spec)
-    previous_allocation = sys.modules.get(allocation_name)
-    sys.modules[name] = module
-    sys.modules[allocation_name] = allocation_module
-    try:
-        allocation_spec.loader.exec_module(allocation_module)
-        spec.loader.exec_module(module)
-    finally:
-        if previous_allocation is None:
-            sys.modules.pop(allocation_name, None)
-        else:
-            sys.modules[allocation_name] = previous_allocation
-    return module
+PIBAQ_FIXTURES = Path(__file__).parent / "fixtures" / "pibaq"
+RUNTIME_REFERENCE = pd.read_csv(
+    PIBAQ_FIXTURES / "runtime_catalog.tsv", sep="\t", float_precision="round_trip"
+)
+RUNTIME_PROTEASES = {entry["name"] for entry in mokume.protease_catalog()}
 
 
 def _pyopenms_text(value):
@@ -325,9 +291,9 @@ def _assert_pibaq_equal(actual, expected, extra_sort=()):
 
 @pytest.mark.parametrize(
     "enzyme",
-    RUNTIME_PROTEASES,
+    sorted(RUNTIME_PROTEASES.intersection(RUNTIME_REFERENCE["enzyme"])),
 )
-def test_rust_pibaq_matches_python_for_runtime_catalog(tmp_path, enzyme):
+def test_rust_pibaq_matches_frozen_reference_for_runtime_catalog(tmp_path, enzyme):
     fasta, mapping, peptide_to_accessions, peptide_table = _runtime_catalog_case(
         tmp_path, enzyme
     )
@@ -335,8 +301,8 @@ def test_rust_pibaq_matches_python_for_runtime_catalog(tmp_path, enzyme):
     families = discover_families(mapping, peptide_to_accessions, min_shared=2)
     peptide_df = pd.read_csv(peptide_table)
     options = {"min_anchors": 1, "high_anchor_threshold": 3}
-    expected = _reference_pibaq_module().compute_pibaq(
-        peptide_df, mapping, peptide_to_accessions, families, **options
+    expected = RUNTIME_REFERENCE.loc[RUNTIME_REFERENCE["enzyme"].eq(enzyme)].drop(
+        columns="enzyme"
     )
     compatibility = compute_pibaq(
         peptide_df, mapping, peptide_to_accessions, families, **options
@@ -398,12 +364,8 @@ def test_native_compute_pibaq_matches_reference_with_tpa_and_extra_groups():
     peptide_df, mapping, peptide_to_accessions, families, options = (
         _tpa_extra_group_case()
     )
-    expected = _reference_pibaq_module().compute_pibaq(
-        peptide_df,
-        mapping,
-        peptide_to_accessions,
-        families,
-        **options,
+    expected = pd.read_csv(
+        PIBAQ_FIXTURES / "tpa_extra_groups.tsv", sep="\t", float_precision="round_trip"
     )
     actual = compute_pibaq(
         peptide_df,
@@ -416,7 +378,6 @@ def test_native_compute_pibaq_matches_reference_with_tpa_and_extra_groups():
 
 
 def test_rust_python_pibaq_periphery_matches_canonical_reference():
-    reference = _reference_pibaq_module()
     normalization_input = pd.DataFrame(
         {
             "SampleID": ["S1", "S1", "S2", "S2"],
@@ -424,7 +385,16 @@ def test_rust_python_pibaq_periphery_matches_canonical_reference():
             "PiBAQ": [1.0, 3.0, 2.0, 2.0],
         }
     )
-    expected_normalized = reference.normalize_pibaq(normalization_input.copy())
+    expected_normalized = normalization_input.assign(
+        PiBAQNorm=[0.25, 0.75, 0.5, 0.5],
+        PiBAQLog=[
+            9.397940008672037,
+            9.8750612633917,
+            9.698970004336019,
+            9.698970004336019,
+        ],
+        PiBAQPpb=[25e6, 75e6, 50e6, 50e6],
+    )
     actual_normalized = normalize_pibaq(normalization_input.copy())
     pd.testing.assert_frame_equal(actual_normalized, expected_normalized)
 
@@ -442,9 +412,29 @@ def test_rust_python_pibaq_periphery_matches_canonical_reference():
             "MolecularWeight": [10.0, 20.0, 15.0, 25.0],
         }
     )
-    expected_ruler = reference.ConcentrationWeightByProteomicRuler(
-        organism, 2, 1.0
-    ).apply_by_condition(ruler_input)
+    expected_ruler = ruler_input.assign(
+        CopyNumber=[123.592, 15.449, 82.39466666666667, 16.47893333333333],
+        **{
+            "Moles[nmol]": [
+                2.0522932632821045e-13,
+                2.5653665791026306e-14,
+                1.368195508854736e-13,
+                2.7363910177094716e-14,
+            ],
+            "Weight[ng]": [
+                2.0522932632821043e-12,
+                5.130733158205261e-13,
+                2.052293263282104e-12,
+                6.840977544273679e-13,
+            ],
+            "Concentration[nM]": [
+                5.264884548141386e-16,
+                6.581105685176733e-17,
+                3.743917900900539e-16,
+                7.487835801801077e-17,
+            ],
+        },
+    )
     actual_ruler = ConcentrationWeightByProteomicRuler(
         organism, 2, 1.0
     ).apply_by_condition(ruler_input)

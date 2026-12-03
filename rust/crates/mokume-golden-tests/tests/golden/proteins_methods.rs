@@ -611,5 +611,9 @@ fn features2proteins_ratio_writes_ratios_at_or_below_the_reference() -> Result<(
     // Ratio values are log2: a case at half the reference is -1, an equal one 0.
     assert_numeric_cell_close(&table, "P1", "plexA_2", -1.0);
     assert_numeric_cell_close(&table, "P2", "plexA_2", 0.0);
+    // A ratio equal to the reference is observed by the coverage filter.
+    config.coverage_threshold = Some(1.0);
+    run_features_to_proteins(&config)?;
+    assert_numeric_cell_close(&read_csv(&output)?, "P2", "plexA_2", 0.0);
     Ok(())
 }

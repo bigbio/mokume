@@ -236,6 +236,7 @@ impl ProteinMatrix {
             self.allowed_proteins.iter().copied(),
             &samples_by_condition,
             threshold,
+            self.values_are_log2,
             |protein, sample| self.value(protein, sample),
         );
         Ok(())

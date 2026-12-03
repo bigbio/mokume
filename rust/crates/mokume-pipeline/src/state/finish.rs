@@ -1,5 +1,6 @@
 use crate::aggregation::FeatureAggregation;
 use crate::exports::{CanonicalExportValues, PeptideExportNames, PeptideExportOptions};
+use crate::features_to_proteins::values_are_log2;
 use crate::peptide_normalization::{
     apply_dataset_norm_to_peptide_cells, collapse_to_canonical, writes_canonical_cells,
 };
@@ -164,6 +165,7 @@ impl FeatureToProteinState {
             peptide_counts,
             precision,
             values,
+            values_are_log2: values_are_log2(config.quantification),
         })
     }
 

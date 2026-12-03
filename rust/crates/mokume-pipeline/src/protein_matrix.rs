@@ -51,6 +51,8 @@ pub(crate) struct ProteinMatrix {
     /// DirectLFQ cells, filled only for `--de-precision-weights`.
     pub(crate) precision: HashMap<CellKey, f64>,
     pub(crate) values: ProteinValues,
+    /// Whether `values` are log2 (ratio, abd) rather than linear intensities.
+    pub(crate) values_are_log2: bool,
 }
 impl ProteinMatrix {
     pub(crate) fn value(&self, protein: ProteinId, sample: SampleId) -> Option<f64> {
@@ -64,13 +66,12 @@ impl ProteinMatrix {
         }
     }
 
-    /// Build the log2-transformed protein x sample matrix over `samples`
-    /// (column order preserved) for differential expression. Each cell is
-    /// `log2(value)` when the linear intensity is finite and strictly positive;
-    /// zero, missing, and non-positive values become `NaN`, while infinities
-    /// are rejected. Rows are emitted for the kept proteins in matrix output
-    /// order (sorted by accession) so protein identity lines up with the
-    /// returned names.
+    /// Build the log2 protein x sample matrix over `samples` (column order
+    /// preserved) for differential expression. Each observed cell (see
+    /// [`Self::observed_log2`]) holds its log2 value; missing and unobserved
+    /// cells become `NaN`, while infinities are rejected. Rows are emitted for
+    /// the kept proteins in matrix output order (sorted by accession) so
+    /// protein identity lines up with the returned names.
     pub(crate) fn log2_rows(&self, samples: &[SampleId]) -> Result<(Vec<String>, Vec<Vec<f64>>)> {
         let mut proteins = self
             .proteins
@@ -91,8 +92,9 @@ impl ProteinMatrix {
                             "differential-expression matrix contains an infinite intensity for protein `{accession}`"
                         )));
                     }
-                    Some(value) if value.is_finite() && value > 0.0 => value.log2(),
-                    _ => f64::NAN,
+                    value => value
+                        .and_then(|value| self.observed_log2(value))
+                        .unwrap_or(f64::NAN),
                 };
                 row.push(value);
             }
@@ -101,8 +103,8 @@ impl ProteinMatrix {
         Ok((names, rows))
     }
 
-    /// Whether any kept protein lacks a finite, strictly positive value in one
-    /// of `samples`, i.e. whether [`Self::log2_rows`] over them would emit `NaN`.
+    /// Whether any kept protein lacks an observed value in one of `samples`,
+    /// i.e. whether [`Self::log2_rows`] over them would emit `NaN`.
     pub(crate) fn has_missing_values(&self, samples: &[SampleId]) -> bool {
         self.proteins
             .iter()
@@ -111,9 +113,22 @@ impl ProteinMatrix {
                 samples.iter().any(|sample| {
                     !self
                         .value(protein, *sample)
-                        .is_some_and(|value| value.is_finite() && value > 0.0)
+                        .is_some_and(|value| is_observed(value, self.values_are_log2))
                 })
             })
+    }
+
+    /// The log2 value of an observed cell (see [`is_observed`]): log2 matrices
+    /// keep the value, linear intensities are log2-transformed.
+    fn observed_log2(&self, value: f64) -> Option<f64> {
+        if !is_observed(value, self.values_are_log2) {
+            return None;
+        }
+        Some(if self.values_are_log2 {
+            value
+        } else {
+            value.log2()
+        })
     }
 
     /// Fewest unique canonical peptides of the protein named `name` (the
@@ -295,17 +310,20 @@ impl ProteinMatrix {
                 "imputation matrix contains an infinite intensity",
             ));
         }
-        // Match the Python pipeline, which imputes in log2 space and converts
-        // back to linear: positive finite values are log2-transformed, missing
-        // and non-positive values stay missing, and infinities are rejected.
+        // Impute in log2 space like the Python pipeline: linear intensities are
+        // log2-transformed (non-positive values stay missing) and the fills are
+        // converted back; log2 matrices are imputed as they are.
         let fills = imputed_values(config, &proteins, &samples, |protein, sample| {
             self.value(protein, sample)
-                .filter(|value| value.is_finite() && *value > 0.0)
-                .map(f64::log2)
+                .and_then(|value| self.observed_log2(value))
         })?;
         for (protein, sample, value) in fills {
-            let intensity = matrix::checked_imputed_intensity(value)?;
-            self.set_value(protein, sample, intensity);
+            let value = if self.values_are_log2 {
+                value
+            } else {
+                matrix::checked_imputed_intensity(value)?
+            };
+            self.set_value(protein, sample, value);
         }
         Ok(())
     }

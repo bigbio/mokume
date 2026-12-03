@@ -304,6 +304,7 @@ mod shared {
             peptide_counts: std::collections::HashMap::new(),
             precision: std::collections::HashMap::new(),
             values: ProteinValues::Cells(cells),
+            values_are_log2: false,
         };
         (matrix, sample_ids, ids)
     }

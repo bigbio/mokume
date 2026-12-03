@@ -450,7 +450,7 @@ fn apply_protein_postprocessing(
 
 /// Methods whose protein values are log2 (any finite value is a measurement),
 /// not linear intensities (only positive values are).
-fn values_are_log2(method: QuantMethod) -> bool {
+pub(crate) fn values_are_log2(method: QuantMethod) -> bool {
     matches!(method, QuantMethod::Abd | QuantMethod::Ratio)
 }
 
@@ -517,6 +517,7 @@ fn spectral_count_matrix(
         peptide_counts,
         precision: HashMap::new(),
         values: ProteinValues::Cells(values),
+        values_are_log2: false,
     })
 }
 

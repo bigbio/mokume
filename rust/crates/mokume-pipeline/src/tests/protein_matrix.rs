@@ -40,6 +40,7 @@ mod cases {
             peptide_counts: HashMap::new(),
             precision: HashMap::new(),
             values: ProteinValues::Cells(cells),
+            values_are_log2: false,
         };
 
         for (columns, missing) in [(&sample_ids[..1], false), (&sample_ids[..], true)] {
@@ -49,6 +50,20 @@ mod cases {
         }
         matrix.allowed_proteins.remove(&protein_ids[1]);
         assert!(!matrix.has_missing_values(&sample_ids));
+        Ok(())
+    }
+
+    #[test]
+    fn log2_matrix_rows_keep_zero_and_negative_values() -> Result<(), Box<dyn std::error::Error>> {
+        // Ratio and abd matrices hold log2 values: zero and negative cells are
+        // measurements that differential expression uses as they are.
+        let (mut matrix, samples, _) =
+            batch_test_matrix(&[("P1", [Some(-1.0), Some(0.0), Some(2.0), None])]);
+        matrix.values_are_log2 = true;
+        let (_, rows) = matrix.log2_rows(&samples[..3])?;
+        assert_eq!(rows, vec![vec![-1.0, 0.0, 2.0]]);
+        assert!(!matrix.has_missing_values(&samples[..3]));
+        assert!(matrix.has_missing_values(&samples));
         Ok(())
     }
 
@@ -143,6 +158,7 @@ mod cases {
             peptide_counts: std::collections::HashMap::new(),
             precision: std::collections::HashMap::new(),
             values: ProteinValues::Cells(cells),
+            values_are_log2: false,
         }
     }
 }

@@ -491,3 +491,35 @@ fn features2proteins_counts_reject_protein_median_center() -> Result<(), Box<dyn
     }
     Ok(())
 }
+
+#[test]
+fn features2proteins_abd_rejects_irs() -> Result<(), Box<dyn Error>> {
+    let (_tempdir, root) = temp_root()?;
+    create_dir_all(&root)?;
+    let parquet = root.join("abd_irs.features.parquet");
+    let sdrf = root.join("abd_irs.sdrf.tsv");
+    write_qpx_rows(
+        &parquet,
+        &[
+            QpxRow::new("PEPTIDEAK", "plex_a_ref.raw", 50.0, &["P23"]),
+            QpxRow::new("PEPTIDEAK", "plex_a_case.raw", 400.0, &["P23"]),
+            QpxRow::new("PEPTIDEAK", "plex_b_ref.raw", 200.0, &["P23"]),
+            QpxRow::new("PEPTIDEAK", "plex_b_case.raw", 1600.0, &["P23"]),
+        ],
+    )?;
+    write_irs_sdrf(&sdrf)?;
+    let mut config = default_sum_config(parquet, sdrf, root.join("abd_irs.protein.csv"));
+    config.quantification = QuantMethod::Abd;
+    config.filtering.min_unique_peptides = 1;
+    // IRS scales linear intensities; abd values are log2.
+    config.irs = IrsConfig {
+        enabled: true,
+        reference_samples: Some(vec!["plexA_1".to_owned(), "plexB_1".to_owned()]),
+        ..IrsConfig::default()
+    };
+    let error = run_features_to_proteins(&config)
+        .err()
+        .ok_or("abd must not be IRS-scaled")?;
+    assert!(error.to_string().contains("cannot apply IRS"), "{error}");
+    Ok(())
+}

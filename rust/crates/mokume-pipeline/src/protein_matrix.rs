@@ -310,18 +310,20 @@ impl ProteinMatrix {
                 "imputation matrix contains an infinite intensity",
             ));
         }
-        // Impute in log2 space like the Python pipeline: linear intensities are
-        // log2-transformed (non-positive values stay missing) and the fills are
-        // converted back; log2 matrices are imputed as they are.
+        // Impute in log2 space: linear intensities are log2-transformed
+        // (non-positive values stay missing) and the fills converted back, as in
+        // the Python pipeline; log2 matrices are imputed as they are.
         let fills = imputed_values(config, &proteins, &samples, |protein, sample| {
             self.value(protein, sample)
                 .and_then(|value| self.observed_log2(value))
         })?;
         for (protein, sample, value) in fills {
-            let value = if self.values_are_log2 {
+            let value = if !self.values_are_log2 {
+                matrix::checked_imputed_intensity(value)?
+            } else if value.is_finite() {
                 value
             } else {
-                matrix::checked_imputed_intensity(value)?
+                return Err(invalid_input("imputation produced a non-finite log2 value"));
             };
             self.set_value(protein, sample, value);
         }

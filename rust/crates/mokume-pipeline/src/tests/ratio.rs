@@ -6,6 +6,29 @@ use crate::aggregation::{
 mod cases {
     use super::*;
 
+    const REF_AND_CASE: [&str; 2] = ["ref", "case"];
+
+    /// A ratio aggregation over the samples `ref` (the reference) and `case`
+    /// of one plex.
+    fn ratio_in_one_plex(
+        normalization: RatioNormalization,
+        min_unique_peptides: usize,
+    ) -> RatioAggregation {
+        RatioAggregation {
+            records: Vec::new(),
+            sample_names: HashMap::new(),
+            reference_samples: HashSet::from(["ref".to_owned()]),
+            sample_to_plex: REF_AND_CASE
+                .iter()
+                .map(|name| ((*name).to_owned(), "p1".to_owned()))
+                .collect(),
+            fraction_merge: RatioFractionMerge::Mean,
+            normalization,
+            min_unique_peptides,
+            peptide_ratios: HashMap::new(),
+        }
+    }
+
     #[test]
     fn reference_detection_uses_real_regex_and_explicit_priority()
     -> Result<(), Box<dyn std::error::Error>> {
@@ -45,20 +68,8 @@ mod cases {
 
     #[test]
     fn peptides_without_a_ratio_are_not_counted() {
-        let names = ["ref", "case"];
-        let mut ratio = RatioAggregation {
-            records: Vec::new(),
-            sample_names: HashMap::new(),
-            reference_samples: HashSet::from(["ref".to_owned()]),
-            sample_to_plex: names
-                .iter()
-                .map(|name| ((*name).to_owned(), "p1".to_owned()))
-                .collect(),
-            fraction_merge: RatioFractionMerge::Mean,
-            normalization: RatioNormalization::None,
-            min_unique_peptides: 2,
-            peptide_ratios: HashMap::new(),
-        };
+        let names = REF_AND_CASE;
+        let mut ratio = ratio_in_one_plex(RatioNormalization::None, 2);
         // Peptide 0 has a case ratio; peptide 1 has no reference intensity.
         for (sample, peptide, intensity) in [(0, 0, 100.0), (1, 0, 200.0), (1, 1, 300.0)] {
             ratio.push(AggregationMeasurement {
@@ -130,20 +141,8 @@ mod cases {
 
     #[test]
     fn median_normalization_centres_each_sample() {
-        let names = ["ref", "case"];
-        let mut ratio = RatioAggregation {
-            records: Vec::new(),
-            sample_names: HashMap::new(),
-            reference_samples: HashSet::from(["ref".to_owned()]),
-            sample_to_plex: names
-                .iter()
-                .map(|name| ((*name).to_owned(), "p1".to_owned()))
-                .collect(),
-            fraction_merge: RatioFractionMerge::Mean,
-            normalization: RatioNormalization::Median,
-            min_unique_peptides: 1,
-            peptide_ratios: HashMap::new(),
-        };
+        let names = REF_AND_CASE;
+        let mut ratio = ratio_in_one_plex(RatioNormalization::Median, 1);
         // A 2x mixing error on every peptide: proteins 0-2 are unchanged, protein 3 is 4x.
         let mut peptide = 0;
         for protein in 0..4_u32 {

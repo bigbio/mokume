@@ -270,6 +270,12 @@ class QuantificationConfig:
         """Whether the quantifier returns protein values in log2 units."""
         return self.method.lower() in ("ratio", *TMT_ABUNDANCE_METHODS)
 
+    @property
+    def registry_method(self) -> str:
+        """Plugin registry name of the quantifier; the abd aliases share one entry."""
+        method = self.method.lower()
+        return "tmt_abundance" if method in TMT_ABUNDANCE_METHODS else method
+
     def __post_init__(self) -> None:
         if not isinstance(self.stabilize, bool):
             raise ValueError("stabilize must be a boolean")

@@ -15,11 +15,7 @@ from mokume.core.dataset import QpxDataset
 from mokume.core.logger import get_logger
 from mokume.core.registry import PluginRegistry
 from mokume.model.normalization import parse_normalization_methods
-from mokume.pipeline.config import (
-    PipelineConfig,
-    TMT_ABUNDANCE_METHODS,
-    validate_de_config,
-)
+from mokume.pipeline.config import PipelineConfig, validate_de_config
 from mokume.pipeline import flows
 
 logger = get_logger("mokume.pipeline.runner")
@@ -87,7 +83,7 @@ def run_pipeline(config: PipelineConfig) -> QpxDataset:
     if config.output.export_ions and quant_method_name != "directlfq":
         raise ValueError("export_ions is supported only by the directlfq pipeline")
 
-    method = _resolve_quantification_method(quant_method_name)
+    method = _resolve_quantification_method(config.quantification.registry_method)
 
     # Select flow based on method's declared input_level
     flow = FLOW_DISPATCH.get(method.input_level)
@@ -111,8 +107,7 @@ def _resolve_quantification_method(name: str):
     if name == "ratio":
         # The ratio flow constructs the quantifier after loading its references.
         return PluginRegistry.get_class("quantification", name)
-    registry_name = "tmt_abundance" if name in TMT_ABUNDANCE_METHODS else name
-    return PluginRegistry.get("quantification", registry_name)
+    return PluginRegistry.get("quantification", name)
 
 
 def _postprocess(dataset: QpxDataset, config: PipelineConfig) -> QpxDataset:

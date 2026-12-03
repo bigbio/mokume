@@ -25,7 +25,7 @@
 //! result, wired into `--tpa`, `--ruler`, and `--normalize` (see the
 //! [`pibaq_extras`] module):
 //!   * `--tpa`: Total Protein Approach -- `MolecularWeight` + `TPA` columns.
-//!   * `--normalize`: the Python `normalize_pibaq` PRIDE/ProteomicsDB transforms
+//!   * `--normalize`: the PRIDE/ProteomicsDB normalized piBAQ columns
 //!     (`PiBAQNorm`, `PiBAQLog`, `PiBAQPpb`).
 //!   * `--ruler`: the ProteomicRuler copy number / moles / weight /
 //!     concentration columns (requires `--tpa`).
@@ -1074,8 +1074,8 @@ mod pibaq_extras {
     /// Nanogram divisor (`/ 1e-9`) used when deriving the ruler volume.
     const WEIGHT_NG_TO_GRAMS: f64 = 1e-9;
 
-    /// Embedded copy of `mokume/data/organisms.json`, parsed at runtime to look
-    /// up genome size and histone entries for the proteomic ruler.
+    /// Organism registry embedded from `src/data/organisms.json`, parsed at runtime
+    /// to look up genome size and histone entries for the proteomic ruler.
     const ORGANISMS_JSON: &str = include_str!("data/organisms.json");
 
     /// One piBAQ output row, extended with the optional extra columns. The base

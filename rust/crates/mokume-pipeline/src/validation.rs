@@ -403,7 +403,9 @@ pub(crate) fn validate_imputation_config(config: &ImputationConfig) -> Result<()
         )),
         "mean" | "median" | "constant" | "zero" | "most_frequent" | "knn" | "seqknn" | "impseq"
         | "gms" | "bpca" | "impseqrob" | "qrilc" | "mindet" | "minprob" => Ok(()),
-        "missforest" => unsupported("missforest imputation is unported"),
+        "missforest" => Err(invalid_input(
+            "missforest imputation was removed; choose another impute-method",
+        )),
         _ => unsupported("imputation"),
     }
 }

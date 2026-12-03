@@ -69,4 +69,5 @@ computation runs in the Rust kernel; the 0.1.0 Python computation API is removed
   such as `mokume.features2proteins(...)`, or the matrix-level
   `normalize_matrix`, `impute_matrix` and `differential_expression` calls.
   `mokume.impute` runs the Rust imputers on a wide protein-matrix CSV or
-  DataFrame.
+  DataFrame on the log2 scale, where nonpositive intensities count as missing.
+  `missforest` imputation has no Rust counterpart and is removed.

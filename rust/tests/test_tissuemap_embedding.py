@@ -66,17 +66,17 @@ def test_embedding_mindet_uses_each_samples_protein_distribution():
     """Embedding adapts its sample-by-protein matrix to the imputer contract."""
     matrix = np.array(
         [
-            [1.0, 10.0, np.nan],
-            [2.0, np.nan, 100.0],
-            [np.nan, 30.0, 1000.0],
+            [-10.0, 0.0, 10.0, np.nan],
+            [2.0, np.nan, 100.0, 102.0],
+            [np.nan, 30.0, 1000.0, 100.0],
         ]
     )
 
     result = _impute_for_pca(matrix, "mindet", n_neighbors=2)
 
-    assert result[0, 2] == pytest.approx(np.quantile([1.0, 10.0], 0.01))
-    assert result[1, 1] == pytest.approx(np.quantile([2.0, 100.0], 0.01))
-    assert result[2, 0] == pytest.approx(np.quantile([30.0, 1000.0], 0.01))
+    missing = np.isnan(matrix)
+    np.testing.assert_array_equal(result[~missing], matrix[~missing])
+    np.testing.assert_allclose(result[missing], np.nanquantile(matrix, 0.01, axis=1))
 
 
 def test_pure_mad_pi_uses_observed_values_as_denominator():
@@ -319,3 +319,29 @@ def test_marker_charts_grow_with_many_tissues(tmp_path, monkeypatch):
     marker_plots.plot_dotplot(adata, order, tmp_path)
     assert sizes["marker_heatmap.png"][0] == pytest.approx(tissue_count * 0.14 + 1.5)
     assert sizes["marker_dotplot.png"][1] == pytest.approx(tissue_count * 0.16 + 1.5)
+
+
+def test_markers_rank_mindet_imputed_log2_matrix(monkeypatch):
+    values = np.array(
+        [[-4.0, np.nan, -2.0], [np.nan, 3.0, 5.0], [10.0, 8.0, np.nan], [4, 6, 8]],
+        dtype=np.float32,
+    )
+    adata = ad.AnnData(
+        values.copy(),
+        obs=pd.DataFrame(
+            {"tissue": ["brain", "brain", "lung", "lung"]},
+            index=["S1", "S2", "S3", "S4"],
+        ),
+    )
+
+    def rank_genes_groups(data, **options):
+        expected = values.copy()
+        expected[[0, 1, 2], [1, 0, 2]] = [-3.98, 3.02, 8.02]
+        np.testing.assert_allclose(data.X, expected)
+        data.uns[options["key_added"]] = {}
+
+    monkeypatch.setattr(marker_plots.sc.tl, "rank_genes_groups", rank_genes_groups)
+    marker_plots.compute_markers(adata)
+
+    assert "tissue_markers" in adata.uns
+    np.testing.assert_array_equal(adata.X, values)

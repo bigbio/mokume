@@ -81,7 +81,7 @@ pub use features_to_proteins::{
 pub use from_peptides::{
     LfqPeptideObservation, LfqProteinIntensity, PeptideObservation, PibaqDigest,
     PibaqDigestProvenance, PibaqFromPeptidesParams, PibaqProteinRow, run_lfq_from_peptides,
-    run_lfq_from_peptides_with_threads, run_pibaq_from_mapping, run_pibaq_from_peptides,
+    run_lfq_from_peptides_with_threads, run_pibaq_from_peptides,
 };
 pub use irs::resolve_irs_autodetect_channel;
 

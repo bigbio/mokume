@@ -72,7 +72,6 @@ tissuemap = [
     "scanpy",
     "anndata",
     "umap-learn",
-    "combat",
     "matplotlib>=3.7",
     "seaborn",
     "pyarrow",
@@ -84,7 +83,6 @@ plugin = [
     "PyYAML>=6.0",
     "scipy",
     "scikit-learn",
-    "statsmodels>=0.13",
 ]
 all = [
     "numpy",
@@ -99,11 +97,9 @@ all = [
     "scanpy",
     "anndata",
     "umap-learn",
-    "combat",
     "pyarrow",
     "PyYAML>=6.0",
     "mcp>=1.23,<2",
-    "statsmodels>=0.13",
 ]
 
 [tool.maturin]

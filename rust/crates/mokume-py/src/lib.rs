@@ -12,11 +12,13 @@ use std::collections::{HashMap, HashSet};
 
 use mokume_core::{DifferentialExpressionConfig, ImputationConfig};
 use mokume_pipeline::MatrixDifferentialExpressionResults;
-use mokume_pipeline::{
-    PeptideObservation, PibaqDigest, PibaqDigestProvenance, run_pibaq_from_mapping,
+use mokume_pipeline::{PibaqDigest, PibaqDigestProvenance};
+use mokume_stats::batch::{ComBatParams, combat};
+use mokume_stats::de::{
+    AdaptiveFdrMethod, AppliedFdrMethod, DeResult, EnsembleResult, Significance, adaptive_adjust,
+    bh_adjust, estimate_pi0,
 };
-use mokume_stats::de::{DeResult, EnsembleResult, Significance};
-use pyo3::exceptions::{PyRuntimeError, PyTypeError};
+use pyo3::exceptions::{PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
@@ -138,69 +140,61 @@ fn run_cli_with_pibaq_digest(
     mokume_command::run_cli_from_args_with_pibaq_digest(argv, digest)
 }
 
-type PibaqObservationTuple = (String, String, f64);
-type PibaqFamilyTuple = (String, Vec<String>);
-type PibaqOptionsTuple = (Option<HashMap<String, f64>>, usize, usize);
-type PibaqRowTuple = (
-    String,
-    String,
-    f64,
-    f64,
-    String,
-    String,
-    usize,
-    Option<f64>,
-    Option<f64>,
-);
+/// Adjust p-values with `bh`, or with `bky`/`storey`, which fall back to BH
+/// when the pi0 estimate is unreliable. Non-finite p-values stay NaN. Returns
+/// the adjusted values and the method actually applied.
+#[pyfunction(name = "adjust_pvalues", signature = (pvalues, method, alpha=0.05))]
+fn adjust_pvalues_py(
+    pvalues: Vec<f64>,
+    method: &str,
+    alpha: f64,
+) -> PyResult<(Vec<f64>, &'static str)> {
+    let (adjusted, applied) = match method {
+        "bh" => (bh_adjust(&pvalues), AppliedFdrMethod::Bh),
+        "bky" => adaptive_adjust(&pvalues, AdaptiveFdrMethod::Bky, alpha),
+        "storey" => adaptive_adjust(&pvalues, AdaptiveFdrMethod::Storey, alpha),
+        other => {
+            return Err(PyValueError::new_err(format!(
+                "unknown FDR method {other:?}; expected bh, bky or storey"
+            )));
+        }
+    };
+    let applied = match applied {
+        AppliedFdrMethod::Bh => "bh",
+        AppliedFdrMethod::Bky => "bky",
+        AppliedFdrMethod::Storey => "storey",
+    };
+    Ok((adjusted, applied))
+}
 
-/// Compute in-memory piBAQ rows with the native shared-peptide allocator.
-#[pyfunction(name = "compute_pibaq")]
-fn compute_pibaq_py(
-    py: Python<'_>,
-    observations: Vec<PibaqObservationTuple>,
-    accession_peptides: HashMap<String, HashSet<String>>,
-    peptide_accessions: HashMap<String, HashSet<String>>,
-    families: Vec<PibaqFamilyTuple>,
-    options: PibaqOptionsTuple,
-) -> PyResult<Vec<PibaqRowTuple>> {
-    let (mw_map, min_anchors, high_anchor_threshold) = options;
-    let observations = observations
+/// Storey's pi0 over the finite p-values, or `1.0` when there are none.
+#[pyfunction(name = "estimate_pi0")]
+fn estimate_pi0_py(pvalues: Vec<f64>) -> f64 {
+    let finite = pvalues
         .into_iter()
-        .map(|(peptide, sample, intensity)| PeptideObservation {
-            peptide,
-            sample,
-            intensity,
-        })
+        .filter(|value| value.is_finite())
         .collect::<Vec<_>>();
-    let rows = py.detach(move || {
-        run_pibaq_from_mapping(
-            &observations,
-            accession_peptides,
-            peptide_accessions,
-            families,
-            min_anchors,
-            high_anchor_threshold,
-            mw_map,
-        )
-    });
-    rows.map(|rows| {
-        rows.into_iter()
-            .map(|row| {
-                (
-                    row.protein,
-                    row.sample,
-                    row.norm_intensity,
-                    row.pibaq,
-                    row.family_id,
-                    row.evidence_level.to_owned(),
-                    row.family_size,
-                    row.molecular_weight,
-                    row.tpa,
-                )
-            })
-            .collect()
-    })
-    .map_err(|error| PyRuntimeError::new_err(error.to_string()))
+    if finite.is_empty() {
+        1.0
+    } else {
+        estimate_pi0(&finite)
+    }
+}
+
+/// Parametric ComBat without covariates on a finite feature x sample matrix;
+/// `batch[n]` is the batch code of sample `n`.
+#[pyfunction(name = "combat_matrix")]
+fn combat_matrix_py(
+    py: Python<'_>,
+    values: Vec<Vec<f64>>,
+    batch: Vec<usize>,
+) -> PyResult<Vec<Vec<f64>>> {
+    if values.iter().any(|row| row.len() != batch.len()) {
+        return Err(PyValueError::new_err(
+            "every matrix row needs one value per batch code",
+        ));
+    }
+    Ok(py.detach(move || combat(&values, &batch, None, ComBatParams::default())))
 }
 
 /// Normalize a row-major linear-intensity matrix with the Rust kernel.
@@ -611,7 +605,6 @@ fn register_pibaq_functions(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(pibaq_digest_request, module)?)?;
     module.add_function(wrap_pyfunction!(run_with_pibaq_digest, module)?)?;
     module.add_function(wrap_pyfunction!(run_cli_with_pibaq_digest, module)?)?;
-    module.add_function(wrap_pyfunction!(compute_pibaq_py, module)?)?;
     Ok(())
 }
 
@@ -632,5 +625,8 @@ fn _mokume(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(normalize_matrix_py, module)?)?;
     module.add_function(wrap_pyfunction!(impute_matrix_py, module)?)?;
     module.add_function(wrap_pyfunction!(differential_expression_py, module)?)?;
+    module.add_function(wrap_pyfunction!(adjust_pvalues_py, module)?)?;
+    module.add_function(wrap_pyfunction!(estimate_pi0_py, module)?)?;
+    module.add_function(wrap_pyfunction!(combat_matrix_py, module)?)?;
     Ok(())
 }

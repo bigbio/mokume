@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import importlib
+import json
+
 import pytest
 
-import mokume
 from mokume import _command_flags
 from mokume._command_flags import flags_for
 
@@ -144,7 +146,9 @@ def test_features2proteins_transferred_features_keyword_maps_to_flag() -> None:
 
 def test_wrappers_cover_every_native_flag() -> None:
     """Each wrapper accepts every native flag in the shape the command parses."""
-    for command in mokume.command_schema():
+    native = importlib.import_module("mokume._mokume")
+    command_schema = getattr(native, "command_schema")
+    for command in json.loads(command_schema()):
         name = command["path"][-1]
         flags = [flag for flag in command["flags"] if not flag["global"]]
         keys = {flag["long"].replace("-", "_") for flag in flags}

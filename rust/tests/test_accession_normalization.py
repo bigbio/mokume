@@ -1,11 +1,10 @@
 """
 Tests for protein accession normalization and FASTA matching.
 
-Covers get_accession, build_accession_map, and the normalization
-path in extract_fasta / get_protein_molecular_weights.
+Covers FASTA accession parsing and removal of nonstandard amino acids.
 """
 
-from mokume.core.constants import build_accession_map, get_accession
+from mokume.core.constants import get_accession
 from mokume.io.fasta import _strip_nonstandard_aa
 
 
@@ -51,53 +50,6 @@ class TestGetAccession:
 
     def test_empty_string(self):
         assert get_accession("") == ""
-
-
-# ---------------------------------------------------------------------------
-# build_accession_map
-# ---------------------------------------------------------------------------
-
-
-class TestBuildAccessionMap:
-    """Tests for build_accession_map normalization helper."""
-
-    def test_standard_proteins(self):
-        proteins = ["sp|P12345|PROT_A", "sp|Q67890|PROT_B"]
-        acc_map, acc_set = build_accession_map(proteins)
-        assert acc_set == {"P12345", "Q67890"}
-        assert acc_map["P12345"] == ["sp|P12345|PROT_A"]
-        assert acc_map["Q67890"] == ["sp|Q67890|PROT_B"]
-
-    def test_nonstandard_proteins(self):
-        proteins = ["P02768ups|ALBU_HUMAN_UPS", "P01031ups|CO5_HUMAN_UPS"]
-        acc_map, acc_set = build_accession_map(proteins)
-        assert acc_set == {"P02768ups", "P01031ups"}
-        assert acc_map["P02768ups"] == ["P02768ups|ALBU_HUMAN_UPS"]
-
-    def test_mixed_formats(self):
-        proteins = [
-            "sp|P12345|PROT_A",
-            "P02768ups|ALBU_HUMAN_UPS",
-            "O13547",
-        ]
-        _, acc_set = build_accession_map(proteins)
-        assert acc_set == {"P12345", "P02768ups", "O13547"}
-
-    def test_multiple_originals_same_accession(self):
-        proteins = ["sp|P12345|PROT_A", "tr|P12345|PROT_B"]
-        acc_map, acc_set = build_accession_map(proteins)
-        assert acc_set == {"P12345"}
-        assert len(acc_map["P12345"]) == 2
-
-    def test_empty_list(self):
-        acc_map, acc_set = build_accession_map([])
-        assert not acc_map
-        assert not acc_set
-
-    def test_accepts_iterable(self):
-        proteins = iter(["sp|P12345|A", "O99999"])
-        _, acc_set = build_accession_map(proteins)
-        assert acc_set == {"P12345", "O99999"}
 
 
 # ---------------------------------------------------------------------------

@@ -23,8 +23,7 @@ mod rots;
 mod special;
 mod student_t;
 
-use correct::bh_adjust;
-pub use correct::{AdaptiveFdrMethod, AppliedFdrMethod, adaptive_adjust};
+pub use correct::{AdaptiveFdrMethod, AppliedFdrMethod, adaptive_adjust, bh_adjust, estimate_pi0};
 pub use deqms::{PrecisionRows, deqms_design, deqms_two_group, deqms_two_group_weighted};
 pub use duplicate_correlation::{BlockCorrelationEstimate, duplicate_correlation};
 pub use effect_size::{EffectSizeGateMethod, estimate_effect_size_gate};

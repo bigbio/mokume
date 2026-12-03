@@ -1,15 +1,15 @@
 """
-pyCombat batch correction with NaN-safe handling.
+ComBat batch correction with NaN-safe handling, run by the Rust kernel.
 """
 
 from __future__ import annotations
 
+import importlib
 import logging
-import warnings
 
 import numpy as np
-import pandas as pd
-from combat.pycombat import pycombat
+
+combat_matrix = getattr(importlib.import_module("mokume._mokume"), "combat_matrix")
 
 logger = logging.getLogger(__name__)
 
@@ -24,12 +24,8 @@ def _batches_valid(
     return bool(len(unique) >= min_batches and (counts >= min_per_batch).all())
 
 
-def run_pycombat(
-    log2_data: np.ndarray,
-    sample_ids: np.ndarray,
-    batch_labels: np.ndarray,
-) -> np.ndarray:
-    """Run pyCombat, handling NaN by temporary per-protein median fill.
+def run_combat(log2_data: np.ndarray, batch_labels: np.ndarray) -> np.ndarray:
+    """Run ComBat, handling NaN by temporary per-protein median fill.
 
     NaN positions are restored after correction so that downstream steps
     can distinguish truly missing values from corrected values.
@@ -38,8 +34,6 @@ def run_pycombat(
     ----------
     log2_data : np.ndarray
         Samples (rows) x proteins (columns), log2 scale.
-    sample_ids : np.ndarray
-        Sample identifiers (used as DataFrame column names).
     batch_labels : np.ndarray
         Batch label per sample.
 
@@ -48,8 +42,8 @@ def run_pycombat(
     np.ndarray
         Batch-corrected matrix, same shape, NaN restored.
     """
-    # pycombat expects genes (rows) x samples (columns)
-    mat_t = log2_data.T.copy()
+    # ComBat expects proteins (rows) x samples (columns)
+    mat_t = log2_data.T
     nan_mask = np.isnan(mat_t)
 
     # Fill NaN with per-protein (row) median for combat stability
@@ -57,12 +51,9 @@ def run_pycombat(
     row_medians = np.where(np.isnan(row_medians), 0, row_medians)
     mat_filled = np.where(nan_mask, row_medians, mat_t)
 
-    df = pd.DataFrame(mat_filled, columns=sample_ids)
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", RuntimeWarning)
-        result = pycombat(df, batch_labels)
-
-    result_arr = result.values.T  # back to samples x proteins
+    _, batch_codes = np.unique(batch_labels, return_inverse=True)
+    corrected = combat_matrix(mat_filled.tolist(), batch_codes.tolist())
+    result_arr = np.asarray(corrected, dtype=float).T  # back to samples x proteins
     # Restore original NaN positions
     result_arr[np.isnan(log2_data)] = np.nan
     return result_arr
@@ -98,14 +89,10 @@ def batch_correct(
         return log2_matrix
 
     logger.info(
-        "Running pyCombat: %d samples, %d batches",
+        "Running ComBat: %d samples, %d batches",
         len(sample_ids),
         len(np.unique(batch_labels)),
     )
-    try:
-        corrected = run_pycombat(log2_matrix, sample_ids, batch_labels)
-        logger.info("Batch correction done")
-        return corrected
-    except (ValueError, TypeError, RuntimeError, ArithmeticError, KeyError) as exc:
-        logger.error("pyCombat failed: %s — returning uncorrected", exc)
-        return log2_matrix
+    corrected = run_combat(log2_matrix, batch_labels)
+    logger.info("Batch correction done")
+    return corrected

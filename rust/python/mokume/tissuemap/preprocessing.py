@@ -9,6 +9,8 @@ import logging
 import numpy as np
 import pandas as pd
 
+from mokume import impute_matrix
+
 logger = logging.getLogger(__name__)
 
 # Explicit sub-region overrides.  None → exclude the sample.
@@ -112,3 +114,13 @@ def log2_median_normalize(mat: pd.DataFrame) -> pd.DataFrame:
         100.0 * n_nan / total if total else 0,
     )
     return norm_mat
+
+
+def impute_log2_intensities(values: np.ndarray, method: str, **options) -> np.ndarray:
+    """Impute a sample-by-protein log2 matrix through the Rust kernel."""
+    if not np.isnan(values).any():
+        return values.astype(np.float32)
+
+    linear = np.exp2(values.T, dtype=np.float64)
+    imputed = np.asarray(impute_matrix(linear.tolist(), method, **options), dtype=float)
+    return np.log2(imputed).T.astype(np.float32)

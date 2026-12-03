@@ -33,13 +33,9 @@ import importlib
 import sys
 
 
-# Column headers, mirroring ``mokume.core.constants`` so the command reads the
-# same output schema the Rust kernel writes (kept inline to avoid importing the
-# mokume extension just for string constants -- the plotting import below is the
-# only hard mokume need).
+# Column headers in the protein table written by Rust.
 SAMPLE_ID = "SampleID"
 PIBAQ = "PiBAQ"
-PIBAQ_PPB = "PiBAQPpb"
 TPA = "TPA"
 COPYNUMBER = "CopyNumber"
 CONCENTRATION_NM = "Concentration[nM]"

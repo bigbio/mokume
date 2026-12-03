@@ -1038,8 +1038,7 @@ fn condition_by_sample(sdrf: &SdrfTable) -> HashMap<String, String> {
     }
     // Pass 2: the data file keyed like mokume-io's SDRF lookup (basename,
     // lowercase, run extension stripped, also inside `.d.zip` or `.raw.gz`),
-    // filling only keys not already mapped so source-name entries win
-    // (irs.py:393-401).
+    // filling only keys not already mapped so source-name entries win.
     for record in sdrf.records() {
         let Some(condition) = record.condition.as_deref() else {
             continue;

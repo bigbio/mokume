@@ -11,7 +11,6 @@ pq = pytest.importorskip("pyarrow.parquet")
 groups = pytest.importorskip("mokume.io._protein_groups")
 canonical_members = groups.canonical_members
 protein_group_names = groups.protein_group_names
-protein_peptide_counts = groups.protein_peptide_counts
 loader = pytest.importorskip("mokume.tissuemap.loader")
 aggregate_tmt_with_duckdb = loader._aggregate_tmt_with_duckdb
 detect_gis_accessions = loader._detect_gis_accessions
@@ -467,13 +466,6 @@ def test_group_identity_keeps_decoy_apart_from_its_target():
     assert canonical_members([decoy, target]) == [decoy, target]
     # A row listing both keeps both, whatever their stored order.
     assert canonical_members([target + decoy, decoy + target]) == [decoy + target] * 2
-
-
-def test_deqms_counts_distinct_groups_with_shared_anchor(tmp_path):
-    """DEqMS counts use matrix group identities rather than anchors."""
-    path = tmp_path / "groups.parquet"
-    _shared_anchor_groups(path)
-    assert protein_peptide_counts(path).to_dict() == {"P1;P2": 1, "P1;P3": 1}
 
 
 def test_tissuemap_keeps_groups_with_shared_anchor(tmp_path):

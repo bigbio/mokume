@@ -2390,21 +2390,28 @@ evidence:
     pipeline:
       quantification: null
       normalization: none
-      imputation: missforest
+      imputation: seqknn
       de_method: deqms
       fdr_method: bh
       log2fc_threshold: 0.5
       ensemble: none
       ensemble_k: null
     metrics:
-      NMCC005: 0.765
-      PAUC001: 0.713
+      NMCC005: 0.764
+      PAUC001: 0.716
     limitations:
       - Published setting may not transfer to a different upstream engine.
       - The source extraction does not identify an equivalent Mokume quantification method.
-      - Not tested against maxlfq|hierarchical|none|none|deqms in this benchmark's LFQ-DDA setting
-        (18 studies) because missforest is not in the Grid. This published reference remains
-        eligible as a prior.
+      - OpDEA's top FragPipe DDA workflow imputes with missForest, which Mokume does not provide.
+        This record is the next workflow in OpDEA's ranking (DEqMS, directLFQ matrix, SeqKNN, no
+        normalization), the best-ranked one whose steps Mokume runs (mean rank 103.2 against 66.6,
+        pAUC0.01 0.716 against 0.713, nMCC 0.764 against 0.765).
+      - Not proven better than maxlfq|hierarchical|none|none|deqms in this benchmark's LFQ-DDA
+        setting (18 studies; maxlfq represents the upstream protein matrix; mean deficit gain
+        0.021735, studentized gain 1.02, exact one-sided sign-flip p 0.158501 at alpha 0.05; one
+        fixed hypothesis, no multiplicity correction). Grid calls use adjusted p <= 0.05 and
+        |log2FC| >= log2(1.5), not OpDEA's log2FC 0.5. This published reference remains eligible as
+        a prior.
   - id: opdea-maxquant-dda
     source_id: opdea-2024
     kind: published_setting_reference

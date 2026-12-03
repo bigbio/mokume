@@ -1,32 +1,17 @@
-"""
-Input/Output utilities for the mokume package.
+"""FASTA utilities, loaded on demand to keep pyOpenMS optional."""
 
-Only FASTA digestion survives in this self-contained delegate copy: the parquet
-/ anndata IO and the duckdb-based feature backend were Rust-kernel-redundant and
-have been removed. The FASTA symbols are resolved lazily so importing the
-package does not force pyOpenMS to load until a symbol is actually accessed.
-"""
+from typing import TYPE_CHECKING
 
-_LAZY_NAMES = {
-    "load_fasta",
-    "digest_protein",
-    "extract_fasta",
-    "get_protein_molecular_weights",
-}
+if TYPE_CHECKING:
+    from .fasta import load_fasta
 
 
 def __getattr__(name):
-    """Lazily import IO symbols from the surviving ``fasta`` module."""
-    if name in _LAZY_NAMES:
+    if name == "load_fasta":
         from mokume.io import fasta
 
-        return getattr(fasta, name)
+        return fasta.load_fasta
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
-__all__ = [
-    "load_fasta",
-    "digest_protein",
-    "extract_fasta",
-    "get_protein_molecular_weights",
-]
+__all__ = ["load_fasta"]

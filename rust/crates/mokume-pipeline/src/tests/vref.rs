@@ -102,6 +102,49 @@ mod cases {
         Ok(())
     }
 
+    fn channel(
+        row: u64,
+        sample: u32,
+        canonical: u32,
+        intensity: f64,
+    ) -> AggregationMeasurement<'static> {
+        AggregationMeasurement {
+            protein: ProteinId(0),
+            sample: SampleId(sample),
+            peptide: PeptideId(canonical),
+            canonical: PeptideId(canonical),
+            species: PeptideId(canonical),
+            intensity,
+            ion_name: "",
+            sample_name: "",
+            charge: 2,
+            transferred: false,
+            row,
+        }
+    }
+
+    #[test]
+    fn channels_of_one_sample_are_averaged() -> mokume_core::Result<()> {
+        let mut aggregation = VrefMedianAggregation::default();
+        // Sample 0 has two channels: all three enter the row mean (log2 200)
+        // and sample 0 takes the mean of its two centred values.
+        for (sample, intensity) in [(0, 100.0), (0, 400.0), (1, 200.0)] {
+            aggregation.push(channel(1, sample, 0, intensity));
+        }
+        let allowed = (0..2)
+            .map(|sample| CellKey {
+                protein: ProteinId(0),
+                sample: SampleId(sample),
+            })
+            .collect();
+        let values = aggregation.finalize(&allowed)?;
+        for sample in 0..2 {
+            let actual = cell(&values, 0, sample).unwrap_or(f64::NAN);
+            assert!((actual - 200.0).abs() < 1e-9, "{sample}: {actual}");
+        }
+        Ok(())
+    }
+
     #[test]
     fn cells_outside_the_unique_peptide_gate_are_dropped() -> mokume_core::Result<()> {
         let mut aggregation = VrefMedianAggregation::default();

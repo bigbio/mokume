@@ -4,18 +4,19 @@
 //! A feature row is one source row of the input, i.e. one PSM with all of its
 //! reporter channels. Each row is centred on the mean log2 intensity of the
 //! channels it observes, so its absolute intensity cancels and only the
-//! relative profile across the channels remains. A protein's value in a
-//! channel is the median of those centred values over the protein's rows
-//! that observe the channel. The protein's median row mean is added back so
+//! relative profile across the channels remains; a sample with several
+//! channels in the row takes the mean of their centred values. A protein's
+//! value in a channel is the median of those centred values over the
+//! protein's rows that observe the channel. The protein's median row mean is added back so
 //! the output stays on an intensity scale.
 
 use crate::aggregation::AggregationMeasurement;
 use crate::state::CellKey;
 use crate::{HashMap, HashSet, ProteinId, Result, SampleId, invalid_input, median_finite};
 
-/// Fewest observed channels a row needs; with one channel the centred value is
+/// Fewest observed samples a row needs; with one sample the centred value is
 /// always zero and carries no information.
-const MIN_ROW_CHANNELS: usize = 2;
+const MIN_ROW_SAMPLES: usize = 2;
 
 #[derive(Debug, Default)]
 pub(crate) struct VrefMedianAggregation {
@@ -24,12 +25,29 @@ pub(crate) struct VrefMedianAggregation {
     rows_seen: usize,
 }
 
-/// The channels of the row being read: `(sample, log2 intensity)`.
+/// The row being read.
 #[derive(Debug)]
 struct FeatureRow {
     row: u64,
     protein: ProteinId,
-    channels: Vec<(SampleId, f64)>,
+    /// Per sample: summed log2 intensity and number of channels.
+    samples: Vec<(SampleId, f64, u32)>,
+    sum: f64,
+    channels: u32,
+}
+
+impl FeatureRow {
+    fn add(&mut self, sample: SampleId, value: f64) {
+        self.sum += value;
+        self.channels += 1;
+        match self.samples.iter_mut().find(|(id, ..)| *id == sample) {
+            Some((_, sum, count)) => {
+                *sum += value;
+                *count += 1;
+            }
+            None => self.samples.push((sample, value, 1)),
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -50,23 +68,19 @@ impl VrefMedianAggregation {
             && row.row == measurement.row
             && row.protein == measurement.protein
         {
-            // A sample listed twice in one row keeps its larger intensity.
-            match row
-                .channels
-                .iter_mut()
-                .find(|(sample, _)| *sample == measurement.sample)
-            {
-                Some((_, current)) => *current = current.max(value),
-                None => row.channels.push((measurement.sample, value)),
-            }
+            row.add(measurement.sample, value);
             return;
         }
         self.close_row();
-        self.current = Some(FeatureRow {
+        let mut row = FeatureRow {
             row: measurement.row,
             protein: measurement.protein,
-            channels: vec![(measurement.sample, value)],
-        });
+            samples: Vec::new(),
+            sum: 0.0,
+            channels: 0,
+        };
+        row.add(measurement.sample, value);
+        self.current = Some(row);
     }
 
     fn close_row(&mut self) {
@@ -74,14 +88,18 @@ impl VrefMedianAggregation {
             return;
         };
         self.rows_seen += 1;
-        if row.channels.len() < MIN_ROW_CHANNELS {
+        if row.samples.len() < MIN_ROW_SAMPLES {
             return;
         }
-        let mean =
-            row.channels.iter().map(|(_, value)| value).sum::<f64>() / row.channels.len() as f64;
+        // Every channel enters the row mean.
+        let mean = row.sum / f64::from(row.channels);
         let ratios = self.proteins.entry(row.protein).or_default();
-        for (sample, value) in row.channels {
-            ratios.centred.entry(sample).or_default().push(value - mean);
+        for (sample, sum, count) in row.samples {
+            ratios
+                .centred
+                .entry(sample)
+                .or_default()
+                .push(sum / f64::from(count) - mean);
         }
         ratios.row_means.push(mean);
     }
@@ -95,8 +113,8 @@ impl VrefMedianAggregation {
         self.close_row();
         if self.rows_seen > 0 && self.proteins.is_empty() {
             return Err(invalid_input(
-                "vref-median needs multiplexed feature rows (two or more observed reporter \
-                 channels per row); no such row was found",
+                "vref-median needs multiplexed feature rows (observed reporter channels of \
+                 two or more samples per row); no such row was found",
             ));
         }
         let mut values = HashMap::new();

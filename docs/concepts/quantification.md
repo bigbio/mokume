@@ -370,6 +370,10 @@ PSM intensities → average fractions → divide by reference → log2
 ```
 
 This method requires an SDRF file to detect reference samples and plexes.
+`--min-unique` applies per (protein, sample) and counts the peptides with a
+ratio there, that is, with a positive intensity in the sample and in its plex
+reference; the charge states of a peptide count once. The DEqMS peptide counts
+of the Rust kernel count the same peptides.
 
 For replicated conditions, `--min-sample-correlation <r>` can remove samples
 whose normalized log2 protein profile has mean Pearson correlation below `r`

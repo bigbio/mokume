@@ -47,6 +47,7 @@ def run_pipeline(config: PipelineConfig) -> QpxDataset:
         Dataset with proteins populated and optional DE results in uns.
     """
     validate_de_config(config.de)
+    config.validate_quantification_imputation()
     parse_normalization_methods(
         config.normalization.run_method,
         config.normalization.sample_method,
@@ -82,11 +83,7 @@ def run_pipeline(config: PipelineConfig) -> QpxDataset:
     if config.output.export_ions and quant_method_name != "directlfq":
         raise ValueError("export_ions is supported only by the directlfq pipeline")
 
-    # Ensure built-in methods are registered
-    import mokume.quantification  # noqa: F401
-
-    # Resolve method from registry
-    method = PluginRegistry.get("quantification", quant_method_name)
+    method = _resolve_quantification_method(config.quantification.registry_method)
 
     # Select flow based on method's declared input_level
     flow = FLOW_DISPATCH.get(method.input_level)
@@ -103,6 +100,14 @@ def run_pipeline(config: PipelineConfig) -> QpxDataset:
     dataset = _postprocess(dataset, config)
 
     return dataset
+
+
+def _resolve_quantification_method(name: str):
+    """Resolve the registry entry used for flow dispatch."""
+    if name == "ratio":
+        # The ratio flow constructs the quantifier after loading its references.
+        return PluginRegistry.get_class("quantification", name)
+    return PluginRegistry.get("quantification", name)
 
 
 def _postprocess(dataset: QpxDataset, config: PipelineConfig) -> QpxDataset:
@@ -271,21 +276,17 @@ def _export_anndata(dataset: QpxDataset, config: PipelineConfig) -> None:
             columns=new_adata.var.index,
         )
         aligned = new_wide.reindex(index=adata.obs.index, columns=adata.var.index)
-        adata.layers[quant_method] = aligned.values.astype(np.float32)
-
-        # Also add log2 layer
-        log2_vals = np.log2(
-            np.where(aligned.values > 0, aligned.values, np.nan)
-        ).astype(np.float32)
-        adata.layers[f"{quant_method}_log2"] = log2_vals
+        values = aligned.to_numpy()
+        adata.layers[quant_method] = values.astype(np.float32)
     else:
         # Create new AnnData with X = current quantification
         adata = dataset.to_anndata(level="proteins", value_col="Intensity")
+        values = adata.X
 
-        # Add log2 layer
-        x_vals = adata.X.copy()
-        log2_vals = np.log2(np.where(x_vals > 0, x_vals, np.nan)).astype(np.float32)
-        adata.layers[f"{quant_method}_log2"] = log2_vals
+    log2_values = values
+    if not config.quantification.values_are_log2:
+        log2_values = np.log2(np.where(values > 0, values, np.nan))
+    adata.layers[f"{quant_method}_log2"] = log2_values.astype(np.float32)
 
     output_path = qpx_ds.save_anndata(adata, view=view)
     logger.info(f"AnnData saved to {output_path}")

@@ -132,7 +132,7 @@ impl FeatureToProteinState {
         let allowed_cells = self.allowed_cells(min_unique_peptides);
         // Per-(protein, sample) unique-canonical-peptide counts for the DEqMS DE
         // path, captured BEFORE the `min_unique_peptides` cell filter.
-        let peptide_counts = self.cell_peptide_counts();
+        let peptide_counts = self.deqms_peptide_counts();
         // The per-cell unique-peptide sets only feed the two lookups above.
         self.index.unique_peptides = HashMap::new();
         if let Some(method) = dataset_normalization
@@ -186,6 +186,15 @@ impl FeatureToProteinState {
             .iter()
             .map(|(cell, peptides)| (*cell, peptides.len()))
             .collect()
+    }
+
+    /// DEqMS peptide counts per (protein, sample) cell; ratio counts the
+    /// peptides with a ratio.
+    fn deqms_peptide_counts(&mut self) -> HashMap<CellKey, usize> {
+        match &mut self.aggregation {
+            FeatureAggregation::Ratio(ratio) => ratio.peptide_counts(),
+            _ => self.cell_peptide_counts(),
+        }
     }
 
     pub(crate) fn allowed_cells(&self, min_unique_peptides: usize) -> HashSet<CellKey> {

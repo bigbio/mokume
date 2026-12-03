@@ -54,6 +54,9 @@ class RatioQuantification:
         default) or "max". Compared verbatim, so it must be lowercase;
         QuantificationConfig folds the case for callers coming through the
         pipeline.
+    min_unique_peptides : int
+        Minimum distinct canonical peptides with a usable ratio per protein and
+        sample.
     """
 
     # Data level this method consumes; maps to the ``ratio`` flow in the
@@ -67,10 +70,12 @@ class RatioQuantification:
         reference_samples: list[str],
         sample_to_plex: dict[str, str],
         fraction_merge_method: str = "mean",
+        min_unique_peptides: int = 0,
     ):
         self.reference_samples = reference_samples
         self.sample_to_plex = sample_to_plex
         self.fraction_merge_method = fraction_merge_method
+        self.min_unique_peptides = min_unique_peptides
 
     def quantify(self, psm_long_df: pd.DataFrame) -> pd.DataFrame:
         """
@@ -143,15 +148,13 @@ class RatioQuantification:
 
         Matches R's rowMeans(na.rm=TRUE) for the PS protocol.
         """
+        intensity = df["Intensity"]
+        df = df[np.isfinite(intensity) & (intensity > 0)]
         group_cols = [PROTEIN_NAME, PEPTIDE_CANONICAL, PEPTIDE_CHARGE, SAMPLE_ID]
-
+        grouped = df.groupby(group_cols, as_index=False, observed=True)["Intensity"]
         if self.fraction_merge_method == "max":
-            result = df.groupby(group_cols, as_index=False)["Intensity"].max()
-        else:
-            # mean — matches R's rowMeans(na.rm=TRUE)
-            result = df.groupby(group_cols, as_index=False)["Intensity"].mean()
-
-        return result
+            return grouped.max()
+        return grouped.mean()
 
     def _compute_reference_intensity(self, df: pd.DataFrame) -> pd.DataFrame:
         """Compute reference intensity per plex per PSM group.
@@ -175,7 +178,7 @@ class RatioQuantification:
         # Mean of reference channels per plex per PSM group
         group_cols = [PROTEIN_NAME, PEPTIDE_CANONICAL, PEPTIDE_CHARGE, "_plex"]
         ref_intensity = (
-            ref_data.groupby(group_cols, as_index=False)["Intensity"]
+            ref_data.groupby(group_cols, as_index=False, observed=True)["Intensity"]
             .mean()
             .rename(columns={"Intensity": "_ref_intensity"})
         )
@@ -203,12 +206,9 @@ class RatioQuantification:
         merge_cols = [PROTEIN_NAME, PEPTIDE_CANONICAL, PEPTIDE_CHARGE, "_plex"]
         df = df.merge(ref_df, on=merge_cols, how="left")
 
-        # Replace zeros with NaN before division
-        df["Intensity"] = df["Intensity"].replace(0, np.nan)
-        df["_ref_intensity"] = df["_ref_intensity"].replace(0, np.nan)
-
-        # Compute ratio and log2
-        ratio = df["Intensity"] / df["_ref_intensity"]
+        sample = df["Intensity"].where(df["Intensity"] > 0)
+        reference = df["_ref_intensity"].where(df["_ref_intensity"] > 0)
+        ratio = sample / reference
         df["log2ratio"] = np.log2(ratio)
 
         # Replace inf/-inf with NaN
@@ -225,29 +225,39 @@ class RatioQuantification:
     def _aggregate_psm_to_peptide(self, df: pd.DataFrame) -> pd.DataFrame:
         """Median aggregate PSM -> peptide (by sequence, ignoring charge)."""
         group_cols = [PROTEIN_NAME, PEPTIDE_CANONICAL, SAMPLE_ID]
-        result = df.groupby(group_cols, as_index=False)["log2ratio"].median()
-        return result
+        return df.groupby(group_cols, as_index=False, observed=True)[
+            "log2ratio"
+        ].median()
 
     def _aggregate_peptide_to_protein(self, df: pd.DataFrame) -> pd.DataFrame:
-        """Median aggregate peptide -> protein."""
+        """Median aggregate cells with enough canonical peptide ratios."""
         group_cols = [PROTEIN_NAME, SAMPLE_ID]
-        result = df.groupby(group_cols, as_index=False)["log2ratio"].median()
-        return result
+        # PSM aggregation produces one row per canonical peptide and cell.
+        cells = df.groupby(group_cols, as_index=False, observed=True)["log2ratio"].agg(
+            log2ratio="median", peptide_count="size"
+        )
+        return cells.loc[
+            cells["peptide_count"] >= self.min_unique_peptides,
+            [
+                *group_cols,
+                "log2ratio",
+            ],
+        ]
 
 
 def apply_coverage_filter(
     protein_df: pd.DataFrame,
     sample_to_condition: dict[str, str],
     threshold: float = 0.65,
+    *,
+    values_are_log2: bool = False,
 ) -> pd.DataFrame:
     """
     Remove proteins with insufficient coverage in any condition.
 
-    A protein passes if, in ALL conditions, the fraction of non-missing
-    (and non-zero) values >= threshold.
-
-    Matches R logic:
-        all(sapply(gene_by_group, \\(gv) sum(!is.na(gv) & gv != 0) / length(gv) >= 0.65))
+    A protein passes if the observed fraction in every condition is at least
+    the threshold. Linear intensities follow the R predicate
+    ``!is.na(gv) & gv != 0``. On the log2 scale, every finite value is observed.
 
     Parameters
     ----------
@@ -256,7 +266,9 @@ def apply_coverage_filter(
     sample_to_condition : dict
         Mapping from sample name to condition.
     threshold : float
-        Minimum fraction of non-missing values required per condition.
+        Minimum fraction of observed values required per condition.
+    values_are_log2 : bool
+        Whether the matrix already contains log2 protein values.
 
     Returns
     -------
@@ -282,11 +294,14 @@ def apply_coverage_filter(
     # For each protein, check coverage in each condition
     keep_mask = pd.Series(True, index=intensity_matrix.index)
 
-    for cond, samples in condition_samples.items():
+    for samples in condition_samples.values():
         cond_data = intensity_matrix[samples]
-        # Count non-missing and non-zero values
-        valid_count = ((cond_data.notna()) & (cond_data != 0)).sum(axis=1)
-        coverage = valid_count / len(samples)
+        observed = (
+            np.isfinite(cond_data)
+            if values_are_log2
+            else cond_data.notna() & (cond_data != 0)
+        )
+        coverage = observed.sum(axis=1) / len(samples)
         keep_mask = keep_mask & (coverage >= threshold)
 
     n_before = len(protein_df)
@@ -448,7 +463,7 @@ def _apply_sdrf_metadata(
     return df
 
 
-def _finalize_psm_data(df: pd.DataFrame, min_unique_peptides: int) -> pd.DataFrame:
+def _finalize_psm_data(df: pd.DataFrame) -> pd.DataFrame:
     """Rename, select and filter PSM rows for ratio quantification."""
     df[PROTEIN_NAME] = protein_group_names(df["pg_accessions"]).str.split(";").str[0]
     df[PEPTIDE_CANONICAL] = df["sequence"]
@@ -466,11 +481,7 @@ def _finalize_psm_data(df: pd.DataFrame, min_unique_peptides: int) -> pd.DataFra
             "Intensity",
         ]
     ]
-    df = df[~df[PROTEIN_NAME].str.contains(";")]
-
-    peptide_counts = df.groupby(PROTEIN_NAME)[PEPTIDE_CANONICAL].nunique()
-    valid_proteins = peptide_counts[peptide_counts >= min_unique_peptides].index
-    return df[df[PROTEIN_NAME].isin(valid_proteins)]
+    return df[~df[PROTEIN_NAME].str.contains(";")]
 
 
 def _log_psm_summary(df: pd.DataFrame) -> None:
@@ -488,7 +499,6 @@ def load_psm_data(
     parquet_path: str,
     sdrf_path: str,
     min_aa: int = 7,
-    min_unique_peptides: int = 2,
     remove_contaminants: bool = True,
 ) -> pd.DataFrame:
     """
@@ -504,8 +514,6 @@ def load_psm_data(
         Path to the SDRF TSV file.
     min_aa : int
         Minimum peptide sequence length.
-    min_unique_peptides : int
-        Minimum unique peptides per protein.
     remove_contaminants : bool
         Whether to remove contaminants and decoys.
 
@@ -527,6 +535,6 @@ def load_psm_data(
         raise ValueError("No PSM data after filtering. Check parquet file and filters.")
 
     df = _apply_sdrf_metadata(df, sdrf_df, is_new_qpx)
-    df = _finalize_psm_data(df, min_unique_peptides)
+    df = _finalize_psm_data(df)
     _log_psm_summary(df)
     return df

@@ -184,6 +184,9 @@ pub(crate) struct RatioAggregation {
     pub(crate) sample_to_plex: HashMap<String, String>,
     pub(crate) fraction_merge: RatioFractionMerge,
     pub(crate) min_unique_peptides: usize,
+    /// Median log2 ratio per (protein, peptide, sample), reduced from `records`
+    /// once ingest ends.
+    pub(crate) peptide_ratios: HashMap<(ProteinId, PeptideId, SampleId), f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

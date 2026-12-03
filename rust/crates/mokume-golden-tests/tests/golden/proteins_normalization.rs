@@ -493,7 +493,7 @@ fn features2proteins_counts_reject_protein_median_center() -> Result<(), Box<dyn
 }
 
 #[test]
-fn features2proteins_abd_rejects_irs() -> Result<(), Box<dyn Error>> {
+fn features2proteins_abd_irs_shifts_log2_abundances() -> Result<(), Box<dyn Error>> {
     let (_tempdir, root) = temp_root()?;
     create_dir_all(&root)?;
     let parquet = root.join("abd_irs.features.parquet");
@@ -508,18 +508,47 @@ fn features2proteins_abd_rejects_irs() -> Result<(), Box<dyn Error>> {
         ],
     )?;
     write_irs_sdrf(&sdrf)?;
-    let mut config = default_sum_config(parquet, sdrf, root.join("abd_irs.protein.csv"));
+    let output = root.join("abd_irs.protein.csv");
+    let mut config = default_sum_config(parquet, sdrf, output.clone());
     config.quantification = QuantMethod::Abd;
     config.filtering.min_unique_peptides = 1;
-    // IRS scales linear intensities; abd values are log2.
+    run_features_to_proteins(&config)?;
+    let plain = read_csv(&output)?;
     config.irs = IrsConfig {
         enabled: true,
         reference_samples: Some(vec!["plexA_1".to_owned(), "plexB_1".to_owned()]),
         ..IrsConfig::default()
     };
-    let error = run_features_to_proteins(&config)
-        .err()
-        .ok_or("abd must not be IRS-scaled")?;
-    assert!(error.to_string().contains("cannot apply IRS"), "{error}");
+    run_features_to_proteins(&config)?;
+    let scaled = read_csv(&output)?;
+    let value = |sample: &str| -> Result<f64, Box<dyn Error>> {
+        let column = plain
+            .headers
+            .iter()
+            .position(|header| header == sample)
+            .ok_or("missing sample column")?;
+        let row = plain
+            .rows
+            .iter()
+            .find(|row| row[0] == "P23")
+            .ok_or("missing protein row")?;
+        Ok(row[column].parse::<f64>()?)
+    };
+    // IRS on the linear abundances 2^value moves each plex reference to the
+    // references' geometric mean, i.e. shifts the plex by log2 of that factor.
+    let (ref_a, ref_b) = (value("plexA_1")?, value("plexB_1")?);
+    let target = f64::midpoint(ref_a, ref_b);
+    assert_numeric_cell_close(
+        &scaled,
+        "P23",
+        "plexA_2",
+        value("plexA_2")? + target - ref_a,
+    );
+    assert_numeric_cell_close(
+        &scaled,
+        "P23",
+        "plexB_2",
+        value("plexB_2")? + target - ref_b,
+    );
     Ok(())
 }

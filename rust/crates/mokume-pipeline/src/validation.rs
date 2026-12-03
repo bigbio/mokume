@@ -396,8 +396,7 @@ pub(crate) fn validate_implemented_subset(config: &FeatureToProteinsConfig) -> R
 }
 
 /// Protein-matrix steps that do not fit the values a quantification produces:
-/// counts are not rescaled, ratios to a reference are not imputed, and log2
-/// abundances are not IRS-scaled.
+/// counts are not rescaled and ratios to a reference are not imputed.
 pub(crate) fn validate_protein_postprocessing(config: &FeatureToProteinsConfig) -> Result<()> {
     let method = config.quantification;
     if config.normalization.protein_median_center
@@ -413,11 +412,6 @@ pub(crate) fn validate_protein_postprocessing(config: &FeatureToProteinsConfig) 
     if config.imputation.enabled && method == QuantMethod::Ratio {
         return Err(invalid_input(format!(
             "{method} quantification cannot impute missing values"
-        )));
-    }
-    if config.irs.enabled && method == QuantMethod::Abd {
-        return Err(invalid_input(format!(
-            "{method} quantification cannot apply IRS"
         )));
     }
     Ok(())

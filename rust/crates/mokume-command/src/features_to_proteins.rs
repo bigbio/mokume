@@ -284,7 +284,7 @@ equals the median of all sample medians; unavailable for count methods"
     #[arg(long = "batch-ref", value_name = "LABEL")]
     batch_ref: Option<String>,
 
-    #[arg(long = "irs", help = "Unavailable for abd and count methods")]
+    #[arg(long = "irs", help = "Unavailable for count methods")]
     irs: bool,
 
     #[arg(long = "irs-reference-sample", value_name = "SAMPLE")]

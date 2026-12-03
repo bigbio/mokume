@@ -123,7 +123,7 @@ channels before aggregating.
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `--irs` | off | Enable IRS normalization; unavailable for abd, peptide-count and spectral-count |
+| `--irs` | off | Enable IRS normalization; unavailable for peptide-count and spectral-count |
 | `--irs-reference-sample` | auto | Reference sample name; repeat for multiple samples |
 | `--irs-sdrf-column` | auto | SDRF column for reference detection |
 | `--irs-sdrf-value` | auto | Value indicating a reference sample; repeat for multiple values |

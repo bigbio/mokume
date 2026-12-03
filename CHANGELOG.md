@@ -46,7 +46,8 @@ default distribution. The pure-Python implementation continues as `mokume-py`.
 - The Rust `features2proteins` uses the `ratio` and `abd` values as the log2
   values they are in differential expression and imputation, instead of taking
   their log2 again, and keeps zero and negative values as measurements.
-  `ratio` rejects imputation and `abd` rejects `--irs`.
+  `abd` IRS computes its factors on 2^value and shifts the log2 values by them.
+  `ratio` rejects imputation.
 
 ### Added
 

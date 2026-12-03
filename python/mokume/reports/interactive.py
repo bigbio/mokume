@@ -13,6 +13,7 @@ from plotly.offline import get_plotlyjs
 from mokume.reports._plots import VOLCANO_LABEL_JS, compact_json as dump
 from mokume.core.logger import get_logger
 from mokume.plotting._common import (
+    log2_matrix,
     ordered_samples,
     short_protein_name,
     volcano_label_rows,
@@ -62,14 +63,14 @@ def _summary_counts(de: pd.DataFrame) -> dict:
 
 
 def _intensity_payload(protein_df: pd.DataFrame, exp_samples: list) -> dict:
-    """Build per-protein intensities for the selected contrast samples."""
+    """Build per-protein log2 intensities for the selected contrast samples."""
     protein_col = protein_df.columns[0]
     intensity_data = {}
     for _, row in protein_df.iterrows():
         intensities = {
-            sample: round(float(np.log2(row[sample])), 2)
+            sample: round(float(row[sample]), 2)
             for sample in exp_samples
-            if pd.notna(row[sample]) and row[sample] > 0
+            if pd.notna(row[sample])
         }
         if intensities:
             intensity_data[str(row[protein_col])] = intensities
@@ -238,12 +239,15 @@ def generate_de_report(
     """Write a standalone report from DE results and contrast-specific samples.
 
     DE results require ProteinName, log2FC, pvalue, adj_pvalue and significance.
-    Intensities are linear and converted to log2 for per-protein expression.
+    Per-protein expression uses log2 values.
     Optional keyword inputs are ``highlight_genes`` (proteins to label),
-    ``peptides`` (four- or six-column exports; SDRF supplies conditions) and
-    ``conditions`` (the contrast's two conditions, named on the volcano x axis).
+    ``peptides`` (four- or six-column exports; SDRF supplies conditions),
+    ``conditions`` (the contrast's two conditions, named on the volcano x axis)
+    and ``is_log2`` (the matrix already holds log2 values; linear otherwise).
     """
-    highlight_genes, peptides, conditions = _report_options(**options)
+    highlight_genes, peptides, conditions, is_log2 = _report_options(**options)
+    if not is_log2:
+        protein_df = log2_matrix(protein_df).reset_index()
     samples = ordered_samples(
         _experimental_samples(protein_df, sample_to_condition), sample_to_condition
     )
@@ -279,9 +283,11 @@ def generate_de_report(
     return output_html
 
 
-def _report_options(highlight_genes=None, peptides=None, conditions=None):
+def _report_options(
+    highlight_genes=None, peptides=None, conditions=None, is_log2=False
+):
     """Unpack optional report inputs; unknown keywords raise TypeError."""
-    return highlight_genes or [], peptides, conditions
+    return highlight_genes or [], peptides, conditions, is_log2
 
 
 def _build_html(title, payload):

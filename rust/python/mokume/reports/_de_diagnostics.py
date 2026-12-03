@@ -21,8 +21,13 @@ PROFILE_CARD = (
 
 
 def ma_payload(de, protein_df, mapping, volcano_traces, threshold):
-    """Reuse volcano hover data and colors at mean-log2/FC coordinates."""
-    abundance = ma_values(de, protein_df, sorted(set(mapping.values())), mapping)
+    """Reuse volcano hover data and colors at mean-log2/FC coordinates.
+
+    ``protein_df`` holds log2 values.
+    """
+    abundance = ma_values(
+        de, protein_df, sorted(set(mapping.values())), mapping, is_log2=True
+    )
     points = de.assign(A=abundance).set_index("ProteinName")
     traces = []
     for trace in volcano_traces:

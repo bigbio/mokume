@@ -74,6 +74,7 @@ def run(method: QuantificationMethod, config: PipelineConfig) -> QpxDataset:
         reference_samples=ref_samples,
         sample_to_plex=sample_to_plex,
         fraction_merge_method=config.quantification.ratio_fraction_merge,
+        min_unique_peptides=config.filtering.min_unique_peptides,
     )
     protein_df = ratio_quant.quantify(psm_df)
 

@@ -145,10 +145,20 @@ class IRSNormalizer:
         return result.reset_index()
 
     def fit_transform(
-        self, protein_df: pd.DataFrame, sample_to_plex: dict[str, str]
+        self,
+        protein_df: pd.DataFrame,
+        sample_to_plex: dict[str, str],
+        *,
+        values_are_log2: bool = False,
     ) -> pd.DataFrame:
-        """Fit and transform in one step."""
-        return self.fit(protein_df, sample_to_plex).transform(protein_df)
+        """Apply IRS on the linear scale and restore the input scale."""
+        protein_col = protein_df.columns[0]
+        if values_are_log2:
+            protein_df = np.exp2(protein_df.set_index(protein_col)).reset_index()
+        scaled = self.fit(protein_df, sample_to_plex).transform(protein_df)
+        if values_are_log2:
+            return np.log2(scaled.set_index(protein_col)).reset_index()
+        return scaled
 
 
 # ---------------------------------------------------------------------------

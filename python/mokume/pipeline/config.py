@@ -25,6 +25,7 @@ _MEMORY_UNIT_BYTES: dict[str, int] = {
     "T": 1024**4,
     "TB": 1024**4,
 }
+TMT_ABUNDANCE_METHODS = ("abd", "abundance", "tmtabundance", "tmt_abundance")
 
 
 def _parse_memory_string_to_gib(value: str) -> float:
@@ -264,6 +265,11 @@ class QuantificationConfig:
     pibaq_min_anchors: int = 1
     pibaq_high_anchor_threshold: int = 3
 
+    @property
+    def values_are_log2(self) -> bool:
+        """Whether the quantifier returns protein values in log2 units."""
+        return self.method.lower() in ("ratio", *TMT_ABUNDANCE_METHODS)
+
     def __post_init__(self) -> None:
         if not isinstance(self.stabilize, bool):
             raise ValueError("stabilize must be a boolean")
@@ -421,3 +427,8 @@ class PipelineConfig:
         self.normalization = replace(
             normalization, run_method=run_method, sample_method=sample_method
         )
+
+    def validate_quantification_imputation(self) -> None:
+        """Check whether the selected quantifier allows imputation."""
+        if self.imputation.enabled and self.quantification.method.lower() == "ratio":
+            raise ValueError("ratio quantification cannot impute missing values")

@@ -25,12 +25,12 @@ def read_protein_groups(path):
     return groups
 
 
-def ma_values(de, protein_df, conditions, sample_to_condition):
+def ma_values(de, protein_df, conditions, sample_to_condition, *, is_log2=False):
     """Return A in log2 units; DE mean columns already contain log2 means."""
     columns = [f"mean_{condition}" for condition in conditions]
     if all(column in de for column in columns):
         return de[columns].mean(axis=1)
-    matrix = log2_matrix(protein_df)
+    matrix = log2_matrix(protein_df, is_log2)
     means = pd.DataFrame(
         {
             condition: matrix[

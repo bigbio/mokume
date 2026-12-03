@@ -441,7 +441,8 @@ It does not repeat the feature-level sample normalization: that one equalizes
 the feature intensities that go into the aggregation, this one equalizes the
 protein values that come out of it, and leaves within-sample protein ratios
 unchanged. It runs before the sample-correlation and coverage filters,
-imputation and batch correction, and works with every intensity method.
+imputation and batch correction. It works with every intensity method;
+`peptide-count` and `spectral-count` reject it.
 
 ## TMT Abundance
 

@@ -43,6 +43,10 @@ default distribution. The pure-Python implementation continues as `mokume-py`.
   mokume-py's low-frequency peptide filter, DEqMS peptide counts, ratio
   quantification and TissueMap use the group instead of `anchor_protein`;
   TissueMap keeps `anchor_protein` as an annotation column.
+- The Rust `features2proteins` uses the `ratio` and `abd` values as the log2
+  values they are in differential expression and imputation, instead of taking
+  their log2 again, and keeps zero and negative values as measurements.
+  `ratio` rejects imputation and `abd` rejects `--irs`.
 
 ### Added
 
@@ -52,7 +56,7 @@ default distribution. The pure-Python implementation continues as `mokume-py`.
   PSM no longer decides the protein profile as it does with `sum`.
 - `features2proteins --protein-median-center` scales each sample so its median
   over proteins equals the median of all sample medians, after aggregation
-  and IRS.
+  and IRS. The count methods reject it.
 
 - `features2proteins --transferred-weight` and `peptides2protein
   --weight-column` weigh measurements in MaxLFQ pair medians and in `top<N>`

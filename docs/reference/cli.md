@@ -104,7 +104,7 @@ so it cannot be combined with `drop`, and it is unavailable for MSstats input.
 | `--run-normalization` | method-dependent | Run-level: median, mean, max, global, max-min, iqr, none |
 | `--sample-normalization` | method-dependent | Sample-level: global-median, condition-median, hierarchical, quantile, median-center, mean-center, rlr, loess, tmm, none |
 | `--normalization-proteins` | none | Protein-ID file for applicable intensity normalizers; unavailable for directlfq, ratio, peptide-count, and spectral-count |
-| `--protein-median-center` | off | After aggregation and IRS, scale each sample so its median over proteins equals the median of all sample medians |
+| `--protein-median-center` | off | After aggregation and IRS, scale each sample so its median over proteins equals the median of all sample medians; unavailable for peptide-count and spectral-count |
 
 DirectLFQ and Ratio manage normalization internally. `peptide-count` and
 `spectral-count` count evidence identities and do not use intensity
@@ -123,7 +123,7 @@ channels before aggregating.
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `--irs` | off | Enable IRS normalization |
+| `--irs` | off | Enable IRS normalization; unavailable for abd, peptide-count and spectral-count |
 | `--irs-reference-sample` | auto | Reference sample name; repeat for multiple samples |
 | `--irs-sdrf-column` | auto | SDRF column for reference detection |
 | `--irs-sdrf-value` | auto | Value indicating a reference sample; repeat for multiple values |
@@ -230,7 +230,7 @@ are errors rather than successful uncorrected outputs.
 | `--impute-seed` | 42 | Seed of the MinProb/QRILC draws |
 | `--impute-n-neighbors` | 5 | Number of neighbours for KNN/SeqKNN |
 
-Imputation runs in log2 space (the matrix is transformed before imputation and back to linear afterwards) so that censored-aware methods like MinProb/MinDet/QRILC behave correctly. The imputation step is applied after coverage filtering and before batch correction in the pipeline.
+Imputation runs in log2 space (linear intensities are transformed before imputation and back to linear afterwards; `abd` values are already log2, and `ratio` quantification rejects imputation) so that censored-aware methods like MinProb/MinDet/QRILC behave correctly. The imputation step is applied after coverage filtering and before batch correction in the pipeline.
 
 `missforest` is intentionally absent from this Rust compute command because it
 wraps scikit-learn. Install `mokume[analysis]` and call the wheel's Python

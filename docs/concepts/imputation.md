@@ -19,9 +19,11 @@ LoadingStage → QuantificationStage → IRS → coverage filter
              → ImputationStage → BatchCorrection → DE
 ```
 
-The protein matrix is converted to **log2 space** before imputation and
-back to linear space afterwards. This is essential for censored-aware
-methods (MinProb / MinDet / QRILC) which assume log-normal intensities.
+Linear protein intensities are converted to **log2 space** before
+imputation and back to linear space afterwards. This is essential for
+censored-aware methods (MinProb / MinDet / QRILC) which assume log-normal
+intensities. The Rust `features2proteins` imputes the already-log2 `abd`
+matrix as it is and rejects imputation for `ratio`.
 
 ## Method Categories
 

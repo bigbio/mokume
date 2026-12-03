@@ -136,7 +136,7 @@ mean-center, rlr, loess, tmm]"
     #[arg(
         long = "protein-median-center",
         help = "After aggregation and IRS, scale each sample so its median over proteins \
-equals the median of all sample medians"
+equals the median of all sample medians; unavailable for count methods"
     )]
     protein_median_center: bool,
 
@@ -284,7 +284,7 @@ equals the median of all sample medians"
     #[arg(long = "batch-ref", value_name = "LABEL")]
     batch_ref: Option<String>,
 
-    #[arg(long = "irs", help = "Unavailable for count methods")]
+    #[arg(long = "irs", help = "Unavailable for abd and count methods")]
     irs: bool,
 
     #[arg(long = "irs-reference-sample", value_name = "SAMPLE")]

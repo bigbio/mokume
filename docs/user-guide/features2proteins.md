@@ -598,7 +598,8 @@ mokume quantify features2proteins \
 Proteomics data is sparse. The pipeline can fill missing values on the
 protein matrix after coverage filtering and before batch correction.
 Imputation runs in log2 space so that censored-aware methods (MinProb,
-MinDet, QRILC) behave correctly.
+MinDet, QRILC) behave correctly. `abd` values are already log2 and are
+imputed as they are; `ratio` quantification rejects imputation.
 
 ```bash
 # MinProb low-quantile draw (imputeLCMD)

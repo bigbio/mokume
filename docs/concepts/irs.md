@@ -138,3 +138,6 @@ never recomputes them.
 
 !!! info "IRS with Ratio quantification"
     When using `--quant-method ratio`, IRS is not applied because ratio quantification already handles cross-plex normalization via per-plex reference division.
+
+!!! info "IRS with abd quantification"
+    `--quant-method abd` rejects `--irs`: its values are log2 abundances, while IRS scales linear intensities by per-plex factors.

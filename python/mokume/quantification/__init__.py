@@ -128,6 +128,7 @@ _SIMPLE_METHODS = {
     "abd": "TMTAbundanceQuantification",
     "abundance": "TMTAbundanceQuantification",
     "tmtabundance": "TMTAbundanceQuantification",
+    "tmt_abundance": "TMTAbundanceQuantification",
     "intensity": "TMTReporterIntensityQuantification",
     "reporter": "TMTReporterIntensityQuantification",
     "tmtreporterintensity": "TMTReporterIntensityQuantification",
@@ -265,6 +266,7 @@ def get_quantification_method(method: str, **kwargs) -> ProteinQuantificationMet
             reference_samples=reference_samples,
             sample_to_plex=sample_to_plex,
             fraction_merge_method=kwargs.get("fraction_merge_method", "mean"),
+            min_unique_peptides=kwargs.get("min_unique_peptides", 0),
         )
 
     available = (

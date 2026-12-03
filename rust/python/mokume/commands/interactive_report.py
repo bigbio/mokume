@@ -21,6 +21,7 @@ argv contract (runnable via ``mokume interactive-report``):
     mokume interactive-report \
         --protein-matrix <proteins.csv> \
         --sdrf <sdrf.tsv> \
+        [--log2] \
         [-o <report.html>] \
         [--log2fc 0.5] [--fdr 0.05] \
         [--highlight-protein PROTEIN] ... \
@@ -31,7 +32,8 @@ condition labels, and the path to the DE result CSV Rust wrote. The report is
 per-contrast. The output path mirrors ``stages.generate_interactive_report``:
 with ``--output`` and a single contrast the path is used verbatim; with
 multiple contrasts the contrast key is inserted before the extension; without
-``--output`` the report lands in ``./report_<key>.html``.
+``--output`` the report lands in ``./report_<key>.html``. ``--log2`` marks a matrix
+that already holds log2 values (ratio and abd output); others are log2-transformed.
 
 Exit code 0 on success; non-zero (with a message on stderr) otherwise.
 """
@@ -152,11 +154,10 @@ def main(argv=None):
     sample_to_condition = detect_condition_from_sdrf(args.sdrf)
     _require_sample_conditions(sample_to_condition)
 
-    n_contrasts = len(args.contrast)
     for key, cond_a, cond_b, de_csv in args.contrast:
         _validate_contrast_conditions(sample_to_condition, cond_a, cond_b)
         de_df = pd.read_csv(de_csv, float_precision="round_trip")
-        output_html = _resolve_output_html(args.output, key, n_contrasts)
+        output_html = _resolve_output_html(args.output, key, len(args.contrast))
         generate_de_report(
             de_results=de_df,
             protein_df=protein_df,
@@ -172,6 +173,7 @@ def main(argv=None):
             fdr_threshold=args.fdr,
             peptides=args.peptides,
             conditions=(cond_a, cond_b),
+            is_log2=args.log2,
         )
         print("Interactive report saved to {0}".format(output_html))
 

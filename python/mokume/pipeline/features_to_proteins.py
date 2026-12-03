@@ -214,6 +214,7 @@ class QuantificationPipeline:
             raise ValueError("IRS normalization requires an SDRF file")
 
     def _validate_imputation_config(self) -> None:
+        self.config.validate_quantification_imputation()
         options_changed = any(
             (
                 self.config.imputation.method.lower() != "none",
@@ -570,6 +571,7 @@ class QuantificationPipeline:
             reference_samples=ref_samples,
             sample_to_plex=sample_to_plex,
             fraction_merge_method=self.config.quantification.ratio_fraction_merge,
+            min_unique_peptides=self.config.filtering.min_unique_peptides,
         )
         protein_df = ratio_quant.quantify(psm_df)
 

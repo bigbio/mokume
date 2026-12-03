@@ -56,7 +56,11 @@ from mokume.postprocessing.batch_correction import (
     apply_batch_correction,
 )
 from mokume.model.batch_correction import BatchDetectionMethod
-from mokume.pipeline.config import PipelineConfig, validate_de_config
+from mokume.pipeline.config import (
+    PipelineConfig,
+    TMT_ABUNDANCE_METHODS,
+    validate_de_config,
+)
 from mokume.pipeline.sample_qc import filter_samples_by_correlation
 
 logger = get_logger("mokume.pipeline")
@@ -355,6 +359,22 @@ def _require_rows_passing_filters(
             "No features pass the input filters (intensity > 0, peptide "
             "length, unique peptides, contaminants, decoys and scores)"
         )
+
+
+def _drop_reference_samples(protein_df: pd.DataFrame, ref_samples) -> pd.DataFrame:
+    """Drop the reference sample columns; the protein column stays first."""
+    protein_col = protein_df.columns[0]
+    cols_to_keep = [protein_col] + [
+        c for c in protein_df.columns if c == protein_col or c not in ref_samples
+    ]
+    # Deduplicate while preserving order
+    seen = set()
+    unique_cols = []
+    for c in cols_to_keep:
+        if c not in seen:
+            seen.add(c)
+            unique_cols.append(c)
+    return protein_df[unique_cols]
 
 
 class LoadingStage:
@@ -850,7 +870,6 @@ class LoadingStage:
             parquet_path=self.config.input.parquet,
             sdrf_path=self.config.input.sdrf,
             min_aa=self.config.filtering.min_aa,
-            min_unique_peptides=self.config.filtering.min_unique_peptides,
             remove_contaminants=self.config.filtering.remove_contaminants,
         )
 
@@ -1071,26 +1090,17 @@ class NormalizationStage:
         normalizer = IRSNormalizer(
             reference_samples=ref_samples, stat=self.config.irs.stat
         )
-        protein_df = normalizer.fit_transform(protein_df, sample_to_plex)
+        protein_df = normalizer.fit_transform(
+            protein_df,
+            sample_to_plex,
+            values_are_log2=self.config.quantification.values_are_log2,
+        )
 
         logger.info("IRS normalization complete: %d proteins", len(protein_df))
 
         # Optionally remove reference samples from output
         if self.config.irs.remove_reference:
-            protein_col = protein_df.columns[0]
-            cols_to_keep = [protein_col] + [
-                c
-                for c in protein_df.columns
-                if c == protein_col or c not in ref_samples
-            ]
-            # Deduplicate while preserving order
-            seen = set()
-            unique_cols = []
-            for c in cols_to_keep:
-                if c not in seen:
-                    seen.add(c)
-                    unique_cols.append(c)
-            protein_df = protein_df[unique_cols]
+            protein_df = _drop_reference_samples(protein_df, ref_samples)
             logger.info("Removed %d reference samples from output", len(ref_samples))
 
         return protein_df
@@ -1131,6 +1141,7 @@ class NormalizationStage:
             protein_df,
             sample_to_condition,
             self.config.quantification.coverage_threshold,
+            values_are_log2=self.config.quantification.values_are_log2,
         )
 
     def apply_sample_correlation_filter(self, protein_df: pd.DataFrame) -> pd.DataFrame:
@@ -1147,8 +1158,7 @@ class NormalizationStage:
             protein_df,
             sample_to_condition,
             threshold,
-            values_are_log2=self.config.quantification.method.lower()
-            in {"abd", "abundance", "tmtabundance", "ratio"},
+            values_are_log2=self.config.quantification.values_are_log2,
         )
 
 
@@ -1175,8 +1185,7 @@ class QuantificationStage:
             "maxlfq",
             "sum",
             "all",
-            "abd",
-            "abundance",
+            *TMT_ABUNDANCE_METHODS,
             "intensity",
             "reporter",
             "peptide_count",
@@ -1370,9 +1379,8 @@ class QuantificationStage:
 class ImputationStage:
     """Impute missing values on the wide protein-level matrix.
 
-    The matrix is transformed to log2 space before imputation and back to
-    linear space afterwards because most imputation methods assume
-    log-normal intensities (notably MinProb/MinDet/QRILC).
+    Imputation operates in log2 space. Linear intensities are converted
+    before imputation and returned to their original scale afterwards.
     """
 
     _SUPPORTED_METHODS = (
@@ -1411,30 +1419,26 @@ class ImputationStage:
         else:
             protein_col = protein_df.columns[0]
 
-        sample_cols = [c for c in protein_df.columns if c != protein_col]
-        wide = protein_df.set_index(protein_col)[sample_cols]
+        wide = protein_df.set_index(protein_col)
         if np.isinf(wide.to_numpy(dtype=float)).any():
             raise ValueError("Protein matrix contains an infinite intensity")
 
-        wide_log2 = np.log2(wide.replace(0, np.nan))
+        values_are_log2 = self.config.quantification.values_are_log2
+        wide_log2 = wide if values_are_log2 else np.log2(wide.replace(0, np.nan))
         n_before = int(wide_log2.isna().sum().sum())
         if n_before == 0:
             logger.info("Imputation (%s): no missing values, skipping", method)
             return protein_df
 
         imputed_log2 = self._dispatch(method, wide_log2)
-        imputed_values = imputed_log2.to_numpy(dtype=float)
-        if np.isinf(imputed_values).any():
-            raise ValueError(f"Imputation method '{method}' produced an infinite value")
-        observed = np.isfinite(wide_log2.to_numpy(dtype=float))
-        if not np.isfinite(imputed_values[observed]).all():
-            raise ValueError(
-                f"Imputation method '{method}' replaced an observed value with missing data"
-            )
+        self._check_imputed_values(method, wide_log2, imputed_log2)
         n_after = int(imputed_log2.isna().sum().sum())
         logger.info(
             "Imputation (%s): %d -> %d missing values", method, n_before, n_after
         )
+
+        if values_are_log2:
+            return imputed_log2.reset_index()
 
         try:
             with np.errstate(over="raise", invalid="raise"):
@@ -1444,6 +1448,19 @@ class ImputationStage:
                 f"Imputation method '{method}' overflowed on the linear scale"
             ) from exc
         return imputed_linear.reset_index()
+
+    @staticmethod
+    def _check_imputed_values(
+        method: str, original: pd.DataFrame, imputed: pd.DataFrame
+    ) -> None:
+        values = imputed.to_numpy(dtype=float)
+        if np.isinf(values).any():
+            raise ValueError(f"Imputation method '{method}' produced an infinite value")
+        observed = np.isfinite(original.to_numpy(dtype=float))
+        if not np.isfinite(values[observed]).all():
+            raise ValueError(
+                f"Imputation method '{method}' replaced an observed value with missing data"
+            )
 
     def _dispatch(self, method: str, wide: pd.DataFrame) -> pd.DataFrame:
         """Dispatch to the matching imputation backend."""
@@ -1836,6 +1853,7 @@ class PostprocessingStage:
                 fdr_threshold=self.config.de.fdr_threshold,
                 log2fc_threshold=self.config.de.log2fc_threshold,
                 peptide_counts=peptide_counts,
+                skip_log2=self.config.quantification.values_are_log2,
             )
             all_results[key] = {"df": result, "conditions": contrast}
             self._save_de_result(result, key, len(contrasts))
@@ -1861,7 +1879,7 @@ class PostprocessingStage:
             log2fc_threshold=self.config.de.log2fc_threshold,
             fdr_threshold=self.config.de.fdr_threshold,
             fdr_method=self.config.de.fdr_method,
-            skip_log2=(self.config.quantification.method.lower() == "ratio"),
+            skip_log2=self.config.quantification.values_are_log2,
             peptide_counts=peptide_counts,
             precision=precision,
         )
@@ -1985,6 +2003,18 @@ class PostprocessingStage:
             & (de_df["log2FC"].abs() > self.config.de.log2fc_threshold)
         ]
 
+    @staticmethod
+    def _top_heatmap_proteins(sig: pd.DataFrame) -> list:
+        """Up to 50 significant proteins, by adjusted p-value and then |log2FC|."""
+        return (
+            sig.assign(abs_log2FC=sig["log2FC"].abs())
+            .sort_values(["adj_pvalue", "abs_log2FC"], ascending=[True, False])[
+                "ProteinName"
+            ]
+            .head(50)
+            .tolist()
+        )
+
     def _generate_heatmap_plots(
         self,
         protein_df: pd.DataFrame,
@@ -2009,14 +2039,7 @@ class PostprocessingStage:
                 continue
 
             cond_a, cond_b = de_entry["conditions"]
-            sig_proteins = (
-                sig.assign(abs_log2FC=sig["log2FC"].abs())
-                .sort_values(["adj_pvalue", "abs_log2FC"], ascending=[True, False])[
-                    "ProteinName"
-                ]
-                .head(50)
-                .tolist()
-            )
+            sig_proteins = self._top_heatmap_proteins(sig)
             contrast_samples = [
                 sample
                 for sample in protein_df.columns
@@ -2038,6 +2061,7 @@ class PostprocessingStage:
                     f"(top {len(sig_proteins)}/{len(sig)} sig)"
                 ),
                 output_file=output_file,
+                is_log2=self.config.quantification.values_are_log2,
             )
             logger.info("Heatmap saved to %s", output_file)
 
@@ -2059,6 +2083,7 @@ class PostprocessingStage:
             sample_to_condition,
             title="PCA by Condition",
             output_file=output_file,
+            is_log2=self.config.quantification.values_are_log2,
         )
         logger.info("PCA plot saved to %s", output_file)
 
@@ -2150,6 +2175,7 @@ class PostprocessingStage:
                 log2fc_threshold=self.config.de.log2fc_threshold,
                 fdr_threshold=self.config.de.fdr_threshold,
                 conditions=contrast_conditions[contrast_name],
+                is_log2=self.config.quantification.values_are_log2,
             )
             logger.info("Interactive report saved to %s", output_html)
 

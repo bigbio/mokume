@@ -10,6 +10,11 @@ def add_protein_matrix_argument(parser):
         required=True,
         help="CSV input.",
     )
+    parser.add_argument(
+        "--log2",
+        action="store_true",
+        help="Matrix values are already log2 (ratio, abd).",
+    )
 
 
 def add_de_result_arguments(parser):

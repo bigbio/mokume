@@ -115,12 +115,20 @@ impl FeatureToProteinState {
         cells
     }
 
+    /// vref-median counts only the peptides of the rows it centred.
+    fn keep_centred_peptides(&mut self) {
+        if let FeatureAggregation::VrefMedian(vref) = &mut self.aggregation {
+            self.index.unique_peptides = vref.take_peptides();
+        }
+    }
+
     pub(crate) fn into_matrix(
         mut self,
         config: &FeatureToProteinsConfig,
         min_unique_peptides: usize,
         dataset_normalization: Option<SampleNormalizationMethod>,
     ) -> Result<ProteinMatrix> {
+        self.keep_centred_peptides();
         let allowed_cells = self.allowed_cells(min_unique_peptides);
         // Per-(protein, sample) unique-canonical-peptide counts for the DEqMS DE
         // path, captured BEFORE the `min_unique_peptides` cell filter.
@@ -170,8 +178,8 @@ impl FeatureToProteinState {
     }
 
     /// Distinct canonical peptides (from `feature.sequence`) per (protein,
-    /// sample) cell over the whole ingested set, with no `min_unique_peptides`
-    /// filter applied.
+    /// sample) cell over the whole ingested set (for vref-median, the rows it
+    /// centred), with no `min_unique_peptides` filter applied.
     fn cell_peptide_counts(&self) -> HashMap<CellKey, usize> {
         self.index
             .unique_peptides

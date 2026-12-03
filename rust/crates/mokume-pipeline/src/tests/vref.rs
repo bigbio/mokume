@@ -146,6 +146,30 @@ mod cases {
     }
 
     #[test]
+    fn only_centred_rows_count_their_peptides() {
+        let mut aggregation = VrefMedianAggregation::default();
+        // Peptide 1 is centred over samples 0 and 1. Peptide 2's row observes
+        // sample 0 alone, twice, and carries no ratio.
+        for (row, sample, canonical, intensity) in [
+            (1, 0, 1, 100.0),
+            (1, 1, 1, 200.0),
+            (2, 0, 2, 300.0),
+            (2, 0, 2, 50.0),
+        ] {
+            aggregation.push(channel(row, sample, canonical, intensity));
+        }
+        let peptides = aggregation.take_peptides();
+        assert_eq!(peptides.len(), 2);
+        for sample in 0..2 {
+            let key = CellKey {
+                protein: ProteinId(0),
+                sample: SampleId(sample),
+            };
+            assert_eq!(peptides.get(&key), Some(&HashSet::from([PeptideId(1)])));
+        }
+    }
+
+    #[test]
     fn cells_outside_the_unique_peptide_gate_are_dropped() -> mokume_core::Result<()> {
         let mut aggregation = VrefMedianAggregation::default();
         for (sample, intensity) in [(0, 100.0), (1, 200.0)] {

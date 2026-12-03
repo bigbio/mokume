@@ -12,7 +12,9 @@
 
 use crate::aggregation::AggregationMeasurement;
 use crate::state::CellKey;
-use crate::{HashMap, HashSet, ProteinId, Result, SampleId, invalid_input, median_finite};
+use crate::{
+    HashMap, HashSet, PeptideId, ProteinId, Result, SampleId, invalid_input, median_finite,
+};
 
 /// Fewest observed samples a row needs; with one sample the centred value is
 /// always zero and carries no information.
@@ -22,6 +24,8 @@ const MIN_ROW_SAMPLES: usize = 2;
 pub(crate) struct VrefMedianAggregation {
     current: Option<FeatureRow>,
     proteins: HashMap<ProteinId, ProteinRatios>,
+    /// Canonical peptides of the rows centred for each cell.
+    peptides: HashMap<CellKey, HashSet<PeptideId>>,
     rows_seen: usize,
 }
 
@@ -30,6 +34,7 @@ pub(crate) struct VrefMedianAggregation {
 struct FeatureRow {
     row: u64,
     protein: ProteinId,
+    canonical: PeptideId,
     /// Per sample: summed log2 intensity and number of channels.
     samples: Vec<(SampleId, f64, u32)>,
     sum: f64,
@@ -75,6 +80,7 @@ impl VrefMedianAggregation {
         let mut row = FeatureRow {
             row: measurement.row,
             protein: measurement.protein,
+            canonical: measurement.canonical,
             samples: Vec::new(),
             sum: 0.0,
             channels: 0,
@@ -100,8 +106,23 @@ impl VrefMedianAggregation {
                 .entry(sample)
                 .or_default()
                 .push(sum / f64::from(count) - mean);
+            self.peptides
+                .entry(CellKey {
+                    protein: row.protein,
+                    sample,
+                })
+                .or_default()
+                .insert(row.canonical);
         }
         ratios.row_means.push(mean);
+    }
+
+    /// The canonical peptides each cell's value comes from. Rows with one
+    /// sample carry no ratio, so their peptides are left out of
+    /// `--min-unique` and the DEqMS peptide counts.
+    pub(crate) fn take_peptides(&mut self) -> HashMap<CellKey, HashSet<PeptideId>> {
+        self.close_row();
+        std::mem::take(&mut self.peptides)
     }
 
     /// Protein values for the cells in `allowed_cells`: 2 to the power of the

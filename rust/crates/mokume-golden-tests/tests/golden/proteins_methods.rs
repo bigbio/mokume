@@ -447,9 +447,9 @@ fn features2proteins_maxlfq_is_invariant_to_feature_order() -> Result<(), Box<dy
 fn write_vref_median_plex(root: &Path) -> Result<(PathBuf, PathBuf), Box<dyn Error>> {
     let parquet = root.join("vref.features.parquet");
     let sdrf = root.join("vref.sdrf.tsv");
-    let labels = ["TMT126", "TMT127N", "TMT127C", "TMT128N"];
-    let channels =
-        |values: [f32; 4]| -> Vec<(&'static str, f32)> { labels.into_iter().zip(values).collect() };
+    let channels = |values: [f32; 4]| -> Vec<(&'static str, f32)> {
+        VREF_LABELS.into_iter().zip(values).collect()
+    };
     let concordant = channels([100.0, 100.0, 200.0, 200.0]);
     let faint = channels([10.0, 10.0, 20.0, 20.0]);
     let bright = channels([100_000.0, 100_000.0, 50_000.0, 50_000.0]);
@@ -481,18 +481,88 @@ fn write_vref_median_plex(root: &Path) -> Result<(PathBuf, PathBuf), Box<dyn Err
         },
     ];
     write_qpx_tmt_rows(&parquet, &rows)?;
+    write_vref_sdrf(&sdrf)?;
+    Ok((parquet, sdrf))
+}
+
+/// Samples S1 to S4 on the four channels of `plex1`, groups A, A, B, B.
+fn write_vref_sdrf(sdrf: &Path) -> Result<(), Box<dyn Error>> {
     let mut text = String::from(
         "source name\tassay name\tcomment[data file]\tcomment[label]\tcomment[technical replicate]\tfactor value[group]\n",
     );
-    for (index, label) in labels.iter().enumerate() {
+    for (index, label) in VREF_LABELS.iter().enumerate() {
         let group = if index < 2 { "A" } else { "B" };
         text.push_str(&format!(
             "S{}\trun 1 {label}\tplex1\t{label}\t1\t{group}\n",
             index + 1
         ));
     }
-    std::fs::write(&sdrf, text)?;
-    Ok((parquet, sdrf))
+    std::fs::write(sdrf, text)?;
+    Ok(())
+}
+
+const VREF_LABELS: [&str; 4] = ["TMT126", "TMT127N", "TMT127C", "TMT128N"];
+
+/// A peptide whose row observes one channel yields no ratio, so it does not
+/// count towards `--min-unique`.
+#[test]
+fn features2proteins_vref_median_counts_only_centred_peptides() -> Result<(), Box<dyn Error>> {
+    let (_tempdir, root) = temp_root()?;
+    create_dir_all(&root)?;
+    let parquet = root.join("vref_count.features.parquet");
+    let sdrf = root.join("vref_count.sdrf.tsv");
+    let output = root.join("vref_count.protein.csv");
+    let all: Vec<(&str, f32)> = VREF_LABELS
+        .into_iter()
+        .zip([100.0, 100.0, 200.0, 200.0])
+        .collect();
+    let rows = [
+        TmtRow {
+            sequence: "PEPTIDEAK",
+            run_file_name: "plex1",
+            channels: &all,
+            accessions: &["P1"],
+        },
+        TmtRow {
+            sequence: "APEPTIDECK",
+            run_file_name: "plex1",
+            channels: &[("TMT126", 300.0)],
+            accessions: &["P1"],
+        },
+        TmtRow {
+            sequence: "THIDPEAK",
+            run_file_name: "plex1",
+            channels: &all,
+            accessions: &["P2"],
+        },
+        TmtRow {
+            sequence: "ATHIDPECK",
+            run_file_name: "plex1",
+            channels: &all,
+            accessions: &["P2"],
+        },
+    ];
+    write_qpx_tmt_rows(&parquet, &rows)?;
+    write_vref_sdrf(&sdrf)?;
+    let mut config = default_sum_config(parquet, sdrf, output.clone());
+    config.quantification = QuantMethod::VrefMedian;
+    config.filtering.min_unique_peptides = 2;
+    run_features_to_proteins(&config)?;
+    let table = read_csv(&output)?;
+    assert_numeric_cell_close(&table, "P2", "S1", 100.0);
+    let s1 = table
+        .headers
+        .iter()
+        .position(|header| header == "S1")
+        .ok_or("missing S1")?;
+    assert!(
+        table
+            .rows
+            .iter()
+            .all(|row| row[0] != "P1" || row[s1].is_empty()),
+        "P1 has one centred peptide in S1: {table:?}"
+    );
+    Ok(())
 }
 
 /// Label-free rows list one intensity per run; vref-median needs the reporter

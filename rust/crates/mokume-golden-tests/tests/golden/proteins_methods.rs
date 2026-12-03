@@ -55,8 +55,7 @@ fn features2proteins_min_unique_counts_canonical_peptides() -> Result<(), Box<dy
 }
 
 #[test]
-fn features2proteins_default_min_unique_keeps_one_peptide_proteins()
--> Result<(), Box<dyn Error>> {
+fn features2proteins_default_min_unique_keeps_one_peptide_proteins() -> Result<(), Box<dyn Error>> {
     let (_tempdir, root) = temp_root()?;
     create_dir_all(&root)?;
     let parquet = root.join("default_min_unique.features.parquet");
@@ -74,7 +73,10 @@ fn features2proteins_default_min_unique_keeps_one_peptide_proteins()
 
     // The default (0) and 1 keep the one-peptide P26; an explicit 2 drops it.
     for (min_unique, expected) in [
-        (FilterConfig::default().min_unique_peptides, &["P26", "P27"][..]),
+        (
+            FilterConfig::default().min_unique_peptides,
+            &["P26", "P27"][..],
+        ),
         (1, &["P26", "P27"][..]),
         (2, &["P27"][..]),
     ] {

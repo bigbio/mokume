@@ -11,9 +11,10 @@ use crate::normalization_factors::{
 use crate::state::{ContextualIds, FeatureToProteinState, IngestRecord, PeptideIndex};
 use crate::validation::fails_protein_fdr;
 use crate::{
-    FeatureToProteinsConfig, FilterConfig, HashMap, HashSet, QpxFeatureRecord, Result,
+    FeatureToProteinsConfig, FilterConfig, HashMap, HashSet, QpxFeatureRecord, QuantMethod, Result,
     SdrfLookupCache, SdrfRawTable, SdrfRecord, SdrfTable, StringIdRegistry, filters, invalid_input,
 };
+
 impl FeatureToProteinState {
     pub(crate) fn new(
         config: &FeatureToProteinsConfig,
@@ -45,6 +46,7 @@ impl FeatureToProteinState {
             cv_dropped: HashSet::new(),
             replicate_agreement_wipes_all: false,
             feature_rows: 0,
+            vref_row_run: (config.quantification == QuantMethod::VrefMedian).then(String::new),
         })
     }
 
@@ -60,6 +62,9 @@ impl FeatureToProteinState {
         deferred: Option<&mut Vec<IngestRecord>>,
     ) -> Result<()> {
         self.feature_rows += u64::from(feature.row_start);
+        if let Some(run) = &mut self.vref_row_run {
+            check_vref_row_run(run, feature)?;
+        }
         // ReplicateAgreementFilter degeneracy (Python `intensity.py:194-242` under
         // the per-sample pipeline): `min_replicate_agreement > 1` drops every row
         // because the per-sample `nunique(SampleID)` is always 1. No feature is
@@ -383,4 +388,18 @@ impl FeatureToProteinState {
         // `excluded_sequence_regexes`; empty unless the pipeline sets them.
         !filters::sequence_matches_excluded(&feature.sequence, &self.excluded_sequence_regexes)
     }
+}
+
+/// vref-median centres the reporter channels of one PSM, which share a run; a
+/// label-free row lists one intensity per run instead.
+fn check_vref_row_run(run: &mut String, feature: &QpxFeatureRecord) -> Result<()> {
+    if feature.row_start {
+        run.clone_from(&feature.run_file_name);
+    } else if *run != feature.run_file_name {
+        return Err(invalid_input(
+            "vref-median needs isobaric rows whose channels share one run; the input has \
+             rows with intensities from several runs",
+        ));
+    }
+    Ok(())
 }

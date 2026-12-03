@@ -412,11 +412,12 @@ protein value in channel c = 2 ^ ( median_r d[r, c] + median_r mean_c' log2 x[r,
 Missing channels: a PSM with missing channels is centred on the channels it
 observes, and it does not contribute to the missing ones; a protein channel
 observed by no PSM stays missing. PSMs with fewer than two observed channels
-carry no ratio and are skipped; input with no such PSM at all (label-free
-data, or long-format tables with one channel per row such as MSstats) is
-rejected. `--min-unique` applies per (protein, sample) as for the other
-methods; with `--min-unique 1`, a single-PSM protein reproduces that PSM's
-reporter intensities.
+carry no ratio and are skipped; input with no such PSM at all (long-format
+tables with one channel per row such as MSstats) is rejected, and so is
+label-free input whose rows list intensities from several runs.
+`--min-unique` applies per (protein, sample) as for the other methods; with
+`--min-unique 1`, a single-PSM protein reproduces that PSM's reporter
+intensities.
 
 Normalization: `--run-normalization` and the factor-based
 `--sample-normalization global-median` (default) or `condition-median` scale

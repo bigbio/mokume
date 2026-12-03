@@ -115,6 +115,8 @@ pub(crate) struct FeatureToProteinState {
     /// Source rows seen so far, accepted or not. Numbers each feature's row, so
     /// the reporter channels of one row (one PSM) stay together.
     pub(crate) feature_rows: u64,
+    /// vref-median only: the run of the current source row.
+    pub(crate) vref_row_run: Option<String>,
 }
 
 /// Per-peptide canonical lookups and the unique canonical peptides of each

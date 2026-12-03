@@ -495,6 +495,51 @@ fn write_vref_median_plex(root: &Path) -> Result<(PathBuf, PathBuf), Box<dyn Err
     Ok((parquet, sdrf))
 }
 
+/// Label-free rows list one intensity per run; vref-median needs the reporter
+/// channels of one PSM.
+#[test]
+fn features2proteins_vref_median_rejects_rows_across_runs() -> Result<(), Box<dyn Error>> {
+    let (_tempdir, root) = temp_root()?;
+    create_dir_all(&root)?;
+    let parquet = root.join("vref_lfq.features.parquet");
+    let sdrf = root.join("vref_lfq.sdrf.tsv");
+    let output = root.join("vref_lfq.protein.csv");
+    let runs: [(&str, f32); 2] = [("run1", 100.0), ("run2", 200.0)];
+    let rows = [
+        TmtRow {
+            sequence: "PEPTIDEAK",
+            run_file_name: "run1",
+            channels: &runs,
+            accessions: &["P1"],
+        },
+        TmtRow {
+            sequence: "APEPTIDECK",
+            run_file_name: "run1",
+            channels: &runs,
+            accessions: &["P1"],
+        },
+    ];
+    write_qpx_tmt_rows(&parquet, &rows)?;
+    std::fs::write(
+        &sdrf,
+        concat!(
+            "source name\tassay name\tcomment[data file]\tcomment[label]\tfactor value[group]\n",
+            "S1\trun 1\trun1\tAC=MS:1002038;NT=label free sample\tA\n",
+            "S2\trun 2\trun2\tAC=MS:1002038;NT=label free sample\tB\n",
+        ),
+    )?;
+    let mut config = default_sum_config(parquet, sdrf, output.clone());
+    config.filtering.min_unique_peptides = 1;
+    run_features_to_proteins(&config)?;
+    assert_numeric_cell_close(&read_csv(&output)?, "P1", "S2", 400.0);
+    config.quantification = QuantMethod::VrefMedian;
+    let error = run_features_to_proteins(&config)
+        .err()
+        .ok_or("rows across runs must be rejected")?;
+    assert!(error.to_string().contains("several runs"), "{error}");
+    Ok(())
+}
+
 #[test]
 fn features2proteins_vref_median_resists_one_bright_psm() -> Result<(), Box<dyn Error>> {
     let (_tempdir, root) = temp_root()?;

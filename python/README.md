@@ -877,7 +877,7 @@ mokume provides a comprehensive filter system for quality control. Filters can b
 | Filter | Parameter | Default | Description |
 |--------|-----------|---------|-------------|
 | ContaminantFilter | `remove_contaminants/decoys` | true | Remove contaminants/decoys |
-| MinPeptideFilter | `min_unique_peptides` | 2 | Min unique peptides per protein |
+| MinPeptideFilter | `min_unique_peptides` | 0 | Opt-in: min unique peptides per protein (0 = no filtering) |
 | RazorPeptideFilter | `razor_peptide_handling` | "keep" | Handle shared peptides |
 
 #### Run/Sample QC Filters
@@ -941,7 +941,7 @@ mokume features2peptides \
 1. Parse protein identifiers and retain unique peptides
 2. Remove entries with empty intensity or condition
 3. Filter peptides by minimum amino acids
-4. Remove low-confidence proteins (< min_unique peptides)
+4. With `--min_unique N` (off by default), remove proteins with fewer than N unique peptides
 5. Optionally remove decoys, contaminants, and specified proteins
 6. Normalize at feature level between MS runs
 7. Merge peptidoforms across fractions and technical replicates

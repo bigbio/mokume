@@ -55,6 +55,48 @@ fn features2proteins_min_unique_counts_canonical_peptides() -> Result<(), Box<dy
 }
 
 #[test]
+fn features2proteins_default_min_unique_keeps_one_peptide_proteins()
+-> Result<(), Box<dyn Error>> {
+    let (_tempdir, root) = temp_root()?;
+    create_dir_all(&root)?;
+    let parquet = root.join("default_min_unique.features.parquet");
+    let sdrf = root.join("default_min_unique.sdrf.tsv");
+    write_qpx_rows(
+        &parquet,
+        &[
+            QpxRow::new_with_charge("PEPTIDEAR", "run1.raw", 101.0, 2, &["P26"]),
+            QpxRow::new_with_charge("PEPTIDEAR", "run1.raw", 302.0, 3, &["P26"]),
+            QpxRow::new("PEPTIDEBR", "run1.raw", 203.0, &["P27"]),
+            QpxRow::new("PEPTIDECR", "run1.raw", 204.0, &["P27"]),
+        ],
+    )?;
+    write_synthetic_sdrf(&sdrf)?;
+
+    // The default (0) and 1 keep the one-peptide P26; an explicit 2 drops it.
+    for (min_unique, expected) in [
+        (FilterConfig::default().min_unique_peptides, &["P26", "P27"][..]),
+        (1, &["P26", "P27"][..]),
+        (2, &["P27"][..]),
+    ] {
+        let output = root.join(format!("default_min_unique.{min_unique}.csv"));
+        let mut config = default_sum_config(parquet.clone(), sdrf.clone(), output.clone());
+        config.filtering.min_unique_peptides = min_unique;
+        run_features_to_proteins(&config)?;
+        let table = read_csv(&output)?;
+        let mut names = table
+            .rows
+            .iter()
+            .filter_map(|row| row.first().cloned())
+            .collect::<Vec<_>>();
+        names.sort();
+        names.dedup();
+        assert_eq!(names, expected, "min_unique={min_unique}");
+    }
+    assert_eq!(FilterConfig::default().min_unique_peptides, 0);
+    Ok(())
+}
+
+#[test]
 fn features2proteins_extra_quant_methods_match_synthetic_oracles() -> Result<(), Box<dyn Error>> {
     let topn = run_synthetic_quantification(QuantMethod::TopN, 2)?;
     assert_numeric_cell_close(&topn, "P1", "sample-1", 175.0);

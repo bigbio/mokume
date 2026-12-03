@@ -19,7 +19,7 @@ fn features2peptides_rejects_unavailable_search_score_and_coverage_filters()
             }),
             ..PeptideFilterConfig::default()
         },
-        ..PreprocessingFilterConfig::default()
+        ..gated_filter_pipeline()
     });
     assert!(matches!(
         run_features_to_peptides(&search_score),
@@ -33,7 +33,7 @@ fn features2peptides_rejects_unavailable_search_score_and_coverage_filters()
             min_coverage: 0.5,
             ..ProteinFilterConfig::default()
         },
-        ..PreprocessingFilterConfig::default()
+        ..gated_filter_pipeline()
     });
     assert!(matches!(
         run_features_to_peptides(&coverage),
@@ -69,7 +69,7 @@ fn features2peptides_applies_named_score_direction() -> Result<(), Box<dyn Error
                 }),
                 ..PeptideFilterConfig::default()
             },
-            ..PreprocessingFilterConfig::default()
+            ..gated_filter_pipeline()
         });
         run_features_to_peptides(&config)?;
 
@@ -106,7 +106,7 @@ fn features2peptides_applies_explicit_qpx_fdr_filters() -> Result<(), Box<dyn Er
             min_unique_peptides: 1,
             ..ProteinFilterConfig::default()
         },
-        ..PreprocessingFilterConfig::default()
+        ..gated_filter_pipeline()
     });
     run_features_to_peptides(&peptide)?;
     let peptide_table = read_csv(&peptide_output)?;
@@ -125,7 +125,7 @@ fn features2peptides_applies_explicit_qpx_fdr_filters() -> Result<(), Box<dyn Er
             min_unique_peptides: 1,
             ..ProteinFilterConfig::default()
         },
-        ..PreprocessingFilterConfig::default()
+        ..gated_filter_pipeline()
     });
     run_features_to_peptides(&protein)?;
     let protein_table = read_csv(&protein_output)?;
@@ -152,7 +152,7 @@ fn features2peptides_fdr_request_rejects_unpopulated_qvalue() -> Result<(), Box<
             fdr_threshold: Some(0.01),
             ..PeptideFilterConfig::default()
         },
-        ..PreprocessingFilterConfig::default()
+        ..gated_filter_pipeline()
     });
 
     let error = match run_features_to_peptides(&config) {
@@ -196,7 +196,7 @@ fn features2peptides_run_qc_drops_low_feature_samples() -> Result<(), Box<dyn Er
             min_identified_features: 3,
             ..RunQcFilterConfig::default()
         },
-        ..PreprocessingFilterConfig::default()
+        ..gated_filter_pipeline()
     });
     run_features_to_peptides(&config)?;
 
@@ -253,7 +253,7 @@ fn features2peptides_missing_rate_drops_incomplete_technical_run() -> Result<(),
             max_missing_rate: 0.4,
             ..RunQcFilterConfig::default()
         },
-        ..PreprocessingFilterConfig::default()
+        ..gated_filter_pipeline()
     });
     run_features_to_peptides(&config)?;
 
@@ -293,7 +293,7 @@ fn features2peptides_default_patterns_drop_contam_prefix() -> Result<(), Box<dyn
     // The default patterns remove the common DIA-NN `CONTAM_` prefix.
     let base_out = root.join("contam.base.csv");
     let mut base = default_peptides_config(parquet.clone(), base_out.clone());
-    base.filter_pipeline = Some(PreprocessingFilterConfig::default());
+    base.filter_pipeline = Some(gated_filter_pipeline());
     run_features_to_peptides(&base)?;
     let base_table = read_csv(&base_out)?;
     assert_eq!(
@@ -316,7 +316,7 @@ fn features2peptides_default_patterns_drop_contam_prefix() -> Result<(), Box<dyn
             ],
             ..ProteinFilterConfig::default()
         },
-        ..PreprocessingFilterConfig::default()
+        ..gated_filter_pipeline()
     });
     run_features_to_peptides(&config)?;
 
@@ -348,7 +348,7 @@ fn features2peptides_keeps_human_protein_with_contaminant_twin() -> Result<(), B
     )?;
     let out = root.join("twin.csv");
     let mut config = default_peptides_config(parquet, out.clone());
-    config.filter_pipeline = Some(PreprocessingFilterConfig::default());
+    config.filter_pipeline = Some(gated_filter_pipeline());
     run_features_to_peptides(&config)?;
     let table = read_csv(&out)?;
     assert_eq!(

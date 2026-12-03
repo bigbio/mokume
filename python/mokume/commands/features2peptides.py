@@ -188,8 +188,8 @@ def _resolved_filter_thresholds(
 )
 @click.option(
     "--min_unique",
-    help="Minimum number of unique peptides to filter proteins",
-    default=2,
+    help="Opt-in filter: minimum distinct peptides per protein/sample (default 0 = no filtering)",
+    default=0,
     type=int,
 )
 @click.option(

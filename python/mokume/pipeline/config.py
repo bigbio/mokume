@@ -181,7 +181,7 @@ class FilterConfig:
     """Peptide/protein filtering parameters."""
 
     min_aa: int = 7
-    min_unique_peptides: int = 2
+    min_unique_peptides: int = 0
     remove_contaminants: bool = True
 
 

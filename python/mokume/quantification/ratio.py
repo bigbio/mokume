@@ -488,7 +488,7 @@ def load_psm_data(
     parquet_path: str,
     sdrf_path: str,
     min_aa: int = 7,
-    min_unique_peptides: int = 2,
+    min_unique_peptides: int = 0,
     remove_contaminants: bool = True,
 ) -> pd.DataFrame:
     """

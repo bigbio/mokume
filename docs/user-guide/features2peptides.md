@@ -67,7 +67,7 @@ The command performs these steps in order:
 1. Parse protein identifiers and retain unique peptides
 2. Remove entries with empty intensity or condition
 3. Filter peptides by minimum amino acid length
-4. Remove low-confidence proteins (< min unique peptides)
+4. With `--min-unique N` (off by default), remove proteins with fewer than N distinct peptides
 5. Optionally remove decoys, contaminants, and specified proteins
 6. Normalize at feature level between MS runs (`--run-normalization`)
 7. Merge peptidoforms across fractions and technical replicates
@@ -136,7 +136,7 @@ mokume quantify features2peptides \
 | Option | Default | Description |
 |--------|---------|-------------|
 | `--min-aa` | 7 | Minimum amino acid length |
-| `--min-unique` | 2 | Minimum unique peptides per protein |
+| `--min-unique` | 0 | Opt-in filter: minimum distinct peptides per protein/sample (0 = no filtering) |
 | `--keep-shared-peptides` | off | Keep shared/non-unique peptides and skip the unique-peptide gate |
 | `--remove-decoy-contaminants` | off | Remove decoys and contaminants |
 | `--remove-low-frequency-peptides` | off | Remove peptides in <20% of samples |

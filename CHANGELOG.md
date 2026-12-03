@@ -7,6 +7,12 @@ default distribution. The pure-Python implementation continues as `mokume-py`.
 
 ### Changed
 
+- The unique-peptide filter (`--min-unique` in `features2proteins` and
+  `features2peptides`, `min_unique_peptides` in filter configs and the Python
+  API) defaults to 0, no filtering, in the Rust CLI and in mokume-py; it was 2.
+  Proteins with one peptide in a sample are now reported unless the filter is
+  requested. Pass `--min-unique 2` (or `min_unique_peptides: 2`) for the
+  previous behaviour.
 - `--tmt-impurity` rejects inputs whose matching QPX provenance declares
   `isotope_corrected=true`, preventing a second isotope-impurity correction.
 - Spectral counts retain rank-one PSMs when rank is supplied and count each

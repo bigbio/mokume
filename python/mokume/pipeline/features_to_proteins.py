@@ -597,7 +597,7 @@ def features_to_proteins(
     sdrf: Optional[str] = None,
     quant_method: str = "maxlfq",
     min_aa: int = 7,
-    min_unique_peptides: int = 2,
+    min_unique_peptides: int = 0,
     remove_contaminants: bool = True,
     run_normalization: Optional[str] = None,
     sample_normalization: Optional[str] = None,
@@ -706,7 +706,8 @@ def features_to_proteins(
     min_aa : int
         Minimum amino acid length for peptides. Default: 7.
     min_unique_peptides : int
-        Minimum unique peptides per protein/sample cell. Default: 2.
+        Opt-in filter: minimum distinct peptides per protein/sample cell.
+        Default: 0 (no filtering); 1 keeps the same cells as 0.
     remove_contaminants : bool
         Whether to remove contaminants and decoys. Default: True.
     run_normalization : str, optional

@@ -103,7 +103,7 @@ class MinPeptideFilter(BaseFilter):
     def __init__(
         self,
         min_peptides: int = 1,
-        min_unique_peptides: int = 2,
+        min_unique_peptides: int = 0,
         protein_column: str = PROTEIN_NAME,
         peptide_column: str = PEPTIDE_CANONICAL,
     ):

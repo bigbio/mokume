@@ -36,7 +36,7 @@ QPX 1.3 rows can list in `imputed_labels` the labels whose intensity the upstrea
 | Filter | Parameter | Default | Description |
 |--------|-----------|---------|-------------|
 | ContaminantFilter | `remove_contaminants/decoys` | true | Remove contaminants/decoys |
-| MinPeptideFilter | `min_unique_peptides` | 2 | Min unique peptides per protein/sample cell |
+| MinPeptideFilter | `min_unique_peptides` | 0 | Opt-in: min distinct peptides per protein/sample cell (0 = no filtering) |
 | RazorPeptideFilter | `razor_peptide_handling` | "keep" | Handle shared peptides |
 
 ### Run/Sample QC Filters

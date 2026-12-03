@@ -9,7 +9,7 @@ use crate::state::{CellKey, ContextualIds, FeatureToProteinState, IngestRecord, 
 use crate::validation::{
     dataset_sample_normalization_method, expand_de_contrasts_file, input_sample_table,
     required_parquet, resolve_de_method, validate_de_ensemble_options,
-    validate_features_to_proteins, validate_implemented_subset,
+    validate_features_to_proteins, validate_implemented_subset, validate_protein_postprocessing,
 };
 use crate::{
     BTreeSet, FeatureToProteinsConfig, HashMap, HashSet, MemoryPlan, ProteinId, QuantMethod,
@@ -108,7 +108,8 @@ fn run_features_to_proteins_inner(
 fn validate_protein_request(config: &FeatureToProteinsConfig) -> Result<()> {
     validate_de_ensemble_options(config)?;
     validate_features_to_proteins(config)?;
-    validate_implemented_subset(config)
+    validate_implemented_subset(config)?;
+    validate_protein_postprocessing(config)
 }
 
 fn log_protein_aggregation(config: &FeatureToProteinsConfig, state: &FeatureToProteinState) {

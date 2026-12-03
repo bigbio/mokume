@@ -460,3 +460,34 @@ fn features2proteins_coverage_filter_matches_condition_oracle() -> Result<(), Bo
     );
     Ok(())
 }
+
+#[test]
+fn features2proteins_counts_reject_protein_median_center() -> Result<(), Box<dyn Error>> {
+    let (_tempdir, root) = temp_root()?;
+    create_dir_all(&root)?;
+    let parquet = root.join("count_center.features.parquet");
+    let sdrf = root.join("count_center.sdrf.tsv");
+    write_qpx_rows(
+        &parquet,
+        &[
+            QpxRow::new("PEPTIDEAK", "ref.raw", 200.0, &["P1"]),
+            QpxRow::new("PEPTIDEAK", "case.raw", 100.0, &["P1"]),
+        ],
+    )?;
+    write_ratio_sdrf(&sdrf)?;
+    for method in [QuantMethod::PeptideCount, QuantMethod::SpectralCount] {
+        let output = root.join("count_center.protein.csv");
+        let mut config = default_sum_config(parquet.clone(), sdrf.clone(), output);
+        config.quantification = method;
+        config.filtering.min_unique_peptides = 1;
+        config.normalization.protein_median_center = true;
+        let error = run_features_to_proteins(&config)
+            .err()
+            .ok_or("counts must not be median-centred")?;
+        assert!(
+            error.to_string().contains("--protein-median-center"),
+            "{error}"
+        );
+    }
+    Ok(())
+}

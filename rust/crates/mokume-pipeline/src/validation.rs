@@ -394,6 +394,23 @@ pub(crate) fn validate_implemented_subset(config: &FeatureToProteinsConfig) -> R
     Ok(())
 }
 
+/// Protein-matrix steps that do not fit the values a quantification produces:
+/// counts are not rescaled.
+pub(crate) fn validate_protein_postprocessing(config: &FeatureToProteinsConfig) -> Result<()> {
+    let method = config.quantification;
+    if config.normalization.protein_median_center
+        && matches!(
+            method,
+            QuantMethod::PeptideCount | QuantMethod::SpectralCount
+        )
+    {
+        return Err(invalid_input(format!(
+            "{method} quantification cannot apply --protein-median-center"
+        )));
+    }
+    Ok(())
+}
+
 /// Validate a matrix-imputation request; option applicability is checked by the
 /// caller that knows which options were supplied.
 pub(crate) fn validate_imputation_config(config: &ImputationConfig) -> Result<()> {

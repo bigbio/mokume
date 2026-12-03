@@ -33,6 +33,21 @@ default distribution. The pure-Python implementation continues as `mokume-py`.
   so DirectLFQ, ratio and `peptide_count` no longer need an explicit `none`.
 - mokume-py's MaxLFQ marks samples without a supported pair ratio as missing
   (NaN) instead of zero. Protein tables already left these samples out.
+- `ratio` applies `--min-unique` per (protein, sample) and counts the peptides
+  with a positive intensity in the sample and in its plex reference, in the Rust
+  kernel and in mokume-py; it counted every peptide of the protein before. The
+  Rust DEqMS peptide counts of `ratio` count the same peptides.
+- mokume-py uses the `ratio` and `abd` protein values as the log2 values they
+  are: differential expression, imputation, the coverage and sample-correlation
+  filters, the PCA and heatmap plots, the interactive report and the AnnData
+  `_log2` layer no longer take their log2 again, and zero and negative values
+  count as measurements. `abd` IRS computes its factors on 2^value and shifts
+  the log2 values by them, and `ratio` rejects imputation. mokume-py's `ratio`
+  averages fractions over positive intensities only, and `run_pipeline` now
+  runs `ratio` and the `abd` aliases, which it failed to construct before.
+- `mokume plot de`, `mokume plot pca` and `mokume interactive-report` take
+  `--log2` for a protein matrix that already holds log2 values, as `ratio` and
+  `abd` write it; they took the log2 of such a matrix again.
 - `--filter-score` reads the typed `peptide_qvalue`, `precursor_qvalue` and
   `global_qvalue` columns whenever the file has them, also when some rows are
   null; a null value fails the filter. QPX files without these columns still use

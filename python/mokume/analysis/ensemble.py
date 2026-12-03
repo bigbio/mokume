@@ -35,6 +35,8 @@ def run_ensemble(
     fdr_threshold: float = 0.05,
     log2fc_threshold: float | str = 0.5,
     peptide_counts: pd.Series | None = None,
+    *,
+    skip_log2: bool = False,
 ) -> pd.DataFrame:
     """Run multiple DE methods and combine with top-k consensus.
 
@@ -61,6 +63,8 @@ def run_ensemble(
         (each member from its own fold changes, the ensemble from the median).
     peptide_counts : pd.Series or None
         Peptide counts (passed to DEqMS if included).
+    skip_log2 : bool
+        Use the protein values directly when they are already on the log2 scale.
 
     Returns
     -------
@@ -76,9 +80,8 @@ def run_ensemble(
     KeyError
         If a required shared input field is missing.
     """
-    resolved_methods = resolve_ensemble_methods(methods, min_k)
     individual_results: dict[str, pd.DataFrame] = {}
-    for method in resolved_methods:
+    for method in resolve_ensemble_methods(methods, min_k):
         try:
             de = DifferentialExpression(
                 method=method,
@@ -86,6 +89,7 @@ def run_ensemble(
                 fdr_threshold=fdr_threshold,
                 log2fc_threshold=log2fc_threshold,
                 peptide_counts=peptide_counts,
+                skip_log2=skip_log2,
             )
             result = de.run(protein_df, sample_to_condition, contrast)
             if not result.empty:

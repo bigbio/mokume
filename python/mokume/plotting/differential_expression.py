@@ -19,6 +19,7 @@ from mokume.plotting._common import (
     draw_group_ellipses,
     expand_category_axes,
     label_categories,
+    log2_matrix,
     place_labels,
     short_protein_name,
     static_style,
@@ -210,6 +211,8 @@ def plot_heatmap(
     output_file: Optional[str] = None,
     figsize: tuple = (6, 9),
     top_n: int = 50,
+    *,
+    is_log2: bool = False,
 ) -> plt.Figure:
     """
     Create a clustered heatmap of protein intensities.
@@ -230,6 +233,8 @@ def plot_heatmap(
         Figure dimensions.
     top_n : int
         Number of most variable proteins to show (if proteins is None).
+    is_log2 : bool
+        Whether the protein matrix already contains log2 values.
 
     Returns
     -------
@@ -247,11 +252,7 @@ def plot_heatmap(
             f"Protein columns (first 5): {sample_cols[:5]}, "
             f"Condition keys (first 5): {list(sample_to_condition.keys())[:5]}."
         )
-    intensity = protein_df.set_index(protein_col)[valid_samples]
-
-    # Log2 transform
-    intensity = intensity.replace(0, np.nan)
-    intensity = np.log2(intensity)
+    intensity = log2_matrix(protein_df, is_log2)[valid_samples]
 
     # Select proteins
     if proteins:
@@ -411,6 +412,8 @@ def plot_pca_conditions(
     title: str = "PCA by Condition",
     output_file: Optional[str] = None,
     figsize: tuple = (3.5, 3),
+    *,
+    is_log2: bool = False,
 ) -> plt.Figure:
     """
     Create a PCA scatter plot colored by experimental condition.
@@ -427,6 +430,8 @@ def plot_pca_conditions(
         Path to save the figure.
     figsize : tuple
         Figure dimensions.
+    is_log2 : bool
+        Whether the protein matrix already contains log2 values.
 
     Returns
     -------
@@ -446,11 +451,7 @@ def plot_pca_conditions(
             "Check that detect_condition_from_sdrf maps run file names correctly."
         )
 
-    intensity = protein_df.set_index(protein_col)[valid_samples]
-
-    # Log2 transform
-    intensity = intensity.replace(0, np.nan)
-    intensity = np.log2(intensity)
+    intensity = log2_matrix(protein_df, is_log2)[valid_samples]
 
     # Transpose: samples as rows, proteins as columns
     data = intensity.T.dropna(axis=1)

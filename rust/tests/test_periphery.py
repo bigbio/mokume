@@ -222,6 +222,69 @@ def test_de_heatmap_selects_adjusted_p_before_absolute_fold_change(
     assert observed["mapping"] == {"S1": "A", "S2": "B"}
 
 
+def _log2_inputs(tmp_path):
+    """A log2 matrix (negative and zero cells), one DE table and an SDRF."""
+    proteins = tmp_path / "proteins.csv"
+    pd.DataFrame({"ProteinName": ["P1"], "A1": [-2.0], "B1": [0.0]}).to_csv(
+        proteins, index=False
+    )
+    de_csv = tmp_path / "de.csv"
+    pd.DataFrame(
+        {
+            "ProteinName": ["P1"],
+            "pvalue": [0.01],
+            "adj_pvalue": [0.01],
+            "log2FC": [-2.0],
+            "significance": ["DOWN"],
+        }
+    ).to_csv(de_csv, index=False)
+    sdrf = tmp_path / "samples.sdrf.tsv"
+    sdrf.write_text("source name\tfactor value[condition]\nA1\tA\nB1\tB\n")
+    return str(proteins), str(de_csv), str(sdrf)
+
+
+def test_interactive_report_log2_flag_keeps_matrix_values(tmp_path):
+    """Ratio and abd matrices are log2 already; --log2 must not transform them again."""
+    pytest.importorskip("plotly")
+    report = importlib.import_module("mokume.commands.interactive_report")
+    proteins, de_csv, sdrf = _log2_inputs(tmp_path)
+    html = tmp_path / "report.html"
+    argv = ["-p", proteins, "-s", sdrf, "-o", str(html), "--log2"]
+    assert report.main([*argv, "--contrast", "A-B", "A", "B", de_csv]) == 0
+    contents = html.read_text(encoding="utf-8")
+    intensities, _ = json.JSONDecoder().raw_decode(
+        contents.split("const intensityData = ", 1)[1]
+    )
+    assert intensities == {"P1": {"A1": -2.0, "B1": 0.0}}
+
+
+@pytest.mark.parametrize("log2", [False, True])
+def test_de_plots_pass_the_log2_flag_to_matrix_plots(tmp_path, monkeypatch, log2):
+    """Heatmap, PCA and MA read the matrix on the scale --log2 declares."""
+    de_plots = importlib.import_module("mokume.commands.de_plots")
+    plotting = importlib.import_module("mokume.plotting.differential_expression")
+    seen = {}
+
+    def capture(name):
+        return lambda *args, **kwargs: seen.update({name: kwargs["is_log2"]})
+
+    def capture_ma(de, protein_df, conditions, mapping, *, is_log2=False):
+        seen["ma"] = is_log2
+        return pd.Series(0.0, index=de.index)
+
+    monkeypatch.setattr(plotting, "plot_heatmap", capture("heatmap"))
+    monkeypatch.setattr(plotting, "plot_pca_conditions", capture("pca"))
+    monkeypatch.setattr(ma_plots, "ma_values", capture_ma)
+    proteins, de_csv, sdrf = _log2_inputs(tmp_path)
+    flag = ["--log2"] if log2 else []
+    contrast = ["--contrast", "A-B", "A", "B", de_csv]
+    plots = ["-p", proteins, "-o", str(tmp_path), "-s", sdrf, "--heatmap", "--ma"]
+    assert de_plots.main([*plots, *flag, *contrast]) == 0
+    pca = ["-p", proteins, "-s", sdrf, "-o", str(tmp_path / "pca.png"), *flag]
+    assert de_plots.main(pca, mode="pca") == 0
+    assert seen == {"heatmap": log2, "pca": log2, "ma": log2}
+
+
 @pytest.mark.parametrize("with_metadata", [False, True])
 def test_peptide_profile_conditions_come_from_sdrf(tmp_path, with_metadata):
     """Four-column exports and stale six-column metadata use the same SDRF order."""

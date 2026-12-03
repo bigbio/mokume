@@ -46,6 +46,7 @@ def generate_diagnostics(args, protein_df, mapping, plot_dir):
                     "groups": groups,
                     "expected": expected[key],
                     "log2fc": args.log2fc,
+                    "is_log2": args.log2,
                     "title": f"MA Plot: {key}",
                 },
             )

@@ -212,6 +212,77 @@ fn features2proteins_ratio_per_plex_differs_from_global_reference() -> Result<()
     Ok(())
 }
 
+/// `--min-unique` counts, per (protein, sample), the peptides with a ratio;
+/// charge states of one peptide count once.
+#[test]
+fn features2proteins_ratio_min_unique_counts_peptides_with_a_ratio() -> Result<(), Box<dyn Error>> {
+    let (_tempdir, root) = temp_root()?;
+    create_dir_all(&root)?;
+    let parquet = root.join("ratio_min_unique.features.parquet");
+    let sdrf = root.join("ratio_min_unique.sdrf.tsv");
+    let output = root.join("ratio_min_unique.protein.csv");
+
+    // P1 has three peptides, but only PEPTIDEAK has a p1_2 ratio: MISSCASEPK
+    // has no p1_2 intensity and MISSREFPK no reference intensity.
+    let mut rows = Vec::new();
+    for charge in [2, 3] {
+        for (run, intensity) in [
+            ("p1_ref.raw", 800.0),
+            ("p1_a.raw", 1600.0),
+            ("p1_b.raw", 1600.0),
+        ] {
+            rows.push(QpxRow::new_with_charge(
+                "PEPTIDEAK",
+                run,
+                intensity,
+                charge,
+                &["P1"],
+            ));
+        }
+    }
+    for (sequence, run, intensity) in [
+        ("MISSCASEPK", "p1_ref.raw", 800.0),
+        ("MISSCASEPK", "p1_b.raw", 3200.0),
+        ("MISSREFPK", "p1_a.raw", 800.0),
+        ("MISSREFPK", "p1_b.raw", 800.0),
+    ] {
+        rows.push(QpxRow::new(sequence, run, intensity, &["P1"]));
+    }
+    for sequence in ["PEPTIDECK", "PEPTIDEDK"] {
+        for (run, intensity) in [
+            ("p1_ref.raw", 400.0),
+            ("p1_a.raw", 800.0),
+            ("p1_b.raw", 800.0),
+        ] {
+            rows.push(QpxRow::new(sequence, run, intensity, &["P2"]));
+        }
+    }
+    write_qpx_rows(&parquet, &rows)?;
+    write_ratio_multiplex_sdrf(&sdrf)?;
+
+    let mut config = default_sum_config(parquet, sdrf, output.clone());
+    config.quantification = QuantMethod::Ratio;
+    config.filtering.min_unique_peptides = 2;
+    run_features_to_proteins(&config)?;
+
+    let table = read_csv(&output)?;
+    assert_numeric_cell_close(&table, "P1", "p1_3", 1.5);
+    assert_numeric_cell_close(&table, "P2", "p1_2", 1.0);
+    let p1_2 = table
+        .headers
+        .iter()
+        .position(|header| header == "p1_2")
+        .ok_or("missing p1_2")?;
+    assert!(
+        table
+            .rows
+            .iter()
+            .all(|row| row[0] != "P1" || row[p1_2].is_empty()),
+        "P1 has one peptide with a p1_2 ratio: {table:?}"
+    );
+    Ok(())
+}
+
 #[test]
 fn features2proteins_pibaq_allocates_family_shared_peptides() -> Result<(), Box<dyn Error>> {
     let table = run_family_pibaq_quantification()?;

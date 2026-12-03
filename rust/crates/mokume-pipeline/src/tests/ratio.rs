@@ -1,4 +1,5 @@
 use super::*;
+use crate::aggregation::{AggregationMeasurement, RatioAggregation, RatioFractionMerge};
 
 mod cases {
     use super::*;
@@ -38,5 +39,44 @@ mod cases {
             vec!["S1".to_owned()]
         );
         Ok(())
+    }
+
+    #[test]
+    fn peptides_without_a_ratio_are_not_counted() {
+        let names = ["ref", "case"];
+        let mut ratio = RatioAggregation {
+            records: Vec::new(),
+            sample_names: HashMap::new(),
+            reference_samples: HashSet::from(["ref".to_owned()]),
+            sample_to_plex: names
+                .iter()
+                .map(|name| ((*name).to_owned(), "p1".to_owned()))
+                .collect(),
+            fraction_merge: RatioFractionMerge::Mean,
+            min_unique_peptides: 2,
+            peptide_ratios: HashMap::new(),
+        };
+        // Peptide 0 has a case ratio; peptide 1 has no reference intensity.
+        for (sample, peptide, intensity) in [(0, 0, 100.0), (1, 0, 200.0), (1, 1, 300.0)] {
+            ratio.push(AggregationMeasurement {
+                protein: ProteinId(0),
+                sample: SampleId(sample),
+                peptide: PeptideId(peptide),
+                canonical: PeptideId(peptide),
+                species: PeptideId(peptide),
+                intensity,
+                ion_name: "",
+                sample_name: names[sample as usize],
+                charge: 2,
+                transferred: false,
+            });
+        }
+        let case = CellKey {
+            protein: ProteinId(0),
+            sample: SampleId(1),
+        };
+        assert_eq!(ratio.peptide_counts(), HashMap::from([(case, 1)]));
+        // One peptide with a ratio is below `min_unique_peptides`.
+        assert!(ratio.finalize().is_empty());
     }
 }

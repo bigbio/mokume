@@ -1,25 +1,14 @@
 # Architecture
 
-mokume is a **toolkit with two installable compute distributions**: the
-leading Rust-backed `mokume` wheel and the separately maintained pure-Python
-`mokume-py` package. The Rust
-wheel contains the compiled `mokume._mokume` extension, a thin Python API, a
-`mokume` console command, and the Python periphery. It does not ship a separate
-Rust executable.
+mokume ships as one installable distribution, the `mokume` wheel. It contains
+the compiled `mokume._mokume` extension, a thin Python API, a `mokume` console
+command, and the Python periphery. It does not ship a separate Rust executable.
 
 For Rust-backed commands, computed values are single-sourced in the kernel.
 Plotting, interactive reports, and piBAQ QC read the tables the kernel writes;
 TissueMap derives a downstream atlas from QPX outputs. Explicit Python-only
 method fallbacks compute capabilities that the kernel does not provide. These
-periphery and fallback paths are documented separately below. The pure-Python
-package computes the same capabilities through its own implementation.
-
-> **Measured performance.** Performance is workload-specific. On the
-> 2026-10-18 `sum` parity rerun (PXD003539 / PXD004701, 24 threads, one warm-up,
-> median of three measured runs), Rust/Python wall times were 6.43/9.38 seconds
-> and 11.84/16.48 seconds; peak memory was 0.73/4.51 GiB and 0.80/6.58 GiB.
-> Protein/sample sets and every matrix cell were exact. Quote these measured
-> trade-offs rather than an unbounded speed claim.
+periphery and fallback paths are documented separately below.
 
 ## The Rust wheel
 
@@ -72,8 +61,7 @@ imports a compiled Rust extension rather than driving an external program.
 !!! note "Why this matters"
     There is exactly one Rust implementation of every quantity. The installed
     `mokume` command, `mokume.features2proteins(...)`, and `mokume.run([...])`
-    all reach the same Rust code. The separate pure-Python distribution is not
-    part of this in-wheel guarantee.
+    all reach the same Rust code.
 
 ## Rust-native compute and the Python periphery
 
@@ -123,31 +111,3 @@ The scientific boundary is explicit: ground-truth datasets may be ranked with
 Score A; unlabelled datasets remain exploratory and have no winner. The plugin
 starts from a protein matrix, so upstream quantification is provenance rather
 than an executable search axis.
-
-## The separate pure-Python package
-
-Separately from the wheel, the pure-Python `pip install mokume-py` package carries a
-full OOP compute pipeline: a `QpxDataset` container, a `PluginRegistry` of
-quantification / normalization / imputation / harmonization methods, and
-`run_pipeline(config) -> QpxDataset`. This entry point always uses the
-pure-Python implementation. `RuntimeConfig` controls its DuckDB memory and
-thread hints; it does not select another computation implementation.
-
-Rust computation is reached through the default `mokume` wheel. The two
-distributions both provide the `mokume` import
-package, so they must not be installed together in one environment. Select the
-implementation at installation time rather than routing one distribution into
-the other at runtime.
-
-Because the pure-Python package has its **own** implementation of the compute —
-distinct from the Rust kernel — covered overlapping paths agree within their
-documented floating-point tolerance, not bit-for-bit as the wheel's wrappers do
-within the Rust distribution. Selected `features2proteins` paths are checked against
-frozen compatibility goldens in `rust/tests/test_rust_python_equivalence.py`.
-The API is documented under
-[Python API (package)](reference/python-api-package.md).
-
-The Rust kernel is the **leading** implementation of this shared computation and
-the pure-Python package is maintained as added value; which side owns new work,
-and the per-command support table, are set out in
-[Maintenance scope](maintenance-scope.md).

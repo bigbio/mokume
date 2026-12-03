@@ -3,10 +3,8 @@
 This section covers the practical usage of each mokume command. The
 `mokume` wheel installs a `mokume` console command backed by the compiled
 `mokume._mokume` extension and the wheel's Python periphery. Compute commands
-run the leading Rust kernel in-process; plotting, reporting, and TissueMap
-commands route to the periphery. The separately maintained pure-Python
-distribution is documented under
-[Python API (package)](../reference/python-api-package.md).
+run the Rust kernel in-process; plotting, reporting, and TissueMap commands
+route to the periphery.
 
 ## Rust-native compute commands
 

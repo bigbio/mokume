@@ -79,7 +79,7 @@ mokume.peptides2protein_qc(protein_table="proteins.tsv", qc_report="QC.pdf")
 mokume.de_plots(["--protein-matrix", "proteins.csv", "--outdir", "plots",
                  "--volcano", "--contrast", "c1", "A", "B", "de.csv"])
 
-# QC / comparison reports + the pure-Python method fallbacks (analysis extra):
+# QC / comparison reports + the Python method fallbacks (analysis extra):
 mokume.qc_report(protein_matrix="proteins.csv", sdrf="x.sdrf.tsv", output="qc.html")
 mokume.impute("proteins.csv", method="missforest", output="imputed.csv")
 ```
@@ -102,5 +102,5 @@ catalog and pass the theoretical-peptide map into Rust.
 
 The exact dependency lists are declared in `pyproject.toml`'s
 `[project.optional-dependencies]`. `mokume.impute(method="missforest")` reaches the
-pure-Python imputer the Rust kernel does not reproduce (it wraps a scikit-learn
+Python imputer the Rust kernel does not reproduce (it wraps a scikit-learn
 estimator); the kernel's `features2proteins` errors point here.

@@ -1,6 +1,7 @@
 # mokume
 
-[![Python application](https://github.com/bigbio/mokume/actions/workflows/python-app.yml/badge.svg)](https://github.com/bigbio/mokume/actions/workflows/python-app.yml)
+[![Rust](https://github.com/bigbio/mokume/actions/workflows/rust.yml/badge.svg)](https://github.com/bigbio/mokume/actions/workflows/rust.yml)
+[![Wheels](https://github.com/bigbio/mokume/actions/workflows/wheels.yml/badge.svg)](https://github.com/bigbio/mokume/actions/workflows/wheels.yml)
 [![PyPI version](https://badge.fury.io/py/mokume.svg)](https://badge.fury.io/py/mokume)
 ![PyPI - Downloads](https://img.shields.io/pypi/dm/mokume)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
@@ -9,13 +10,9 @@
 
 The name comes from [mokume-gane](https://en.wikipedia.org/wiki/Mokume-gane) (木目金), a Japanese metalworking technique that fuses multiple metal layers into distinctive patterns — similar to how this toolkit melds peptide intensities into unified protein expression profiles.
 
-The leading Rust implementation ships as a PyO3/maturin wheel (`pip install
-mokume`). The wheel exposes the compiled `mokume._mokume` extension through
-both a Python API and an installed `mokume` console command. The repository also
-contains the separately maintained pure-Python `mokume-py` distribution, whose
-class-based pipeline uses its own implementation. Select one distribution per
-environment; they share the `mokume` import package and cannot be installed
-together safely.
+mokume's Rust kernel ships as a PyO3/maturin wheel (`pip install mokume`). The
+wheel exposes the compiled `mokume._mokume` extension through both a Python API
+and an installed `mokume` console command.
 
 ![The mokume quantify features2proteins pipeline: source data through quantify, normalize, impute, batch-correct, and differential expression, with the best-known methods at each stage](assets/pipeline.svg){ width="100%" }
 

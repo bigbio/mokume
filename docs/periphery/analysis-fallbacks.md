@@ -16,7 +16,7 @@ This page covers the three `analysis`-extra entry points:
 
 ## `mokume.impute(method=...)` — missforest
 
-The pure-Python imputer, reaching `missforest` (which the Rust kernel does not
+The Python imputer, reaching `missforest` (which the Rust kernel does not
 reproduce) plus every other supported method. `matrix` is a wide protein matrix
 CSV or DataFrame; it writes `output` if given and returns the imputed DataFrame.
 

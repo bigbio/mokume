@@ -143,11 +143,8 @@ The compiled extension runs in-process, and the installed `mokume` console
 command reaches that extension through Python without a subprocess.
 
 A thin Python periphery adds plots and reports on top. You never need to know it
-is Rust to use it. The repository also contains the separately maintained
-pure-Python `mokume-py` distribution. The Rust kernel leads new native
-computation work. For the full design and maintenance policy, see
-[Architecture](https://github.com/bigbio/mokume/blob/main/docs/architecture.md) and
-[Maintenance scope](https://github.com/bigbio/mokume/blob/main/docs/maintenance-scope.md).
+is Rust to use it. For the full design, see
+[Architecture](https://github.com/bigbio/mokume/blob/main/docs/architecture.md).
 
 The installable Mokume Plugin calls the deterministic profile, policy, and
 evaluation services, and uses the model and credentials owned by Codex or
@@ -186,7 +183,6 @@ result interpretation, and numerical comparison with the previous kernel are in
 - [Installation](https://github.com/bigbio/mokume/blob/main/docs/installation.md)
 - [Rust wheel](https://github.com/bigbio/mokume/blob/main/docs/rust-wheel.md)
 - [Architecture](https://github.com/bigbio/mokume/blob/main/docs/architecture.md)
-- [Maintenance scope](https://github.com/bigbio/mokume/blob/main/docs/maintenance-scope.md)
 - [Benchmarks](https://github.com/bigbio/mokume/tree/main/benchmarks)
 
 ## Citation

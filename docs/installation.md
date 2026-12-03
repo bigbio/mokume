@@ -11,28 +11,9 @@ pip install mokume
     Until 0.2.0 is published, `pip install mokume` installs 0.1.0, the earlier
     pure-Python release, whose `maxlfq` is a DirectLFQ-style trace alignment
     rather than the MaxLFQ solver. Install 0.2.0 [from source](#from-source).
-    `mokume-py` is not on PyPI yet; install it from source too.
 
-`mokume` is the default Rust-kernel distribution. It installs the compiled
-`mokume._mokume` extension, its Python API and periphery, and the `mokume`
-console command.
-
-!!! warning "Install `mokume` **or** `mokume-py` — never both"
-
-    Both distributions install the same `mokume` import package, so having both
-    in one environment makes pip silently overwrite files (it does not detect the
-    collision). Keep only one; to switch, `pip uninstall` the other first. Each
-    package warns at import time if it finds its sibling installed.
-
-Install the pure-Python implementation explicitly when needed:
-
-```bash
-pip install mokume-py
-```
-
-`mokume-py` also installs pyOpenMS as a base dependency. Its piBAQ paths call
-the installed pyOpenMS `ProteaseDigestion` implementation directly; piBAQ is
-included in the base install and has no self-maintained cleavage-rule catalog.
+`mokume` installs the compiled `mokume._mokume` extension, its Python API and
+periphery, and the `mokume` console command.
 
 `pip install mokume` gives you the Rust compute kernel (the compiled
 `mokume._mokume` extension), the thin Python API that drives it in-process, and
@@ -95,30 +76,19 @@ mokume uses optional dependencies for the periphery commands:
 
 ## From Source
 
-mokume builds from two project roots, one per distribution:
+The wheel is built with maturin, which compiles the internal `crates/mokume-py`
+PyO3 binding crate into the `mokume._mokume` extension and packages it with the
+Python periphery. The maturin project lives in `rust/`:
 
-- **`mokume-py` (pure Python)** — `python/pyproject.toml` uses standard PEP 621
-  metadata with the **hatchling** build backend
-  (`build-backend = "hatchling.build"`, not Poetry). Install it from source with:
+```bash
+git clone https://github.com/bigbio/mokume
+cd mokume
+pip install ./rust            # builds the extension via the maturin backend
+```
 
-  ```bash
-  git clone https://github.com/bigbio/mokume
-  cd mokume
-  pip install ./python          # builds mokume-py via the hatchling backend
-  ```
-
-- **`mokume` (Rust wheel)** — the default distribution is built with maturin,
-  which compiles the internal `crates/mokume-py` PyO3 binding crate into the
-  `mokume._mokume` extension and packages it
-  with the Python periphery. The maturin project lives in `rust/`:
-
-  ```bash
-  pip install ./rust            # builds the extension via the maturin backend
-  ```
-
-  The build needs the Rust toolchain that `rust/rust-toolchain.toml` pins
-  (1.100.0; rustup installs it on first use) and CMake, which builds the bundled
-  HDF5 library.
+The build needs the Rust toolchain that `rust/rust-toolchain.toml` pins
+(1.100.0; rustup installs it on first use) and CMake, which builds the bundled
+HDF5 library.
 
 For a development checkout of the Rust wheel, build the extension in place with
 `maturin develop` run from `rust/`; the periphery is plain Python and needs no
@@ -134,16 +104,14 @@ pip install ./rust
 
 ## Requirements
 
-- Python >= 3.10 for the Rust-backed ``mokume`` distribution, ``mokume-py``,
-  and the optional Plugin/MCP workflow
+- Python >= 3.10, also for the optional Plugin/MCP workflow
 - If `pip install mokume` installs 0.1.0, the earlier pure-Python release,
   either Python is older than 3.10 or pyOpenMS 3.2 or newer has no wheel for
   the platform (for example macOS before 13 on Intel or before 14 on Apple
   silicon), and pip fell back to 0.1.0 without an error
-- Both distributions declare pyOpenMS as a base dependency. In the default
-  Rust-backed wheel, piBAQ reads every protease registered by the installed
-  runtime, digests the FASTA in Python, and passes the complete theoretical-
-  peptide map into the Rust kernel. pyOpenMS's declared dependencies also install
+- pyOpenMS is a base dependency. piBAQ reads every protease registered by the
+  installed runtime, digests the FASTA in Python, and passes the complete
+  theoretical-peptide map into the Rust kernel. pyOpenMS's declared dependencies also install
   numpy, pandas, and matplotlib
 - Periphery extras select additional packages such as scipy, scikit-learn,
   pyarrow, plotly, scanpy, and friends for the commands that need them

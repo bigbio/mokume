@@ -1,7 +1,6 @@
 # mokume
 
 [![Rust](https://github.com/bigbio/mokume/actions/workflows/rust.yml/badge.svg)](https://github.com/bigbio/mokume/actions/workflows/rust.yml)
-[![Python application](https://github.com/bigbio/mokume/actions/workflows/python-app.yml/badge.svg)](https://github.com/bigbio/mokume/actions/workflows/python-app.yml)
 [![Wheels](https://github.com/bigbio/mokume/actions/workflows/wheels.yml/badge.svg)](https://github.com/bigbio/mokume/actions/workflows/wheels.yml)
 [![PyPI version](https://badge.fury.io/py/mokume.svg)](https://badge.fury.io/py/mokume)
 ![PyPI - Downloads](https://img.shields.io/pypi/dm/mokume)
@@ -27,35 +26,22 @@ into one coherent protein expression profile.
 
 ## Repository layout
 
-This repository ships **two implementations of mokume in one place**, following
-the multi-language monorepo convention used by projects such as
-[Apache Arrow](https://github.com/apache/arrow) (one top-level folder per
-language):
-
 ```text
 mokume/
 ├── .agents/         # Codex marketplace metadata
 ├── .claude-plugin/  # Claude Code marketplace metadata
-├── docs/            # one shared documentation site (mkdocs)
+├── docs/            # documentation site (mkdocs)
 ├── plugins/         # Codex/Claude plugin (shared skill + MCP + knowledge)
-├── python/          # the pure-Python implementation — `mokume-py`
-└── rust/            # the default Rust-backed `mokume` wheel
+└── rust/            # the `mokume` wheel
 ```
 
-- **`rust/`** — the default `mokume` distribution (`pip install mokume`) and
-  **leading implementation** of the native computation commands. Its Rust
-  kernel is exposed through the in-process `mokume._mokume` extension.
-- **`python/`** — the pure-Python `mokume-py` distribution (`pip install
-  mokume-py`). It provides readable, independently maintained implementations
-  and compatibility baselines for covered kernel behavior.
-
-Both expose the same four computation command names, with different support
-levels. **mokume is Rust-first**: new computation lands in the Rust kernel, and
-overlapping supported paths are parity-tested where coverage exists. See
-[Maintenance scope](#maintenance-scope) below. The measured runtime/memory
-trade-off is workload-specific: on the current `sum` parity benchmark the Rust
-path is about 1.4–1.5× faster, while using about 6.2–8.3× less peak memory.
-See [docs/architecture.md](docs/architecture.md) for the measured values.
+- **`rust/crates/`** — the Rust compute kernel: quantification, normalization,
+  imputation, batch correction, and differential expression. The wheel exposes
+  it through the in-process `mokume._mokume` extension and the `mokume`
+  console command.
+- **`rust/python/mokume/`** — the wheel's Python layer: keyword wrappers around
+  the kernel, plus the plotting, reporting, TissueMap, and agentic periphery that
+  reads the tables the kernel writes.
 
 ## Installation
 
@@ -95,12 +81,6 @@ either Python is older than 3.10 or pyOpenMS 3.2 or newer has no wheel for the
 platform (for example macOS before 13 on Intel or before 14 on Apple silicon),
 and pip fell back to 0.1.0 without an error.
 
-For the separate pure-Python implementation, install `mokume-py` from a
-checkout with `pip install ./python` (it is not on PyPI yet); its base install
-also includes pyOpenMS and piBAQ calls pyOpenMS digestion directly.
-Do not install `mokume` and `mokume-py` together because both provide the
-`mokume` import package and console command. Agentic recommendation belongs to
-the default `mokume` distribution and its installable plugin, not `mokume-py`.
 See [Installation](docs/installation.md).
 
 ## Quick start
@@ -130,26 +110,6 @@ mokume quantify features2proteins \
 The wheel runs the same kernel in-process from Python:
 `mokume.features2proteins(parquet="features.parquet", sdrf="samples.sdrf.tsv", quant_method="maxlfq", output="proteins.csv")`.
 Each keyword argument maps to a CLI flag; see [Rust wheel](docs/rust-wheel.md).
-
-Both computation implementations expose the `features2proteins` command, but
-their CLIs and supported options are maintained separately. For scripting, the
-pure-Python `mokume-py` package (installed instead of `mokume`) exposes
-component APIs — for example, quantifying a peptide table:
-
-```python
-import pandas as pd
-from mokume.quantification import TopNQuantification
-
-# columns: ProteinName, PeptideCanonical, NormIntensity, SampleID
-peptides = pd.read_csv("peptides.csv")
-
-# TopN protein quantification; MaxLFQ / piBAQ / DirectLFQ share the .quantify interface
-proteins = TopNQuantification(n=3).quantify(peptides)
-```
-
-In `mokume-py`, normalization, imputation, and differential expression have the
-same component-style API (see [below](#differential-expression) and the
-[Python package API reference](docs/reference/python-api-package.md)).
 
 ## Running different analyses
 
@@ -188,24 +148,9 @@ mokume quantify features2proteins \
   --output proteins.csv --de-output de_results.csv
 ```
 
-**Pure-Python pipeline** (`mokume-py`) — express the workflow as a
-configurable object that returns a `QpxDataset` you can inspect level by level:
-
-```python
-from mokume.pipeline.config import PipelineConfig, InputConfig, QuantificationConfig
-from mokume.pipeline.runner import run_pipeline
-
-config = PipelineConfig(
-    input=InputConfig(parquet="features.parquet", sdrf="samples.sdrf.tsv"),
-    quantification=QuantificationConfig(method="maxlfq"),
-)
-proteins = run_pipeline(config).get_level("proteins")  # proteins x samples matrix
-```
-
 Runnable examples per analysis: [quantification methods](docs/examples/quantification.md)
 · [absolute expression / piBAQ](docs/examples/absolute-expression.md)
 · [differential expression](docs/examples/differential-expression.md)
-· [full Python pipeline](docs/examples/pipeline.md)
 · [CPTAC UCEC total proteome](docs/examples/cptac-ucec.md)
 · [PXD030304 cell-line atlas](docs/examples/pxd030304-cell-lines.md).
 
@@ -261,20 +206,6 @@ data-driven effect-size gates:
   informative, not random.
 - **limma**, **ROTS**, and a consensus **ensemble** are also wired.
 
-With `mokume-py`, the individual methods are available as a Python component:
-
-```python
-from mokume.analysis import DifferentialExpression
-
-de = DifferentialExpression(method="limrots")
-results = de.run_comparisons(
-    protein_df,
-    sample_to_condition,
-    contrasts=[("Treatment", "Control")],
-)
-# results -> {"Treatment-Control": DataFrame with log2FC, pvalue, adj_pvalue, ...}
-```
-
 LimROTS and ROTS report their own permutation-based FDR, so requesting IHW does
 not overwrite it. See [docs/concepts/differential-expression.md](docs/concepts/differential-expression.md).
 
@@ -293,58 +224,18 @@ exploratory diagnostics without selecting a winner. See the
 
 ## How it works
 
-mokume's computation is available through two implementations with overlapping
-functionality:
-
-- the leading Rust compute kernel, shipped in the default `mokume` wheel with
-  an in-process Python API and an installed `mokume` console command; and
-- the pure-Python `mokume-py` distribution, which provides independently
-  maintained implementations for extension and interactive analysis.
+mokume's computation lives in one Rust kernel, shipped in the `mokume` wheel
+with an in-process Python API and an installed `mokume` console command. A thin
+Python periphery adds plots, reports, and TissueMap on top of the tables the
+kernel writes.
 
 The Mokume Plugin is a separate installable host bundle. It contributes a
 skill, a traceable knowledge snapshot, and automatic local MCP configuration;
 the MCP tools call the default wheel's Rust-backed matrix APIs.
 
 The wheel's Python API and console command share one compiled kernel, so a
-result computed through either interface is identical. On the 2026-10-18
-`sum` parity rerun (24 threads, one warm-up, median of three measured runs),
-Rust/Python wall times were 6.43/9.38 seconds on PXD003539 and 11.84/16.48
-seconds on PXD004701. Peak memory was 0.73/4.51 GiB and 0.80/6.58 GiB,
-respectively. Protein sets, sample sets, and all 448,380/614,308 matrix cells
-were exact. For the full design, see [docs/architecture.md](docs/architecture.md).
-
-## Maintenance scope
-
-mokume keeps its computation in two codebases — the Rust kernel (`rust/`) and the
-pure-Python package (`python/`) — which expose the same four computation commands
-with different support levels. To keep overlapping behavior from drifting,
-mokume is **Rust-first**:
-
-- **The Rust kernel is the leading implementation.** New behavior, supported
-  options, and validation for the native computation commands are defined there
-  first. Where Python implements the same capability, it follows the shared
-  public contract.
-- **New computation is written in Rust first.** A feature that touches the
-  computation commands ships once the Rust crates and their tests have it; a
-  pure-Python counterpart is optional and can follow later when users or
-  maintainers need it.
-- **The pure-Python computation package is added value.** It is kept public and
-  usable so individual functions can be plugged into Python pipelines and so it
-  can provide readable implementations and compatibility baselines for covered
-  behavior — not as the place new computation lands first.
-
-| Computation command | Rust kernel (`rust/`) | Pure-Python package (`python/`) |
-| --- | --- | --- |
-| `features2proteins` | ✅ Leading — authoritative | ✅ Added value · parity-checked where covered |
-| `features2peptides`  | ✅ Leading — authoritative | ✅ Added value · best-effort |
-| `peptides2protein`   | ✅ Leading — authoritative | ✅ Added value · best-effort |
-| `correct-batches`    | ✅ Leading — authoritative (native ComBat) | ✅ Added value · best-effort |
-
-This scope covers the **computation implementations only**. The Python pipeline
-API and its shared post-processing, plotting, reporting, and TissueMap remain
-periphery. The installable Mokume Plugin is an interface over the default
-Rust-backed wheel, rather than an additional computation backend. Full policy:
-[docs/maintenance-scope.md](docs/maintenance-scope.md).
+result computed through either interface is identical. For the full design, see
+[docs/architecture.md](docs/architecture.md).
 
 ## Example: a tissue proteome atlas
 
@@ -418,7 +309,7 @@ FDR < 0.05 and |log2FC| > 0.5. The complete, copy-pasteable workflow is in
 - [Quick start](docs/quickstart.md)
 - [Installation](docs/installation.md)
 - [User guide](docs/user-guide/) · [Method concepts](docs/concepts/)
-- [Rust wheel](docs/rust-wheel.md) · [Architecture](docs/architecture.md) · [Maintenance scope](docs/maintenance-scope.md)
+- [Rust wheel](docs/rust-wheel.md) · [Architecture](docs/architecture.md)
 - [Benchmarks](benchmarks/)
 
 ## Citation

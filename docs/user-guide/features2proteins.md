@@ -329,9 +329,8 @@ It is unavailable for DirectLFQ, Ratio, peptide-count, and spectral-count.
 !!! note "Dataset-level normalizers"
     `quantile`, `median-center`, `mean-center`, `rlr`, `loess`, and `tmm` are
     dataset-level normalizers applied after peptide aggregation, all native in
-    the Rust kernel. `tmm` (Trimmed Mean of M-values,
-    `mokume.normalization.tmm.TMMNormalizer`) is robust to composition bias from
-    highly abundant proteins.
+    the Rust kernel. `tmm` (Trimmed Mean of M-values) is robust to composition
+    bias from highly abundant proteins.
 
     MaxLFQ accepts `quantile` and `hierarchical` as dataset-level methods,
     applied to its peptide species, and piBAQ accepts `quantile`; requesting

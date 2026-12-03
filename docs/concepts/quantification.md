@@ -217,8 +217,8 @@ mokume quantify features2proteins -p features.parquet -o proteins.csv \
 
 Mokume implements the **MaxLFQ protein-quantification core** from
 [Cox et al. (2014), Eq. 3 and Fig. 2](https://doi.org/10.1074/mcp.M113.031591).
-Both the native Rust entrypoints and the separate `mokume-py` package use
-pairwise peptide-species ratios and an unweighted least-squares solve.
+The Rust kernel uses pairwise peptide-species ratios and an unweighted
+least-squares solve.
 MaxLFQ does not call DirectLFQ, regardless of installed optional packages.
 
 For each protein, the solver:
@@ -433,11 +433,6 @@ key with conflicting protein-group or sample assignments is rejected.
 Protein ambiguity within one linked feature remains one sorted protein-group
 key. PSM rows without a matching feature link are not counted. As with
 `peptide-count`, intensity normalization and IRS are rejected.
-
-The pure-Python `SpectralCountQuantification` API applies the same rank and
-spectrum-key rules. Its input must include `scan` arrays and a run column
-(`run_file_name`, `Run`, or the explicit `run_column`); feature-level peptide
-tables without spectrum identities cannot supply spectral counts.
 
 ```bash
 mokume quantify features2proteins --psm identifications.psm.parquet \

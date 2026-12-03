@@ -1,7 +1,7 @@
 # Python Periphery
 
 The periphery is the Python half of the toolkit: plotting, tissue maps,
-interactive reports, the piBAQ QC report, and the pure-Python method fallbacks.
+interactive reports, the piBAQ QC report, and the Python method fallbacks.
 It lives in
 `rust/python/mokume/commands/` (plus `rust/python/mokume/reports/`,
 `rust/python/mokume/normalization/`, `rust/python/mokume/imputation/` for the
@@ -80,7 +80,7 @@ mokume.peptides2protein_qc(protein_table="proteins.tsv", qc_report="QC.pdf")
 mokume.de_plots(["--protein-matrix", "proteins.csv", "--outdir", "plots",
                  "--volcano", "--contrast", "c1", "A", "B", "de.csv"])
 
-# QC / comparison reports + the pure-Python method fallbacks (analysis extra):
+# QC / comparison reports + the Python method fallbacks (analysis extra):
 mokume.qc_report(protein_matrix="proteins.csv", sdrf="x.sdrf.tsv", output="qc.html")
 mokume.impute("proteins.csv", method="missforest", output="imputed.csv")
 ```

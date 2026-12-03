@@ -2,8 +2,7 @@
 
 `pip install mokume` gives you a thin Python wheel over the Rust compute
 kernel, in the PyO3/maturin layout used by projects such as polars and
-pydantic-core (Python imports a compiled Rust extension). This wheel does not
-expose the separately installed pure-Python package's rich class-based API. Its
+pydantic-core (Python imports a compiled Rust extension). Its
 kernel-supported compute runs in-process through the `mokume._mokume` extension;
 plotting and reporting read the kernel's tables, TissueMap derives downstream
 atlas outputs from QPX data, and explicitly documented Python-only fallbacks

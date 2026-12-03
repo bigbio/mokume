@@ -161,7 +161,7 @@ sample, computes a single scaling factor from the trimmed mean of the log2 ratio
 intensity and fold change. Trimming makes the factor **robust to composition bias
 from highly abundant proteins**, so a few dominant proteins do not drag the whole
 sample up or down (the edgeR/limma approach adapted for proteomics). Implemented
-in `mokume.normalization.tmm.TMMNormalizer`.
+natively in the Rust kernel.
 
 ```bash
 mokume quantify features2proteins -p data.parquet -o out.csv \

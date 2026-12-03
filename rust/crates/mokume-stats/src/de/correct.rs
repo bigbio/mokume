@@ -1,9 +1,8 @@
 //! Multiple-testing correction for differential expression.
 //!
-//! The adaptive procedures mirror `mokume.analysis.adaptive_fdr`: Storey
-//! q-values use the same smoothed pi0 estimate and reliability guard, while BKY
-//! uses the same two-stage procedure as statsmodels. Both fall back to BH when
-//! the pi0 estimate is not trustworthy.
+//! Storey q-values use a smoothed pi0 estimate with a reliability guard, and BKY
+//! uses the two-stage procedure of statsmodels. Both fall back to BH when the
+//! pi0 estimate is not trustworthy.
 
 use rayon::prelude::*;
 

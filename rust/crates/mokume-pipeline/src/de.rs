@@ -1,12 +1,10 @@
 //! Differential-expression step for the features2proteins pipeline.
 //!
-//! This mirrors `mokume.pipeline.stages.PostprocessingStage
-//! .run_differential_expression` for limma, deqms, rots, limrots, proDA, and
-//! ensemble. RNG/optimizer-driven methods are faithful ports rather than
-//! cell-exact p-value reproductions. The flow per contrast:
+//! Runs limma, deqms, rots, limrots, proDA, and ensemble. RNG/optimizer-driven
+//! methods are faithful ports rather than cell-exact p-value reproductions. The
+//! flow per contrast:
 //!   1. derive a sample -> condition map from the SDRF `factor value[*]`
-//!      column (with the same `_shorten_factor_label` reduction the Python
-//!      `detect_condition_from_sdrf` applies);
+//!      column, shortened by `shorten_factor_label`;
 //!   2. split the protein matrix sample columns into the two contrast groups;
 //!   3. reject infinite intensities, then log2-transform positive finite cells;
 //!      zero, non-positive, and missing values become NaN;
@@ -852,11 +850,6 @@ pub(crate) fn validated_ensemble_member_names(
 /// row order), as the DEqMS vignette and OpDEA (`DEqMS_DE.R`) do: the smallest
 /// per-sample count of unique canonical peptides over the contrast's `samples`,
 /// plus 1, so a protein missing from one sample still gets a positive count.
-///
-/// The pure-Python pipeline (`_load_de_peptide_counts`) still counts all unique
-/// sequences per raw `anchor_protein`; only the DEqMS-specific `peptide_count` /
-/// `sca_t` / `sca_pvalue` columns differ, while the limma layer (`log2FC` /
-/// `pvalue`) and the protein quantification matrix are unaffected.
 fn build_count_vector(
     matrix: &ProteinMatrix,
     proteins: &[String],

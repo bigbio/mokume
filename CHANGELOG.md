@@ -33,6 +33,10 @@ default distribution. The pure-Python implementation continues as `mokume-py`.
   so DirectLFQ, ratio and `peptide_count` no longer need an explicit `none`.
 - mokume-py's MaxLFQ marks samples without a supported pair ratio as missing
   (NaN) instead of zero. Protein tables already left these samples out.
+- `ratio` applies `--min-unique` per (protein, sample) and counts the peptides
+  with a positive intensity in the sample and in its plex reference, in the Rust
+  kernel and in mokume-py; it counted every peptide of the protein before. The
+  Rust DEqMS peptide counts of `ratio` count the same peptides.
 - mokume-py uses the `ratio` and `abd` protein values as the log2 values they
   are: differential expression, imputation, the coverage and sample-correlation
   filters, the PCA and heatmap plots, the interactive report and the AnnData

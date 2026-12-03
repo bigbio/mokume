@@ -37,6 +37,7 @@ impl RatioAggregation {
             .0,
             fraction_merge: parse_ratio_fraction_merge(&config.ratio.fraction_merge)?,
             min_unique_peptides: config.filtering.min_unique_peptides,
+            peptide_ratios: HashMap::new(),
         })
     }
 
@@ -53,17 +54,42 @@ impl RatioAggregation {
         });
     }
 
-    pub(crate) fn finalize(self) -> HashMap<CellKey, f64> {
-        let valid_proteins = ratio_valid_proteins(&self.records, self.min_unique_peptides);
-        let averaged = average_ratio_fractions(&self.records, &valid_proteins, self.fraction_merge);
+    /// The median peptide ratio of each (protein, sample) with at least
+    /// `min_unique_peptides` peptides that have a ratio.
+    pub(crate) fn finalize(mut self) -> HashMap<CellKey, f64> {
+        self.settle();
+        ratio_protein_medians(self.peptide_ratios, self.min_unique_peptides)
+    }
+
+    /// Peptides with a ratio per (protein, sample): the peptides the protein
+    /// ratio is the median of.
+    pub(crate) fn peptide_counts(&mut self) -> HashMap<CellKey, usize> {
+        self.settle();
+        let mut counts = HashMap::new();
+        for &(protein, _, sample) in self.peptide_ratios.keys() {
+            *counts.entry(CellKey { protein, sample }).or_insert(0) += 1;
+        }
+        counts
+    }
+
+    /// Reduce the buffered PSMs to one median log2 ratio per (protein, peptide,
+    /// sample). A peptide has a ratio in a sample when one of its PSMs has a
+    /// positive intensity there and in the plex reference.
+    fn settle(&mut self) {
+        let records = std::mem::take(&mut self.records);
+        let averaged = average_ratio_fractions(&records, self.fraction_merge);
         let reference_intensity = ratio_reference_intensities(
             &averaged,
             &self.sample_names,
             &self.reference_samples,
             &self.sample_to_plex,
         );
-        let peptide_ratios = ratio_peptide_log2_ratios(&averaged, &self, &reference_intensity);
-        ratio_protein_medians(peptide_ratios)
+        let peptide_ratios = ratio_peptide_log2_ratios(&averaged, self, &reference_intensity);
+        self.peptide_ratios.extend(
+            peptide_ratios.into_iter().filter_map(|(key, mut ratios)| {
+                median_finite(&mut ratios).map(|ratio| (key, ratio))
+            }),
+        );
     }
 }
 
@@ -220,35 +246,16 @@ fn sorted_unique<'a>(values: impl Iterator<Item = &'a str>) -> Vec<String> {
     values
 }
 
-fn ratio_valid_proteins(records: &[RatioPsm], min_unique_peptides: usize) -> HashSet<ProteinId> {
-    let mut peptides = HashMap::<ProteinId, HashSet<PeptideId>>::new();
-    for record in records {
-        peptides
-            .entry(record.protein)
-            .or_default()
-            .insert(record.peptide);
-    }
-    peptides
-        .into_iter()
-        .filter_map(|(protein, peptides)| {
-            (peptides.len() >= min_unique_peptides).then_some(protein)
-        })
-        .collect()
-}
-
 fn average_ratio_fractions(
     records: &[RatioPsm],
-    valid_proteins: &HashSet<ProteinId>,
     fraction_merge: RatioFractionMerge,
 ) -> Vec<(ProteinId, PeptideId, i32, SampleId, f64)> {
     let mut grouped = HashMap::<(ProteinId, PeptideId, i32, SampleId), Vec<f64>>::new();
     for record in records {
-        if valid_proteins.contains(&record.protein) {
-            grouped
-                .entry((record.protein, record.peptide, record.charge, record.sample))
-                .or_default()
-                .push(record.intensity);
-        }
+        grouped
+            .entry((record.protein, record.peptide, record.charge, record.sample))
+            .or_default()
+            .push(record.intensity);
     }
     grouped
         .into_iter()
@@ -332,20 +339,20 @@ fn ratio_peptide_log2_ratios(
 }
 
 fn ratio_protein_medians(
-    peptide_ratios: HashMap<(ProteinId, PeptideId, SampleId), Vec<f64>>,
+    peptide_ratios: HashMap<(ProteinId, PeptideId, SampleId), f64>,
+    min_unique_peptides: usize,
 ) -> HashMap<CellKey, f64> {
     let mut protein_ratios = HashMap::<CellKey, Vec<f64>>::new();
-    for ((protein, _, sample), mut values) in peptide_ratios {
-        if let Some(value) = median_finite(&mut values) {
-            protein_ratios
-                .entry(CellKey { protein, sample })
-                .or_default()
-                .push(value);
-        }
+    for ((protein, _, sample), ratio) in peptide_ratios {
+        protein_ratios
+            .entry(CellKey { protein, sample })
+            .or_default()
+            .push(ratio);
     }
     protein_ratios
         .into_iter()
-        .filter_map(|(cell, mut values)| median_finite(&mut values).map(|value| (cell, value)))
+        .filter(|(_, ratios)| ratios.len() >= min_unique_peptides)
+        .filter_map(|(cell, mut ratios)| median_finite(&mut ratios).map(|value| (cell, value)))
         .collect()
 }
 

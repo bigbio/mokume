@@ -55,8 +55,9 @@ rows = mokume.differential_expression(
 `method` accepts `limma`, `deqms`, `rots`, `limrots`, `proda`, or
 `ensemble`; `fdr_method` is `bh` (default), `ihw`, `bky`, or `storey`.
 BKY and Storey fall back to BH when pi0 is not reliable. LimROTS and ROTS report
-their own permutation-based FDR and reject an `fdr_method` option. `deqms`
-needs `peptide_counts=[...]`, and `precision=` takes a matrix of
+their own permutation-based FDR and reject an `fdr_method` option. LimROTS
+needs a complete matrix. `deqms` and ensembles containing it need
+`peptide_counts=[...]`, and for `deqms`, `precision=` takes a matrix of
 [precision weights](#precision-weights) shaped like `values`, as written by
 `features2proteins --export-precision`; `features2proteins
 --de-precision-weights` applies the same weights during MaxLFQ or DirectLFQ

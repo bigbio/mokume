@@ -142,9 +142,11 @@ and the next `n_b` columns are group B. This runs fully against the fixture.
     0      P09382 -0.247486  0.43955     0.43955    Unchanged
     ```
 
-Swap `"limma"` for `"rots"`, `"limrots"`, `"proda"`, or `"ensemble"` to use a
-different test; `"deqms"` also needs `peptide_counts=[...]`, one positive
-count per protein row. Each call returns a list of dictionaries whose keys are
+Swap `"limma"` for `"rots"` or `"proda"` to use a different test.
+`"limrots"` needs a complete matrix, so impute first with
+`mokume.impute_matrix`. `"deqms"` and the default `"ensemble"`, whose members
+include DEqMS, also need `peptide_counts=[...]`, one positive count per protein
+row. Each call returns a list of dictionaries whose keys are
 the result columns of the matching kernel table, starting with `ProteinName`,
 `log2FC`, `pvalue`, and `adj_pvalue`. See
 [Python API](../reference/python-api.md#matrix-level-compute) for every option.

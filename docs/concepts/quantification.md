@@ -280,14 +280,11 @@ mokume quantify peptides2protein --quant-method maxlfq -p peptides.csv -o protei
     --stabilize --threads 24
 ```
 
-The old `force_builtin` API option is retained as a no-op. Python's
-`min_peptides` argument remains an alias for `min_ratio_count`; use the latter
-for clarity. Rust's `max_lfq` and `max_lfq_with_samples` now return `Result` so
-numerical failures are propagated rather than replaced with another algorithm.
-The configurable Rust solver is `solve_max_lfq_with_stabilization`; Python
-accepts `MaxLFQQuantification(stabilize=True)` and
-`QuantificationConfig(stabilize=True)`. Older serialized Rust configurations
-without the new field retain disabled stabilization and minimum ratio count 2.
+Rust's `max_lfq` and `max_lfq_with_samples` return `Result` so numerical
+failures are propagated rather than replaced with another algorithm. The
+configurable Rust solver is `solve_max_lfq_with_stabilization`. Older serialized
+Rust configurations without the new field retain disabled stabilization and
+minimum ratio count 2.
 
 The independent third-party [iq implementation](https://github.com/tvpham/iq)
 is useful for checking within-component log ratios. Its published R solver
@@ -322,10 +319,9 @@ difference was 1.04e-13 (both rounded upward).
 
 This check used explicit DuckDB preparation matching native ingestion,
 including its existing policy of retaining null `unique` annotations. The
-Python feature loader instead requires `unique = 1` and returns no rows for
-this QPX, whose `unique` column is entirely null. This pre-existing ingestion
-difference remains unresolved; retaining unknown uniqueness does not establish
-that these are biologically unique peptides. The check establishes solver
+former Python feature loader required `unique = 1` and returned no rows for
+this QPX, whose `unique` column is entirely null. Retaining unknown uniqueness
+does not establish that these are biologically unique peptides. The check establishes solver
 agreement on matching input, not full Rust/Python pipeline agreement.
 
 The local protein table contains unnormalized Top3 results, not original

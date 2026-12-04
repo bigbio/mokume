@@ -677,7 +677,6 @@ mokume quantify features2proteins \
 MaxLFQ supports peptide export with its default hierarchical normalization and
 with quantile normalization. The export sums the normalized modification/charge
 species actually used by MaxLFQ into protein × canonical peptide × sample rows.
-Python's MaxLFQ export retains the individual species instead.
 
 The Rust CLI also provides two diagnostic exports:
 

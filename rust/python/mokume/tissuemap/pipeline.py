@@ -73,8 +73,12 @@ class TissueMapPipeline:
     def __init__(self, config: TissueMapConfig) -> None:
         self.config = config
 
-    def run(self) -> None:
-        """Execute the pipeline for each dataset found in scan_dir."""
+    def run(self) -> bool:
+        """Execute the pipeline for each dataset found in scan_dir.
+
+        Returns False when no dataset is found or any dataset fails. A dataset
+        skipped for too few samples or proteins does not count as failed.
+        """
         scan_dir = self.config.input.scan_dir
         out_dir = self.config.output.output_dir
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -84,7 +88,7 @@ class TissueMapPipeline:
         ds_dirs = self._discover_datasets(scan_dir)
         if not ds_dirs:
             logger.error("No datasets found in %s", scan_dir)
-            return
+            return False
 
         n_ds = len(ds_dirs)
         workers = min(self.config.n_jobs, n_ds)
@@ -94,6 +98,7 @@ class TissueMapPipeline:
         self._embed_n_jobs = max(1, self.config.n_jobs // workers)
 
         tmt_set = frozenset(self.config.input.tmt_datasets)
+        failed = []
 
         if workers > 1:
             logger.info("Processing %d datasets with %d workers", n_ds, workers)
@@ -108,12 +113,23 @@ class TissueMapPipeline:
                         future.result()
                     except _RECOVERABLE_ERRORS as exc:
                         logger.error("Dataset %s failed: %s", ds_id, exc, exc_info=True)
+                        failed.append(ds_id)
         else:
             for ds_id, ds_dir in ds_dirs.items():
                 try:
                     self._run_one(ds_id, ds_dir, out_dir, tmt_set)
                 except _RECOVERABLE_ERRORS as exc:
                     logger.error("Dataset %s failed: %s", ds_id, exc, exc_info=True)
+                    failed.append(ds_id)
+
+        if failed:
+            logger.error(
+                "%d of %d datasets failed: %s",
+                len(failed),
+                n_ds,
+                ", ".join(sorted(failed)),
+            )
+        return not failed
 
     def _discover_datasets(self, scan_dir: Path) -> dict[str, Path]:
         """Return {ds_id: ds_dir} for datasets to process."""

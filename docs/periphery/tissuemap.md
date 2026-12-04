@@ -35,6 +35,13 @@ If your goal is standard LFQ or TMT protein quantification, start with
 If a dataset is TMT and auto-detection is not sufficient, specify it explicitly
 with repeated `tmt_dataset` values.
 
+The command processes every dataset it finds. When a dataset fails, the log
+records the error and the remaining datasets still run; the command then names
+the failed datasets and exits with status 1. It also exits with status 1 when
+it finds no dataset. A dataset skipped for too few samples or proteins does not
+count as failed. An unexpected error, such as an `AssertionError` or a
+`MemoryError`, stops the run at once with a traceback.
+
 ## Quick Start
 
 ```bash

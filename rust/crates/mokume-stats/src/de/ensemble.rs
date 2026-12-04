@@ -1,47 +1,31 @@
 //! Multi-method ensemble for two-group differential expression.
 //!
-//! This is a port of mokume's `analysis/ensemble.py`. The deterministic core is
-//! `combine_de_results` (ensemble.py:94): it runs several DE methods on the same
-//! contrast, then fuses their per-protein calls with a top-k consensus rule and
-//! the Cauchy combination of their p-values. Only this combine step lives here; the member
-//! methods (`limrots`/`deqms`/`proda`/...) are run by the caller and passed in.
+//! The caller supplies the results of several methods run on the same contrast.
+//! [`combine_de_results`] combines their per-protein calls deterministically:
+//!   - Visit the union of proteins in sorted order.
+//!   - Collect fold changes, valid p-values and the names of methods that call
+//!     each protein up or down.
+//!   - Use the median fold change (0.0 if no member reports the protein).
+//!   - Use the Cauchy combination for two or more p-values, the p-value itself
+//!     for one, and NaN for none.
+//!   - Apply BH to the finite combined p-values.
+//!   - Call UP when `n_up >= min_k`, `adj_p < fdr_threshold` and
+//!     `log2FC > log2fc_threshold`. Apply the symmetric rule for DOWN.
+//!   - Sort by ascending adjusted p-value.
 //!
-//! DETERMINISM: the combine step is fully deterministic and cell-exact against
-//! the Python `combine_de_results` oracle (see the golden test). The end-to-end
-//! ensemble inherits the RNG/optimizer non-determinism of whichever members it
-//! runs (rots/limrots are RNG-based, proda is optimizer-driven), exactly as
-//! documented for those methods; a fully-deterministic member subset
-//! (limma/deqms) keeps the whole chain reproducible.
-//!
-//! The flow mirrors `combine_de_results` operation-by-operation:
-//!   - union of all proteins across members, iterated in sorted order
-//!     (ensemble.py:120-125);
-//!   - per protein, collect each member's `log2FC` and (finite, > 0) `pvalue`,
-//!     count `n_up`/`n_down` from each member's `significance`, and append the
-//!     contributing method name (ensemble.py:126-148);
-//!   - `median_fc = median(fc_values)` (numpy median: mean of the two middle
-//!     values for an even count), or 0.0 if no member reported the protein
-//!     (ensemble.py:149);
-//!   - `combined_p`: the Cauchy combination of the kept p-values when >= 2
-//!     remain, the single p-value when exactly 1 remains, else NaN;
-//!   - BH-adjust the combined p over the finite entries only (ensemble.py:174-182);
-//!   - consensus significance: UP iff `n_up >= min_k AND adj_p < fdr_threshold
-//!     AND log2FC > log2fc_threshold`; DOWN symmetric (ensemble.py:185-197);
-//!   - sort by adjusted p-value ascending (ensemble.py:199).
+//! End-to-end reproducibility also depends on the member methods.
 
 use std::f64::consts::PI;
 
 use super::correct::bh_adjust;
 use super::{DeResult, Significance};
 
-/// One combined ensemble result row. Mirrors the columns mokume's
-/// `combine_de_results` emits, adding the consensus-specific `n_methods_up`,
-/// `n_methods_down`, and `methods_significant` columns on top of the shared
-/// `Protein`/`log2FC`/`pvalue`/`adj_pvalue`/`significance` set.
+/// One ensemble result row, including the counts and names of the members
+/// supporting its differential-expression call.
 #[derive(Debug, Clone)]
 pub struct EnsembleResult {
     pub protein: String,
-    /// Median of the members' `log2FC` (numpy median; 0.0 if none reported it).
+    /// Median of the members' `log2FC`, or 0.0 if none reported it.
     pub log2_fold_change: f64,
     /// Cauchy-combined p-value (the single member p when only one is finite/> 0,
     /// NaN when none are).
@@ -53,29 +37,22 @@ pub struct EnsembleResult {
     /// Number of members that called this protein DOWN.
     pub n_methods_down: usize,
     /// Comma-joined names of the members that called this protein UP or DOWN,
-    /// in member-iteration order (Python's `",".join(contributing)`).
+    /// in member order.
     pub methods_significant: String,
     /// Consensus direction call.
     pub significance: Significance,
 }
 
-/// Combine per-method DE results with top-k consensus, porting
-/// `combine_de_results` (ensemble.py:94).
-///
-/// `members` is the ordered list of `(method_name, results)` pairs (Python's
-/// `dict[str, DataFrame]`, whose insertion order `combine_de_results` iterates);
-/// only members that produced a non-empty result should be passed, matching
-/// `run_ensemble`'s `if not result.empty` filter (ensemble.py:76). `min_k`,
-/// `log2fc_threshold`, and `fdr_threshold` are the consensus thresholds. Returns
-/// the combined rows sorted by adjusted p-value ascending.
+/// Combine per-method DE results with a minimum vote count for consensus.
+/// Pass nonempty member results as ordered `(method_name, results)` pairs.
+/// Returns the combined rows sorted by ascending adjusted p-value.
 pub fn combine_de_results(
     members: &[(String, Vec<DeResult>)],
     min_k: usize,
     log2fc_threshold: f64,
     fdr_threshold: f64,
 ) -> Vec<EnsembleResult> {
-    // Union of all proteins across members, iterated in sorted order
-    // (Python `sorted(all_proteins)`).
+    // Visit the union of proteins across members in sorted order.
     let mut proteins: Vec<&str> = members
         .iter()
         .flat_map(|(_, rows)| rows.iter().map(|row| row.protein.as_str()))
@@ -89,8 +66,7 @@ pub fn combine_de_results(
         combined.push(accumulate_protein(protein, members));
     }
 
-    // BH adjustment over the finite combined p-values only (Python masks with
-    // `np.isfinite` before `multipletests`); non-finite entries stay NaN.
+    // Adjust only finite combined p-values. Non-finite entries stay NaN.
     let p_values: Vec<f64> = combined.iter().map(|c| c.combined_p).collect();
     let adjusted = bh_adjust(&p_values);
 
@@ -117,9 +93,7 @@ pub fn combine_de_results(
         })
         .collect();
 
-    // Sort by adjusted p-value ascending (Python `sort_values("adj_pvalue")`).
-    // `total_cmp` keeps NaN entries last and stable, matching pandas' default
-    // `na_position="last"`.
+    // Sort by ascending adjusted p-value, with NaNs last and ties kept in order.
     results.sort_by(|left, right| left.adj_p_value.total_cmp(&right.adj_p_value));
     results
 }
@@ -135,7 +109,7 @@ struct Combined {
 }
 
 /// Collect one protein's fold changes, p-values, direction counts, and combine
-/// the p-values (ensemble.py:126-167).
+/// the p-values.
 fn accumulate_protein(protein: &str, members: &[(String, Vec<DeResult>)]) -> Combined {
     let mut fc_values: Vec<f64> = Vec::new();
     let mut p_values: Vec<f64> = Vec::new();
@@ -144,8 +118,7 @@ fn accumulate_protein(protein: &str, members: &[(String, Vec<DeResult>)]) -> Com
     let mut contributing: Vec<String> = Vec::new();
 
     for (method, rows) in members {
-        // Python takes `match.iloc[0]`: the FIRST row for this protein. Member
-        // results are unique per protein, but mirror the first-match rule.
+        // Use the first row for this protein in each member result.
         let Some(row) = rows.iter().find(|row| row.protein == protein) else {
             continue;
         };
@@ -187,8 +160,8 @@ fn accumulate_protein(protein: &str, members: &[(String, Vec<DeResult>)]) -> Com
     }
 }
 
-/// Combine kept p-values (`_combine_member_pvalues` in ensemble.py): the
-/// equal-weight Cauchy combination (Liu & Xie 2020) when >= 2 remain,
+/// Use the equal-weight Cauchy combination (Liu & Xie 2020) for two or more
+/// retained p-values,
 /// passthrough when exactly 1, NaN when none. The members test the same
 /// contrast on the same matrix, so their p-values are strongly dependent;
 /// Fisher's method assumes independence and gives p-values that are too small,
@@ -212,9 +185,8 @@ fn cauchy_term(p: f64) -> f64 {
     1.0 / (p.max(f64::MIN_POSITIVE) * PI).tan()
 }
 
-/// numpy-compatible median over a non-empty slice: for an even count it is the
-/// mean of the two middle order statistics (Python `np.median`). Sorts in place
-/// with `total_cmp`; the member fold changes are finite in every wired path.
+/// Median over a nonempty slice of finite values, sorting in place. For an
+/// even count, average the two middle values.
 pub(super) fn median(values: &mut [f64]) -> f64 {
     values.sort_by(f64::total_cmp);
     let n = values.len();
@@ -234,7 +206,7 @@ struct Thresholds {
     fdr_threshold: f64,
 }
 
-/// Consensus direction call (ensemble.py:185-197). UP requires at least `min_k`
+/// Consensus direction call. UP requires at least `min_k`
 /// members UP AND a significant adjusted p AND a fold change above the positive
 /// threshold; DOWN is the symmetric negative-threshold rule. A row without a
 /// finite fold change and adjusted p-value is NotTested; other rows are
@@ -337,7 +309,7 @@ mod tests {
     // CELL-EXACT golden test for the deterministic combine_de_results core.
     //
     // Three fixed member tables (m1/m2/m3) over 8 proteins, constructed to
-    // exercise every Python branch:
+    // exercise these cases:
     //   * P8 missing from m2, P1/P3 missing from m3 (protein-union handling);
     //   * P6 has a zero pvalue in m1 (retained as strong evidence);
     //   * P7 has a NaN pvalue in m1 (dropped from the combination);
@@ -350,9 +322,8 @@ mod tests {
     //
     // The oracle (median log2FC, Cauchy combined_p, BH adj_pvalue, n_up/n_down,
     // methods_significant, consensus significance, and the adj_p sort order) is
-    // a hardcoded Python `combine_de_results` run captured verbatim from
-    // `conda run -n Bigbio python` (scratchpad ensemble_oracle.py). All numeric
-    // cells match at 1e-9; this is the RNG-independent correctness anchor.
+    // a frozen run of the former Python ensemble implementation. The test
+    // compares every numeric cell with a tolerance of 1e-9.
     #[test]
     fn combine_de_results_matches_python_oracle() {
         use Significance::{Down, Unchanged, Up};
@@ -392,8 +363,7 @@ mod tests {
 
         // (protein, log2FC, pvalue, adj_pvalue, n_up, n_down, methods_sig, sig),
         // in adj_pvalue order. P6 is strongest; P1 and P2 tie on adj_pvalue
-        // and keep the protein order of the stable sort, which pandas'
-        // default sort does not guarantee.
+        // and keep the protein order of the stable sort.
         let oracle: [OracleRow; 8] = [
             (
                 "P6",
@@ -509,7 +479,7 @@ mod tests {
 
     // A single finite p-value passes through unchanged (no combination), and a
     // protein with no finite/non-negative p-value gets NaN combined p and is
-    // NotTested (ensemble.py:198-203, the len==1 and len==0 branches).
+    // NotTested.
     #[test]
     fn single_and_zero_pvalue_branches() -> Result<(), String> {
         use Significance::{Unchanged, Up};

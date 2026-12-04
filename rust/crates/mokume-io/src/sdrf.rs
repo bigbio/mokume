@@ -19,7 +19,7 @@ pub struct SdrfRecord {
     pub condition: Option<String>,
     /// Raw value of `characteristics[pooled sample]` (SDRF-Proteomics spec). The
     /// ratio reference detection treats `pooled` (or an `SN=...` member list) as a
-    /// reference channel, mirroring Python's `detect_pooled_from_sdrf`.
+    /// reference channel.
     pub pooled_sample: Option<String>,
 }
 
@@ -416,14 +416,12 @@ fn describe_shared_source_names(shared: &[SharedSourceName]) -> String {
     parts.join("; ")
 }
 
-/// Raw SDRF rows for covariate / explicit-batch-column extraction, mirroring
-/// Python's `load_sdrf` (`pd.read_csv(sep="\t")` then lowercasing every header).
+/// Raw SDRF rows for covariate and explicit batch column extraction.
 /// The typed [`SdrfTable`] only keeps the spec columns it needs for run/label
 /// lookup, but batch correction reads arbitrary `characteristics[*]` /
 /// `factor value[*]` / custom batch columns by name, so it parses the file
-/// through this verbatim view instead. Headers are lowercased and trimmed to
-/// match Python's column addressing; cell values are kept case-sensitive
-/// (factorize encodes by value identity).
+/// through this view. Headers are lowercased and trimmed. Cell values remain
+/// case-sensitive (factorization encodes by value identity).
 #[derive(Debug, Clone, Default)]
 pub struct SdrfRawTable {
     headers: Vec<String>,
@@ -772,7 +770,7 @@ mod tests {
         );
         let raw = SdrfRawTable::from_reader(input.as_bytes())?;
 
-        // Headers are lowercased (Python's `load_sdrf`); cells stay verbatim.
+        // Headers are lowercased and cell values stay verbatim.
         assert_eq!(
             raw.headers(),
             ["source name", "characteristics[sex]", "batch"]

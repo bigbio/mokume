@@ -1,27 +1,13 @@
 use super::*;
 
 // ===========================================================================
-// features2peptides (standalone command) golden tests vs the Python oracle.
-//
-// The synthetic feature set mirrors `scratchpad/gen_features.py`, which is the
-// exact input fed to:
-//   conda run -n Bigbio python -m mokume.mokume_cli features2peptides \
-//       -p feat.parquet --skip_normalization -o pep.csv
-// (run WITHOUT --sdrf; see the divergence note below). The peptide matrix:
+// Synthetic feature fixture for the frozen peptide matrix from the former
+// Python pipeline, generated with normalization disabled and no SDRF:
 //   P1/APEPTIDECK/run1 = 200, P1/PEPTIDEAK/run1 = 100 (z2) + 150 (z3) = 250,
 //   P1/APEPTIDECK/run2 = 400, P1/PEPTIDEAK/run2 = 300.
 //   P2/ONEPEPTK is dropped: a single canonical peptide fails min_unique=2.
 //
-// Divergence (flagged): Python's `peptide_normalization` computes its sample
-// list from the *pre-SDRF-enrichment* view, so when an SDRF join would remap
-// `sample_accession`, the per-sample filter matches nothing and the output is
-// empty -- a latent Python quirk. The faithful, non-empty deterministic path
-// is therefore run *without* --sdrf, where both engines key on run_file_name.
-// On that path every column matches cell-for-cell, `Condition` included:
-// Python's QPX view defaults it to run_file_name and the Rust peptide export
-// now applies the same fallback (`sample_condition`, formerly the literal
-// "Empty"). Verified on real PXD003539 (no/SDRF-miss): Condition mismatches
-// drop from 100% to 0 while NormIntensity/BioReplicate/row set stay aligned.
+// Without an SDRF, both the sample ID and condition use the run file name.
 pub(crate) fn synthetic_peptide_rows() -> Vec<QpxRow<'static>> {
     vec![
         QpxRow::new_with_charge("PEPTIDEAK", "run1", 100.0, 2, &["P1"]),
@@ -399,7 +385,7 @@ pub(crate) fn write_synthetic_fasta(path: &Path) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-/// Legacy proportional piBAQ, which these Python-oracle fixtures were written for.
+/// Proportional piBAQ used to generate the frozen piBAQ fixtures.
 pub(crate) fn legacy_pibaq_config() -> PibaqConfig {
     PibaqConfig {
         shared_mode: PibaqSharedMode::Proportional,
@@ -441,9 +427,8 @@ pub(crate) struct QpxRow<'a> {
     pub(crate) intensity: f32,
     pub(crate) charge: i16,
     pub(crate) accessions: &'a [&'a str],
-    /// Maps to the parquet `unique` column. `false` marks a shared peptide,
-    /// which Python's `SQLFilterBuilder` keeps in the median pre-pass only when
-    /// `--keep-shared-peptides` is set (`require_unique = not keep_shared`).
+    /// Parquet `unique` flag. The peptide median pre-pass includes shared
+    /// peptides when `--keep-shared-peptides` is set.
     pub(crate) unique: bool,
     pub(crate) peptide_qvalue: Option<f64>,
     pub(crate) protein_qvalue: Option<f64>,
@@ -711,8 +696,7 @@ pub(crate) struct TmtRow<'a> {
 }
 
 /// Writer for multi-channel TMT QPX parquets (channel-aware sibling of
-/// [`write_qpx_rows`], whose rows are single label-free intensities). The schema
-/// matches the new-QPX layout the Python `Feature` loader expects.
+/// [`write_qpx_rows`], whose rows are single label-free intensities).
 pub(crate) fn write_qpx_tmt_rows(path: &Path, rows: &[TmtRow<'_>]) -> Result<(), Box<dyn Error>> {
     let sequence = Arc::new(StringArray::from(
         rows.iter().map(|row| row.sequence).collect::<Vec<_>>(),
@@ -857,7 +841,7 @@ pub(crate) fn write_family_fasta(path: &Path) -> Result<(), Box<dyn Error>> {
 }
 
 /// Per-protein intended per-sample protein-level Sum (linear), columns
-/// A1,A2,A3,B1,B2,B3. Mirrors scratchpad/gen_deqms_parquet.py.
+/// A1, A2, A3, B1, B2, B3.
 pub(crate) const DEQMS_TARGETS: &[(&str, [f32; 6])] = &[
     ("PROT01", [1000.0, 1149.0, 870.0, 4000.0, 4290.0, 3732.0]),
     (
@@ -886,8 +870,7 @@ pub(crate) const DEQMS_SAMPLE_RUNS: [&str; 6] =
 /// Write the 12-protein deqms feature parquet. Each protein gets `count` distinct
 /// peptide sequences: one anchor carrying `target - (count-1)` and `count-1`
 /// extras carrying 1.0, so the Sum rollup per (protein, sample) recovers the
-/// integer target. The single `pg_accessions` entry equals the protein name, so
-/// the parsed ProteinName == the anchor_protein grouping Python counts over.
+/// integer target. Each protein group has a single accession.
 pub(crate) fn write_deqms_count_features(path: &Path) -> Result<(), Box<dyn Error>> {
     // Owned storage that outlives the borrowed `QpxRow` slice.
     let mut sequences: Vec<String> = Vec::new();

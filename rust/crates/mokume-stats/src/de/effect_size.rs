@@ -1,7 +1,8 @@
 //! Data-driven log2-fold-change thresholds.
 //!
-//! `mixture` fits a deterministic two-component Gaussian mixture to median-centred absolute fold changes, and
-//! `null_quantile` estimates a robust high quantile of the central null.
+//! `mixture` fits a deterministic two-component Gaussian mixture to
+//! median-centred absolute fold changes, and `null_quantile` estimates a robust
+//! high quantile of the central null.
 
 use std::f64::consts::TAU;
 

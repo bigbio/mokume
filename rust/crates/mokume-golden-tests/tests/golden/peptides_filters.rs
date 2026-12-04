@@ -2,7 +2,7 @@ use super::*;
 
 // Opt-in filter pipeline (`--filter-charge-states 2 --filter-max-missed-cleavages 0`,
 // --skip_normalization, no --sdrf). The per-row filters run during ingest, before
-// the per-(protein, sample) unique-peptide gate, matching Python's chain order:
+// the per-(protein, sample) unique-peptide gate:
 //   - charge filter [2] drops PEPTIDEAK z3 (150) -> P1/PEPTIDEAK/run1 = 100 (not 250),
 //     and drops SHORTBBK z9 -> P3 keeps only SHORTAAK (1 canonical).
 //   - missed-cleavage filter (max 0) drops PEPTKIDEAK (1 miss) -> P4 keeps only CLEANAK.
@@ -63,12 +63,9 @@ fn features2peptides_filter_pipeline_applies_per_row_before_unique_gate()
     Ok(())
 }
 
-// `exclude_sequence_patterns` (Python `SequencePatternFilter`, peptide.py:415-418)
-// drops canonical sequences matching any user regex during ingest, before the
-// per-protein unique gate, and does NOT touch the normalization median. This
-// differential test excludes `^BPEPTIDE`: BPEPTIDEDK is dropped while the two
-// surviving canonicals keep P1 above min_unique=2. Real-data parity vs Python is
-// verified on PXD003539 through a `--filter-config` exclude pattern.
+// `exclude_sequence_patterns` filters during ingest, after the median
+// pre-pass and before the per-protein unique gate. The pattern `^BPEPTIDE`
+// excludes BPEPTIDEDK while two surviving canonical peptides pass min_unique=2.
 #[test]
 fn features2peptides_exclude_sequence_patterns_drops_matching_canonicals()
 -> Result<(), Box<dyn Error>> {
@@ -130,12 +127,9 @@ fn features2peptides_exclude_sequence_patterns_drops_matching_canonicals()
     Ok(())
 }
 
-// QuantileFilter (Python `intensity.py:293-297`) drops per-sample rows whose raw
-// intensity is outside the `[lower, upper]` linear-quantile bounds (double-closed).
-// The bounds are computed over the `min_unique`-gated set (here P1's five canonicals
-// span 100..500): numpy linear quantile [0.2, 0.8] -> bounds [180, 420], so 100 and
-// 500 are dropped and 200/300/400 are kept. Real-data bit-exact row-set parity
-// (only_py=0/only_rs=0) is verified on PXD003539 (quantile [0.05, 0.95]).
+// The quantile filter keeps intensities within inclusive bounds computed
+// after the `min_unique` gate. NumPy linear quantiles at 0.2 and 0.8 give
+// [180, 420] on the fixture, keeping 200, 300 and 400.
 #[test]
 fn features2peptides_quantile_filter_drops_out_of_bound_rows() -> Result<(), Box<dyn Error>> {
     let (_tempdir, root) = temp_root()?;
@@ -193,26 +187,18 @@ fn features2peptides_quantile_filter_drops_out_of_bound_rows() -> Result<(), Box
     Ok(())
 }
 
-// CVThresholdFilter (Python `intensity.py:111-154`) drops every row of a
-// `(sample, ProteinName, PeptideCanonical)` group whose within-sample coefficient
-// of variation (pandas std ddof=1 / mean) exceeds the threshold. A group with a
-// single measurement (or non-positive mean) has CV `NaN`, which Python keeps
-// (intensity.py:136), so it always survives.
+// The CV filter drops each sample/protein/peptide group whose sample
+// standard deviation divided by its mean exceeds the threshold. Groups
+// with a single measurement or non-positive mean pass.
 //
 // Fixture (one sample, run1, P1):
 //   PEPTIDEAK: 3 measurements 100/120/140 -> mean 120, std 20 -> CV 0.16667 (low)
 //   PEPTIDEBK: 2 measurements 10/990      -> CV 1.38593 (high)
 //   PEPTIDECK: 1 measurement 300          -> CV NaN -> kept
 // At cv_threshold=0.2 PEPTIDEBK is dropped; PEPTIDEAK (CV 0.167 <= 0.2) and
-// PEPTIDECK (NaN) survive. The surviving rows are summed per canonical
-// (`sum_peptidoform_intensities`): PEPTIDEAK = 100+120+140 = 360, PEPTIDECK = 300.
-//
-// Cross-language parity (validated out-of-band against the `mokume` CLI on the
-// byte-identical parquet: `features2peptides --skip_normalization --filter-config
-// <cv>.yaml`, Python logs "CVThresholdFilter removed 2 items"): Python and Rust
-// emit exactly these two rows, identical on ProteinName/PeptideCanonical/SampleID/
-// NormIntensity; only the `Condition` column differs (the documented no-SDRF
-// default "run1" vs "Empty"), which the cell helpers ignore.
+// PEPTIDECK (undefined CV) survive. The frozen peptide intensities from the
+// former Python pipeline with normalization skipped are PEPTIDEAK = 360
+// and PEPTIDECK = 300.
 #[test]
 fn features2peptides_cv_filter_drops_high_cv_canonical() -> Result<(), Box<dyn Error>> {
     let (_tempdir, root) = temp_root()?;
@@ -303,16 +289,9 @@ fn features2peptides_cv_filter_drops_high_cv_canonical_in_contaminant_twin_group
     Ok(())
 }
 
-// Boundary guard for the float32 CV decision: Python computes the CV on the
-// float32 `NormIntensity` column, so the Rust pre-pass rounds its f64 CV to f32
-// before comparing to the threshold. This fixture's BOUNDARYAK group has a
-// float32 CV of 0.19999966 -- ~3.4e-7 *below* the 0.2 threshold -- so it must be
-// KEPT. The f32 rounding's value is that a 30k-group fuzz against pandas showed
-// zero decision flips, of which near-boundary groups like this one are the
-// tightest. Cross-checked against the `mokume` CLI (Python keeps BOUNDARYAK;
-// "CVThresholdFilter removed 0 items").
-// The summed BOUNDARYAK intensity matches Python to f32 tolerance (the standard
-// f32-input/f64-sum behaviour shared by every peptide cell).
+// The CV check rounds to f32 before comparing with the threshold. In the
+// former Python pipeline's reference, BOUNDARYAK survived with a float32
+// CV of 0.19999966, just below the cutoff of 0.2.
 #[test]
 fn features2peptides_cv_filter_float32_boundary_keep() -> Result<(), Box<dyn Error>> {
     let (_tempdir, root) = temp_root()?;
@@ -356,9 +335,7 @@ fn features2peptides_cv_filter_float32_boundary_keep() -> Result<(), Box<dyn Err
         "BOUNDARYAK must survive the float32 CV comparison:\n{:#?}",
         table.rows
     );
-    // Sum of the three float32 intensities; equals Python's 436.62354 to f32
-    // tolerance (the cell helper allows 1e-9, so assert the value within a
-    // float32-grade epsilon explicitly instead).
+    // Compare the sum of the three f32 intensities with f32 tolerance.
     let summed = peptide_norm_intensity(&table, "P1", "BOUNDARYAK", "run1")?;
     let expected = f64::from(128.701_7_f32) + f64::from(128.769_46_f32) + f64::from(179.152_4_f32);
     assert!(
@@ -368,10 +345,8 @@ fn features2peptides_cv_filter_float32_boundary_keep() -> Result<(), Box<dyn Err
     Ok(())
 }
 
-// CV runs BEFORE QuantileFilter in Python's intensity block (factory.py wires
-// MinIntensity -> CV -> ReplicateAgreement -> Quantile), so the quantile bounds
-// are taken over the post-CV survivors. This guards that the Rust pre-pass shares
-// the buffer between the two filters.
+// The CV filter runs before quantile filtering, so the quantile bounds
+// use only CV survivors.
 //
 // Fixture (one sample, run1, P1):
 //   PEPTIDEAK: 100/120 -> CV 0.1178 (kept at cv=0.5)
@@ -381,9 +356,7 @@ fn features2peptides_cv_filter_float32_boundary_keep() -> Result<(), Box<dyn Err
 // [0.1, 0.9] over those four -> bounds [106, 370], so 100 (<106) and 400 (>370)
 // are dropped. Survivors: PEPTIDEAK=120 (only the 120 row), PEPTIDECK=300.
 //
-// Cross-language parity (validated against the `mokume` CLI: "CVThresholdFilter
-// removed 2 items" then "QuantileFilter removed 2 items"): Python and Rust emit
-// exactly these two rows, cell-identical on the parity key.
+// The two surviving cells are frozen from the former Python pipeline.
 #[test]
 fn features2peptides_cv_then_quantile_share_buffer() -> Result<(), Box<dyn Error>> {
     let (_tempdir, root) = temp_root()?;
@@ -426,17 +399,14 @@ fn features2peptides_cv_then_quantile_share_buffer() -> Result<(), Box<dyn Error
 }
 
 // CV is computed before the per-row peptide filters (charge/length/modification/
-// missed cleavage), which Python applies only after the intensity block. So a row
-// the ChargeStateFilter would later drop still feeds the CV computation.
+// missed cleavage), so rows later excluded by charge still feed the CV.
 //
 // Fixture (one sample, run1, P1): PEPTIDEAK has charge2(100) and charge9(5000) ->
 // CV 1.371 over both rows. With cv_threshold=0.5 AND allowed_charge_states=[2],
 // the CV pre-pass (which precedes the charge filter) sees both charges and drops
-// PEPTIDEAK entirely. PEPTIDECK(300)/PEPTIDEDK(400) survive (single -> CV NaN,
-// charge 2 allowed). If CV were computed after the charge filter it would see only
-// the charge-2 row (CV NaN) and keep PEPTIDEAK -- so this row count distinguishes
-// the orderings. Validated against the `mokume` CLI (Python keeps exactly
-// PEPTIDECK/PEPTIDEDK).
+// PEPTIDEAK entirely. PEPTIDECK (300) and PEPTIDEDK (400) survive with one
+// measurement each, as in the frozen reference from the former Python
+// pipeline. Reversing the filters would keep PEPTIDEAK as well.
 #[test]
 fn features2peptides_cv_precedes_charge_filter() -> Result<(), Box<dyn Error>> {
     let (_tempdir, root) = temp_root()?;
@@ -486,14 +456,9 @@ fn features2peptides_cv_precedes_charge_filter() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-// ReplicateAgreementFilter (Python `intensity.py:194-242`) is DEGENERATE under
-// mokume's per-sample pipeline application: it counts `nunique(SampleID)` within
-// `dataset_df`, which holds exactly one sample (`peptide.py:266`), so the count is
-// always 1. Any `min_replicate_agreement >= 2` therefore drops every row of every
-// sample, leaving a header-only output. This is not an approximation -- it is
-// Python's exact behaviour (verified against the `mokume` CLI: "ReplicateAgreement
-// Filter removed N items (100.0%)", empty CSV body). Rust reproduces it by
-// rejecting every feature at ingest and emits the same header-only table.
+// The replicate agreement filter operates within one sample, so a cutoff
+// above one removes all rows. The frozen reference from the former Python
+// pipeline is a header-only CSV.
 #[test]
 fn features2peptides_replicate_agreement_empties_output() -> Result<(), Box<dyn Error>> {
     let (_tempdir, root) = temp_root()?;
@@ -525,7 +490,7 @@ fn features2peptides_replicate_agreement_empties_output() -> Result<(), Box<dyn 
         "min_replicate_agreement=2 must empty the output (per-sample nunique==1):\n{:#?}",
         table.rows
     );
-    // The header is still written, matching Python's header-only CSV.
+    // Write the header even when no rows survive.
     assert_eq!(
         table.headers,
         vec![
@@ -540,13 +505,9 @@ fn features2peptides_replicate_agreement_empties_output() -> Result<(), Box<dyn 
     Ok(())
 }
 
-// Under `--keep-shared-peptides`, Python skips the per-protein `min_unique` gate
-// (peptide.py:278-281, guarded by `if not keep_shared_peptides`) but STILL runs the
-// filter pipeline's `MinPeptideFilter` (peptide.py:291-293), which is unconditional.
-// So a protein with fewer than `min_unique_peptides` distinct canonicals is still
-// dropped. Here P2 has one canonical and must be removed even with keep-shared on;
-// P1 (two canonicals) survives. This closes the ~88767-row keep-shared gap measured
-// on PXD003539 (Rust previously zeroed the threshold and kept the singletons).
+// `--keep-shared-peptides` bypasses the default per-protein `min_unique`
+// gate. The filter configuration's `min_unique_peptides` still applies.
+// P2 has one canonical and is dropped. P1 has two canonicals and survives.
 #[test]
 fn features2peptides_keep_shared_still_applies_min_peptide_filter() -> Result<(), Box<dyn Error>> {
     let (_tempdir, root) = temp_root()?;
@@ -587,25 +548,12 @@ fn features2peptides_keep_shared_still_applies_min_peptide_filter() -> Result<()
     Ok(())
 }
 
-// Under `--keep-shared-peptides`, the globalmedian sample-normalization median
-// pre-pass must INCLUDE shared (non-unique) peptides, mirroring Python's
-// `SQLFilterBuilder(require_unique = not keep_shared)` (`peptide.py:168/176`,
-// consumed by `get_median_map` at `peptide.py:197`). Previously the Rust median
-// collector derived `keep_shared = (quantification == Pibaq)`, but the peptide
-// path pins quantification to `Sum` (`peptide_export_config`), so shared rows
-// were always excluded -- biasing every per-sample factor and scaling every
-// NormIntensity in the sample by a constant (~0.41% on PXD003539, max_rel
-// 1.28e-2).
-//
-// Fixture: two samples (run1/run2), each with three P1 uniques, three P2
-// uniques, and one shared peptide SHAREDPEPTIDEK ([P1, P2]) whose large
-// intensity (5000/8000) shifts the per-sample median. The oracle values below
-// come from the Python CLI on the byte-identical fixture:
-//   mokume features2peptides -p fixture.parquet --keep-shared-peptides
-//     --min_unique 2 -o py.csv
-// They differ from the no-keep-shared run (e.g. P1/APEPTIDECK/run1 = 342.857
-// here vs 346.341 when shared peptides are excluded from the median), so this
-// test fails on the pre-fix binary.
+// `--keep-shared-peptides` includes shared peptides in the globalmedian
+// pre-pass. The high-intensity SHAREDPEPTIDEK shifts the median in each
+// sample. Frozen values from the former Python pipeline use keep-shared,
+// min_unique=2, run median and sample globalmedian. For example,
+// P1/APEPTIDECK/run1 is 342.857 with shared peptides instead of 346.341
+// when they are excluded from the median.
 #[test]
 fn features2peptides_keep_shared_median_includes_shared_peptides() -> Result<(), Box<dyn Error>> {
     let (_tempdir, root) = temp_root()?;
@@ -646,8 +594,8 @@ fn features2peptides_keep_shared_median_includes_shared_peptides() -> Result<(),
     run_features_to_peptides(&config)?;
 
     let table = read_csv(&output)?;
-    // Oracle (Python CLI, keep-shared): unique-peptide cells reflect the median
-    // pre-pass that INCLUDES the shared peptide.
+    // Frozen unique-peptide values with the shared peptide in the median
+    // pre-pass.
     assert_peptide_cell(&table, "P1", "PEPTIDEAAK", "run1", 171.42857142857142)?;
     assert_peptide_cell(&table, "P1", "APEPTIDECK", "run1", 342.85714285714283)?;
     assert_peptide_cell(&table, "P1", "KPEPTIDEMK", "run1", 514.2857142857142)?;
@@ -666,12 +614,8 @@ fn features2peptides_keep_shared_median_includes_shared_peptides() -> Result<(),
     Ok(())
 }
 
-// RazorPeptideFilter `remove` (Python `preprocessing/filters/protein.py:348-357`).
-// A razor peptide is a canonical that maps to more than one `ProteinName` within
-// a sample. `ProteinName` is the joined `pg_accessions` (Python
-// aggregation.py:154 `.str.join(";")`, Rust `protein_group_name`), so the same
-// canonical observed in two single-protein rows ([P1] and [P2]) yields two
-// distinct ProteinName values "P1"/"P2" in one sample -> nunique=2 -> razor.
+// Razor `remove` drops canonical peptides assigned to multiple protein
+// groups in one sample. RAZORSHAREDK maps to the groups P1 and P2.
 //
 // Fixture (one sample, run1, `--keep-shared-peptides` so the shared peptide is
 // not dropped by the unique gate before razor runs):
@@ -680,18 +624,10 @@ fn features2peptides_keep_shared_median_includes_shared_peptides() -> Result<(),
 // The razor block isolation (min_unique_peptides=0, no
 // contaminant/decoy removal) keeps the anchors and exercises only razor.
 //
-// Cross-language parity (validated out-of-band against the `mokume` CLI on the
-// byte-identical parquet: `features2peptides --keep-shared-peptides
-// --skip_normalization --filter-config <razor>.yaml`):
-//   * razor=remove -> Python and Rust both emit the 4 anchor rows, identical
-//     cell-for-cell on ProteinName/PeptideCanonical/SampleID/NormIntensity, and
-//     now also on `Condition` (both fall the no-SDRF default back to
-//     run_file_name; Python logs "RazorPeptideFilter removed 2 items").
-//   * razor=remove output equals razor=keep output minus exactly the razor rows;
-//     no anchor row is touched (remove is a strict subset of keep).
-// (razor=keep's row count differs across engines by the pre-existing keep-shared
-// peptidoform-selection divergence, which is orthogonal to razor and not
-// asserted here.)
+// With shared peptides kept and normalization skipped, the frozen
+// `razor=remove` reference from the former Python pipeline contains the
+// four anchor rows. Within this test, `remove` drops only the razor rows
+// from the `keep` output.
 fn razor_filter_pipeline(handling: &str) -> PreprocessingFilterConfig {
     PreprocessingFilterConfig {
         protein: ProteinFilterConfig {
@@ -793,33 +729,18 @@ fn features2peptides_razor_remove_drops_only_the_razor_peptide() -> Result<(), B
     Ok(())
 }
 
-// RazorPeptideFilter `assign_to_top` (Python `protein.py:358-378`). For a razor
-// canonical (mapping to >1 ProteinName in the sample), keep only the rows of the
-// protein with the most unique canonicals in the sample. Ties are broken by
-// first-appearance order: pandas `group[ProteinName].unique()` preserves
-// first-occurrence order and `max(..., key=...)` keeps the first maximum, so the
-// protein observed earliest in parquet row order wins. The Rust side records
-// that order in `PeptideExport.push` (called in parquet row order) because the
-// materialization `HashMap` cannot recover it.
+// Razor `assign_to_top` chooses the protein with the most unique canonical
+// peptides in the sample, using first appearance in Parquet order to break
+// ties. `PeptideExport.push` records that order before materialization.
 //
-// This golden test reuses the two cross-language fixtures (validated out-of-band
-// against the `mokume` CLI on byte-identical parquet, `features2peptides
-// --keep-shared-peptides --skip_normalization --filter-config <assign>.yaml`,
-// `razor_peptide_handling: assign_to_top`, all other gates disabled):
-//   * Fixture A: SHAREDXYK shared by PX/PY (each 2 unique anchors -> tie). The
-//     [PY] row precedes the [PX] row -> PY wins. Python and Rust both emit
-//     `PY,SHAREDXYK`.
-//   * Fixture B (row order flipped): the [PX] row precedes the [PY] row, and PX's
-//     SHAREDXYK intensity is HIGHER than PY's (999 vs 500) to rule out intensity
-//     -> PX wins purely on order. The winner flips to `PX,SHAREDXYK` in both
-//     engines.
-//   * Non-tie control SHAREDABK shared by PA (4 unique anchors) / PB (2 unique).
-//     PA wins on count regardless of order, even though PB's SHAREDABK row has
-//     the HIGHER intensity (800 vs 400) -> PA always keeps the row.
-// Each fixture removes exactly the 2 losing razor rows (Python logs
-// "RazorPeptideFilter removed 2 items"); every emitted column matches across
-// engines, `Condition` included (both default the no-SDRF value to
-// run_file_name).
+// Frozen expectations from the former Python pipeline with shared peptides
+// kept, normalization skipped and no other filters:
+//   * Fixture A: PY appears first and keeps SHAREDXYK in a two-anchor tie.
+//   * Fixture B: PX appears first and keeps SHAREDXYK. Its intensity is
+//     999, compared with 500 for PY.
+//   * PA keeps SHAREDABK in both fixtures because it has four unique anchors
+//     and PB has two, even though PB has the higher razor intensity.
+// Each fixture drops two losing razor rows.
 
 /// Tie razor `SHAREDXYK` plus non-tie control `SHAREDABK`, parameterised by which
 /// of PX/PY appears first so the same builder produces fixtures A and B. `py_first`
@@ -948,7 +869,7 @@ fn features2peptides_razor_assign_to_top_flips_winner_on_row_order() -> Result<(
     assert_eq!(razor_winner(&table_a, "SHAREDABK")?, "PA");
     assert_eq!(razor_winner(&table_b, "SHAREDABK")?, "PA");
 
-    // The winner keeps its own intensity, cell-for-cell (mirrors the Python CLI).
+    // Each winner retains its own intensity.
     assert_peptide_cell(&table_a, "PY", "SHAREDXYK", "run1", 500.0)?;
     assert_peptide_cell(&table_b, "PX", "SHAREDXYK", "run1", 999.0)?;
     assert_peptide_cell(&table_a, "PA", "SHAREDABK", "run1", 400.0)?;

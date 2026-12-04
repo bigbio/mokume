@@ -36,10 +36,8 @@ pub(crate) struct RunQcSource<'a> {
     pub(crate) remove_protein_ids: &'a HashSet<String>,
 }
 
-/// Compute the Run-QC exclusions for `features2peptides`. Python applies the
-/// filter pipeline to one sample frame at a time, then groups Run-QC decisions by
-/// `TechReplicate`; the exclusion key is therefore `(sample, technical replicate)`.
-/// The pre-pass mirrors the Python order:
+/// Compute Run-QC exclusions for `features2peptides` by sample and technical
+/// replicate:
 ///
 /// 1. apply the per-`(sample, protein)` distinct-canonical `min_unique` gate;
 /// 2. reject technical runs below total-intensity / distinct-feature / protein
@@ -49,7 +47,7 @@ pub(crate) struct RunQcSource<'a> {
 ///    `max_missing_rate`.
 ///
 /// The normalization median is computed separately before Run-QC, so rejected
-/// runs still contribute to it, matching Python.
+/// runs still contribute to it.
 pub(crate) fn collect_run_qc_exclusions(
     parquet: &Path,
     sdrf: Option<&SdrfTable>,
@@ -95,9 +93,8 @@ fn collect_run_qc_proteins(
         if !passes_feature_filter(&feature, source.filtering, source.keep_shared_peptides) {
             return Ok(());
         }
-        // Run-QC shares the median pre-pass contaminant semantics (Python computes
-        // both via `SQLFilterBuilder` ahead of the per-sample chain): match the
-        // **raw** `pg_accessions` as a case-sensitive substring; structured
+        // Run-QC and the median pre-pass match case-sensitive substrings in
+        // raw `pg_accessions`. Structured
         // `is_decoy` flags are handled independently by the load filter.
         if source.filtering.remove_contaminants
             && matches_sql_contaminant(&feature.protein_accessions, source.contaminant_patterns)

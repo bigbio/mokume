@@ -200,8 +200,8 @@ impl PibaqAggregation {
     }
 
     /// Run the full piBAQ allocation and return, per (protein, sample), both the
-    /// piBAQ value and the inputs `peptides2protein` needs to reproduce the
-    /// Python long-format table (`NormIntensity`, `FamilyId`, `EvidenceLevel`,
+    /// piBAQ value and the inputs for the `peptides2protein` long-format
+    /// table (`NormIntensity`, `FamilyId`, `EvidenceLevel`,
     /// `FamilySize`). The allocation math is identical to [`Self::finalize`];
     /// only the captured metadata differs, so there is a single source of truth
     /// for the algorithm.
@@ -451,7 +451,7 @@ pub(crate) fn summarize_digest_misses(
     summary
 }
 
-/// Evidence buckets mirroring the Python `_classify_evidence` helper.
+/// Evidence categories based on family anchor counts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PibaqEvidence {
     FamilyOnly,
@@ -460,7 +460,7 @@ pub(crate) enum PibaqEvidence {
 }
 
 impl PibaqEvidence {
-    /// Lowercase label matching the Python `EVIDENCE_*` constants.
+    /// Lowercase label for export.
     pub(crate) const fn label(self) -> &'static str {
         match self {
             Self::FamilyOnly => "family_only",
@@ -470,7 +470,7 @@ impl PibaqEvidence {
     }
 }
 
-/// Bucket a family's anchor counts, mirroring the Python `_classify_evidence`.
+/// Classify a family by member anchor counts.
 pub(crate) fn classify_evidence(
     min_anchor: usize,
     max_anchor: usize,
@@ -494,8 +494,7 @@ pub(crate) struct PibaqDetailedCell {
     pub(crate) evidence_level: PibaqEvidence,
     pub(crate) family_size: usize,
     /// Per-protein molecular weight (member MW with 0 -> 1). Populated only
-    /// when the caller requested TPA; mirrors the Python `_attach_tpa`
-    /// `MolecularWeight` column.
+    /// when the caller requested the TPA `MolecularWeight` column.
     pub(crate) molecular_weight: Option<f64>,
     /// TPA = `NormIntensity / MolecularWeight`, populated alongside
     /// `molecular_weight`.

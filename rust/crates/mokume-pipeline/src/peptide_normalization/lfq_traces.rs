@@ -43,8 +43,7 @@ pub(crate) fn apply_quantile_to_lfq_traces(
 }
 
 /// DirectLFQ sample normalization on MaxLFQ's modification/charge species.
-/// Every trace of a sample is scaled by that sample's shift. Python currently
-/// uses an independent clustering/least-squares normalizer on the same species.
+/// Scale every trace by its sample's shift.
 pub(crate) fn apply_hierarchical_to_lfq_traces(
     traces: &mut HashMap<PeptideCellKey, f64>,
     allowed_cells: &HashSet<CellKey>,

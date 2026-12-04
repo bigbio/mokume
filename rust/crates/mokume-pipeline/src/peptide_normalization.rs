@@ -72,9 +72,7 @@ pub(crate) fn top_n_intensities(
 }
 
 /// Collapse per-(peptidoform, charge) values into one value per canonical
-/// peptide by summing, mirroring the Python loader which keeps the max
-/// intensity per ion across runs and then sums ions into the canonical peptide
-/// (`get_peptidoform_normalize_intensities` then `sum_peptidoform_intensities`).
+/// peptide by summing the ion intensities after max collapse across runs.
 /// Median/Abd/TopN/PeptideCount operate on these canonical values.
 pub(crate) fn collapse_to_canonical(
     peptides: HashMap<PeptideId, f64>,
@@ -102,8 +100,7 @@ pub(crate) struct QuantilePeptideKey {
 /// Apply a dataset-level sample normalization to the canonical-peptide x sample
 /// cells in place. Shared by the protein-matrix aggregation (`Self::Sum` /
 /// `Median` / `Abd` / `PeptideCount` / `TopN`) and the `--export-peptides`
-/// path, so the exported peptides carry the exact same normalization Python
-/// applies in `load_for_mokume` before writing the peptide CSV.
+/// path so the protein matrix and peptide export use the same normalization.
 pub(crate) fn apply_dataset_norm_to_peptide_cells(
     cells: &mut HashMap<CellKey, HashMap<PeptideId, f64>>,
     method: SampleNormalizationMethod,

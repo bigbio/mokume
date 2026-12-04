@@ -349,8 +349,7 @@ pub(crate) fn write_directlfq_ions(
 }
 
 /// Assign every distinct canonical id appearing in `directlfq_sums` a rank by
-/// sorting their bare sequence strings lexically, mirroring DirectLFQ's global
-/// `sort([protein, sequence])` (`stages.py:887`). Ties on the (unique) sequence
+/// sorting their bare sequence strings lexically. Ties on the unique sequence
 /// strings cannot occur; canonical ids missing from the registry sort last by
 /// their id so the order stays deterministic.
 fn canonical_sequence_ranks(

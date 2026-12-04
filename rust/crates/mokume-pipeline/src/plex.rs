@@ -27,11 +27,8 @@ pub(crate) fn sample_plex(sample_name: &str) -> String {
     }
 }
 
-/// Resolve a sample's plex from the SDRF-driven `sample_to_plex` map, the
-/// authoritative source mirroring Python's `detect_plexes_from_sdrf`. Samples
-/// absent from the map (e.g. a QPX run with no SDRF row, where `sample_name`
-/// falls back to the run file) reuse `sample_plex`, which is exactly the value
-/// `detect_plexes_from_sdrf` would assign that name.
+/// Resolve a sample's plex from the SDRF-driven `sample_to_plex` map. Samples
+/// absent from the map use the name-based rule in `sample_plex`.
 pub(crate) fn plex_of(sample_to_plex: &HashMap<String, String>, sample_name: &str) -> String {
     sample_to_plex
         .get(sample_name)

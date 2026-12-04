@@ -1,30 +1,24 @@
 //! `correct-batches` command: parametric ComBat batch-effect correction for
 //! long-format piBAQ TSV files.
 //!
-//! This mirrors `mokume.commands.batch_correct.run_batch_correction` in the
-//! Python package. The flow:
+//! The flow:
 //!   1. glob `folder` for `pattern`, concatenate the long-format TSV files
 //!      (honoring the comment character and the separator);
 //!   2. pivot to a protein (row) x sample (column) matrix of raw piBAQ and reject
 //!      any missing or non-finite cell before ComBat;
 //!   3. validate sample IDs and derive integer batch labels from the prefix
-//!      before the first '-' using first-seen (`pd.factorize`) order;
-//!   4. run parametric ComBat (`combat_parametric` with default `ComBatParams`,
-//!      equivalent to `apply_batch_correction(df, batch, kwargs={})`);
+//!      before the first '-' in order of first occurrence;
+//!   4. run parametric ComBat (`combat_parametric` with default `ComBatParams`);
 //!   5. merge the corrected values back onto the raw long rows by
 //!      (sample, protein) and write the long-format TSV with the corrected
 //!      column appended.
 //!
 //! When `--export-anndata` is set, an AnnData `.h5ad` file is written alongside
-//! the TSV (the output path with its extension replaced by `.h5ad`), mirroring
-//! `mokume.io.parquet.create_anndata` + `adata.write`. See [`export_anndata`].
+//! the TSV, replacing the output extension with `.h5ad`. See [`export_anndata`].
 //!
-//! Determinism note: Python's output row order follows `glob.glob` (filesystem
-//! order). Here the matched files are sorted by path and rows are emitted in
-//! file/append order, which is deterministic. The corrected values are keyed by
-//! (sample, protein), so they are independent of that ordering. Both the matrix
-//! columns (samples) and rows (proteins) are sorted before ComBat, matching the
-//! pandas `pivot_table` ordering that drives the Python batch labels.
+//! Input files are sorted by path, and the output preserves row order within
+//! each file. Corrected values are keyed by (sample, protein). Sample columns
+//! and protein rows are sorted before ComBat.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs::File;
@@ -67,8 +61,7 @@ pub fn run_correct_batches(args: &CorrectBatchesArgs) -> Result<()> {
     )?;
     validate_corrected_column(&table.headers, &args.pibaq_corrected_column)?;
 
-    // Sorted, unique proteins (rows) and samples (columns), matching the pandas
-    // `pivot_table` ordering the Python code relies on.
+    // Build sorted, unique lists of proteins (rows) and samples (columns).
     let mut proteins = BTreeSet::new();
     let mut samples = BTreeSet::new();
     for row in &table.rows {
@@ -123,9 +116,7 @@ pub fn run_correct_batches(args: &CorrectBatchesArgs) -> Result<()> {
     Ok(())
 }
 
-/// Write the AnnData `.h5ad` export alongside the TSV, mirroring the Python
-/// `create_anndata(df_pibaq, obs_col=SampleID, var_col=ProteinName,
-/// value_col=PiBAQ, layer_cols=[PiBAQBec])` path.
+/// Write the AnnData `.h5ad` export alongside the TSV.
 ///
 /// The matrices supplied here are protein (row) x sample (column); AnnData wants
 /// observation (sample) x variable (protein), so both are transposed. `X` holds
@@ -163,8 +154,7 @@ fn export_anndata(
     crate::h5ad::write_h5ad(&output_path, &export)
 }
 
-/// Replace the output file's extension with `.h5ad`, matching Python's
-/// `Path(output).with_suffix(".h5ad")`.
+/// Replace the output file's extension with `.h5ad`.
 fn anndata_path(output: &Path) -> PathBuf {
     output.with_extension("h5ad")
 }
@@ -415,8 +405,7 @@ fn is_valid_sample_id(sample: &str) -> bool {
         .all(|segment| !segment.is_empty() && segment.chars().all(|c| c.is_ascii_alphanumeric()))
 }
 
-/// Every batch must contain at least two samples (matching
-/// `TooFewSamplesInBatch` in the Python `apply_batch_correction`).
+/// Every batch must contain at least two samples.
 fn ensure_batch_sizes(batch: &[usize]) -> Result<()> {
     let mut counts: BTreeMap<usize, usize> = BTreeMap::new();
     for &label in batch {
@@ -734,8 +723,7 @@ fn parse_value(raw: &str, index: usize) -> Result<f64> {
 }
 
 /// Format a corrected value. `{}` on `f64` gives Rust's shortest round-trip
-/// representation, matching Python's `repr(float)` for the precision the golden
-/// test compares (relative 1e-6).
+/// representation. The golden test compares values at relative tolerance 1e-6.
 fn format_value(value: f64) -> String {
     format!("{value}")
 }

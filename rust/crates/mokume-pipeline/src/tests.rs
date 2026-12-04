@@ -191,8 +191,8 @@ mod shared {
     //   mixA_2 -> [ 50,150,250]  (median 150, mean 150)   techrep 2
     //   mixB_3 -> [400,500,600]  (median 500, mean 500)   techrep 3
     //   mixB_4 -> [ 80,120,400]  (median 120, mean 200)   techrep 4
-    // Values are locked against Python `get_irs_scaling_factors` run on the
-    // matching pyarrow fixture (see scratchpad oracle).
+    // These runs match the synthetic Parquet fixture used to freeze the
+    // former Python pipeline's IRS scales.
     pub(crate) fn multi_mixture_runs() -> Vec<(String, String, Vec<f64>)> {
         vec![
             (
@@ -242,7 +242,7 @@ mod shared {
     }
 
     pub(crate) fn covariate_fixture() -> Result<SdrfRawTable, Box<dyn std::error::Error>> {
-        // Mirror the Python oracle fixture (`gen_oracle.py`).
+        // SDRF input for the frozen covariate reference.
         let input = concat!(
             "source name\tcharacteristics[sex]\tcharacteristics[organism part]\tbatch\tconst_col\n",
             "S1\tmale\tliver\tb1\tx\n",

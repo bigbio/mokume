@@ -64,7 +64,6 @@ pub(crate) fn peptide_key(feature: &QpxFeatureRecord) -> String {
 }
 
 pub(crate) fn is_contaminant(accession: &str) -> bool {
-    // Mirrors Python's default contaminant deletion semantics exactly.
     let upper = accession.to_ascii_uppercase();
     upper.contains("CONTAMINANT")
         || upper.contains("CONTAM_")
@@ -115,7 +114,7 @@ fn is_default_contaminant_patterns(patterns: &[String]) -> bool {
             && patterns[3] == "DECOY")
 }
 
-/// Pre-pass group rule on raw `pg_accessions` (case-sensitive, as Python's SQL filter).
+/// Case-sensitive contaminant matching on raw `pg_accessions` in the pre-pass.
 pub(crate) fn matches_sql_contaminant(accessions: &[String], patterns: &[String]) -> bool {
     let members = accessions.iter().flat_map(|value| value.split(';'));
     if is_default_contaminant_patterns(patterns) {

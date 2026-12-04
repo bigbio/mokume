@@ -1,8 +1,6 @@
 //! Differential-expression step for the features2proteins pipeline.
 //!
-//! Runs limma, deqms, rots, limrots, proDA, and ensemble. RNG/optimizer-driven
-//! methods are faithful ports rather than cell-exact p-value reproductions. The
-//! flow per contrast:
+//! Runs limma, deqms, rots, limrots, proDA, and ensemble. The flow per contrast:
 //!   1. derive a sample -> condition map from the SDRF `factor value[*]`
 //!      column, shortened by `shorten_factor_label`;
 //!   2. split the protein matrix sample columns into the two contrast groups;
@@ -25,17 +23,14 @@
 //! repeated `--de-ensemble-method`), keeps the non-empty results, and fuses them with the
 //! deterministic top-k consensus combiner (`combine_de_results`), emitting the
 //! consensus column set (`n_methods_up`/`n_methods_down`/`methods_significant`).
-//! The combine step is cell-exact vs Python; the end-to-end ensemble inherits
-//! the RNG/optimizer non-determinism of whichever members it runs.
+//! The ensemble inherits any non-determinism from its member methods.
 //!
-//! BH, IHW, BKY, and Storey are wired. BKY/Storey use the Python reliability
-//! gate and fall back to BH when pi0 is not trustworthy; ROTS/LimROTS preserve
-//! their permutation FDR, including as ensemble members. Eligible non-ROTS
-//! ensemble members use the requested correction, and the Cauchy-combined
-//! p-values are corrected again, matching Python. A fixed
-//! `--de-log2fc` threshold or the Python-compatible `auto` mixture gate is
-//! applied to both member and ensemble classifications; `null_quantile` is also
-//! available explicitly.
+//! BH, IHW, BKY, and Storey are available. BKY and Storey fall back to BH
+//! when the pi0 estimate fails the reliability check. ROTS and LimROTS
+//! preserve their permutation FDR, including as ensemble members. Eligible
+//! non-ROTS members use the requested correction, which is also applied to
+//! the Cauchy-combined p-values. Member and ensemble classifications use
+//! a fixed `--de-log2fc` threshold or a fitted `auto` or `null_quantile` gate.
 //!
 //! Unsupported methods and options are rejected upstream in
 //! `validate_de_subset`; this module never substitutes an explicitly requested
@@ -72,8 +67,7 @@ struct Contrast {
 }
 
 impl Contrast {
-    /// Key used for the output filename when more than one contrast runs,
-    /// matching the Python `f"{contrast[0]}-{contrast[1]}"`.
+    /// Filename key for multi-contrast output, `<condition-a>-<condition-b>`.
     fn key(&self) -> String {
         format!("{}-{}", self.cond_a, self.cond_b)
     }
@@ -81,8 +75,7 @@ impl Contrast {
 
 /// Run differential expression for every configured contrast and write the
 /// result tables. Called from `run_features_to_proteins` after the protein
-/// matrix is finalized (post IRS / coverage filter / imputation), mirroring
-/// the Python stage order.
+/// matrix is finalized (after IRS, coverage filtering and imputation).
 pub(crate) fn run_differential_expression(
     matrix: &ProteinMatrix,
     sdrf: Option<&SdrfTable>,
@@ -484,9 +477,7 @@ fn run_method_bh(
 /// Use the official IHW automatic bin-count rule (one bin below 3000 tests).
 const IHW_N_BINS: usize = 0;
 
-/// Whether the configured FDR method is IHW (case-insensitive, trimmed),
-/// matching mokume's `self.fdr_method = config["fdr_method"].lower()` and the
-/// `== "ihw"` check (differential_expression.py:61, 245).
+/// Whether the trimmed FDR method name is IHW, ignoring case.
 fn is_ihw(config: &DifferentialExpressionConfig) -> bool {
     config.fdr_method.trim().eq_ignore_ascii_case("ihw")
 }
@@ -502,13 +493,9 @@ fn adaptive_fdr_method(config: &DifferentialExpressionConfig) -> Option<Adaptive
 /// Replace each row's BH adjusted p-value with the IHW-adjusted value. Shared
 /// finalization then re-classifies and re-sorts.
 ///
-/// The covariate is the per-protein row-mean of the two `mean_<cond>` columns
-/// (`_ihw_covariate`, differential_expression.py:328-330): mokume's
-/// `de_df[mean_cols].mean(axis=1)` skips NaN, so a protein observed in only one
-/// group uses that group's mean; a tested protein with no finite covariate is
-/// rejected by IHW instead of being silently excluded. The fallback to `n_a + n_b`
-/// (differential_expression.py:331-332) cannot trigger here because the
-/// two-group methods always emit both mean columns.
+/// The covariate is the mean of the finite group means for each protein.
+/// A protein observed in one group uses that group's mean. A tested protein
+/// without a finite covariate causes an IHW error.
 fn apply_ihw(results: &mut [DeResult], config: &DifferentialExpressionConfig) -> Result<()> {
     if results.is_empty() {
         return Ok(());
@@ -580,9 +567,8 @@ fn classify_and_sort(
     results.sort_by(|left, right| left.adj_p_value.total_cmp(&right.adj_p_value));
 }
 
-/// Per-protein IHW covariate: the mean of the two group means, skipping NaN
-/// (pandas `mean(axis=1)` semantics). Returns NaN only when both group means are
-/// NaN; a single finite mean is returned as-is.
+/// Mean of the finite group means for one protein. Return NaN if neither
+/// mean is finite.
 fn ihw_covariate(row: &DeResult) -> f64 {
     match (row.mean_a.is_finite(), row.mean_b.is_finite()) {
         (true, true) => (row.mean_a + row.mean_b) / 2.0,
@@ -592,9 +578,9 @@ fn ihw_covariate(row: &DeResult) -> f64 {
     }
 }
 
-/// Significance call mirroring mokume's `_finalize_results`: a non-finite
-/// adjusted p-value or log2FC is NotTested, else UP when adj-p < FDR and log2FC
-/// > +threshold, DOWN for the symmetric negative threshold, or Unchanged.
+/// Classify non-finite adjusted p-values or log2 fold changes as NotTested.
+/// UP and DOWN require adjusted p below the FDR cutoff and a fold change
+/// beyond the corresponding threshold. Other results are Unchanged.
 fn classify_significance(
     adj_p_value: f64,
     log2_fold_change: f64,
@@ -613,13 +599,9 @@ fn classify_significance(
     }
 }
 
-/// Run the multi-method ensemble on the prepared contrast data, porting
-/// `run_ensemble` (ensemble.py:23): run each configured member method, keep only
-/// the members that produced a non-empty result (Python's `if not result.empty`),
-/// then fuse with `combine_de_results`. The member list defaults to
-/// `[limrots, deqms, proda]` (the Python default) and is overridable via
-/// repeated `--de-ensemble-method`. Invalid member configurations are rejected before
-/// any member runs.
+/// Run the configured ensemble members and combine their nonempty results.
+/// Defaults to `[limrots, deqms, proda]`. Repeated `--de-ensemble-method` options
+/// override that list. Validate all members before running any of them.
 fn run_ensemble(
     prepared: &Prepared<'_>,
     config: &DifferentialExpressionConfig,
@@ -628,7 +610,6 @@ fn run_ensemble(
     for name in ensemble_member_names(prepared, config)? {
         let method = parse_ensemble_method(&name)?;
         let result = run_member(method, prepared, config)?;
-        // Python only adds members whose result is non-empty.
         if !result.is_empty() {
             members.push((name, result));
         }
@@ -647,9 +628,8 @@ fn run_ensemble(
 /// The member methods for one contrast. The LimROTS kernel accepts only
 /// complete finite log2 matrices, so on a contrast with missing values the
 /// default member set runs `limma`, the moderated t-test that LimROTS builds
-/// on, in place of `limrots`. Python's LimROTS accepts missing values and keeps
-/// `limrots`; an explicitly requested `limrots` member still needs a complete
-/// matrix.
+/// on, in place of `limrots`. An explicitly requested `limrots` member still
+/// needs a complete matrix.
 fn ensemble_member_names(
     prepared: &Prepared<'_>,
     config: &DifferentialExpressionConfig,
@@ -937,10 +917,8 @@ fn group_samples(
 }
 
 /// Render the sorted unique condition labels from the SDRF-derived map as a
-/// Python-style list literal (`['a', 'b']`) for the "No samples" error, mirroring
-/// `_split_samples`'s `sorted(set(sample_to_condition.values()))`. Listing every
-/// mapped condition (not just those present in the matrix columns) lets a user
-/// whose contrast label does not match see the full set of valid labels.
+/// Python-style list literal (`['a', 'b']`) for the "No samples" error.
+/// Include all mapped conditions, even those absent from the matrix columns.
 fn available_conditions(condition_by_sample: &HashMap<String, String>) -> String {
     let mut conditions = condition_by_sample.values().cloned().collect::<Vec<_>>();
     conditions.sort();
@@ -953,9 +931,8 @@ fn available_conditions(condition_by_sample: &HashMap<String, String>) -> String
     format!("[{inner}]")
 }
 
-/// Parse the configured contrasts into condition pairs, matching the Python
-/// `_parse_de_contrasts`: split on " vs " first, else on the first "-";
-/// unparseable entries are skipped with no error.
+/// Parse condition pairs. Split on " vs " first, otherwise on the first "-".
+/// Skip entries with no separator.
 fn parse_contrasts(config: &DifferentialExpressionConfig) -> Result<Vec<Contrast>> {
     let Some(raw) = &config.contrasts else {
         return Err(invalid_input(
@@ -981,7 +958,7 @@ fn parse_contrasts(config: &DifferentialExpressionConfig) -> Result<Vec<Contrast
 }
 
 /// Split a single contrast string into its two condition labels. " vs " takes
-/// precedence over "-", matching the Python ordering.
+/// precedence over "-".
 fn split_contrast(text: &str) -> Option<(&str, &str)> {
     if let Some(index) = text.find(" vs ") {
         let (left, right) = text.split_at(index);
@@ -992,7 +969,7 @@ fn split_contrast(text: &str) -> Option<(&str, &str)> {
 
 /// The output path for one contrast, or `None` when no `--de-output` is set.
 /// One contrast writes to `--de-output` directly; multiple contrasts append
-/// the contrast key (`base_<key>.ext`), matching Python's `_de_output_path`.
+/// the contrast key (`base_<key>.ext`).
 fn de_output_path(
     config: &DifferentialExpressionConfig,
     contrast: &Contrast,
@@ -1027,8 +1004,7 @@ fn de_output_path(
 /// names) resolve their conditions through `sample_condition`.
 fn condition_by_sample(sdrf: &SdrfTable) -> HashMap<String, String> {
     let mut map = HashMap::new();
-    // Pass 1: source name -> condition (Python's dedup'd source-name loop, first
-    // value wins).
+    // Map source names first. For a duplicate name, keep its first condition.
     for record in sdrf.records() {
         let Some(condition) = record.condition.as_deref() else {
             continue;
@@ -1088,13 +1064,12 @@ fn shorten_factor_label(raw: &str) -> String {
 /// `ProteinName, log2FC, pvalue, adj_pvalue, t_stat, AveExpr, B,
 ///  mean_<cond_a>, mean_<cond_b>, n_a, n_b, significance`.
 ///
-/// deqms emits the spectraCounteBayes columns (deqms.py:219-232) plus the
-/// `significance` column `_finalize_results` appends:
+/// DEqMS emits the spectraCounteBayes columns and a `significance` column:
 /// `ProteinName, log2FC, pvalue, adj_pvalue, sca_t, sca_pvalue, sca_adj_pvalue,
 ///  mean_<cond_a>, mean_<cond_b>, n_a, n_b, peptide_count, log_pvalue,
 ///  significance`. Here
 /// `pvalue == sca_pvalue` and `adj_pvalue == sca_adj_pvalue` (both BH of
-/// `sca_pvalue`), exactly as Python sets them, and `peptide_count` is the
+/// `sca_pvalue`), and `peptide_count` is the
 /// count vector the test used (see `build_count_vector`), aligned by protein
 /// name.
 fn write_de_csv(
@@ -1194,17 +1169,13 @@ fn write_de_csv(
     })
 }
 
-/// Write the ensemble DE table, reproducing the column set and order of
-/// `combine_de_results` (ensemble.py:158-199). The Python frame builds the
-/// `rows` dict first (`ProteinName, log2FC, pvalue, n_methods_up, n_methods_down,
-/// methods_significant`), then assigns `adj_pvalue` and `significance` as new
-/// columns, so the emitted order is:
+/// Write the ensemble DE table in this column order:
 /// `ProteinName, log2FC, pvalue, n_methods_up, n_methods_down, methods_significant,
 ///  adj_pvalue, significance`. Rows arrive already sorted by `adj_pvalue`.
 ///
 /// `methods_significant` joins member names with commas and so is CSV-quoted
-/// (pandas `QUOTE_MINIMAL`) via [`csv_quote`]; an empty value (no member called
-/// the protein UP/DOWN) needs no quoting.
+/// via [`csv_quote`]. An empty cell means no member called the protein UP
+/// or DOWN.
 fn write_ensemble_csv(path: &Path, results: &[EnsembleResult], contrast: &Contrast) -> Result<()> {
     create_parent_dir(path)?;
     let file = File::create(path).map_err(|source| MokumeError::Io {
@@ -1213,9 +1184,8 @@ fn write_ensemble_csv(path: &Path, results: &[EnsembleResult], contrast: &Contra
     })?;
     let mut writer = BufWriter::new(file);
 
-    // The ensemble column set is contrast-independent (no per-group mean columns);
-    // `contrast` is kept in the signature for symmetry with `write_de_csv` and in
-    // case a future port adds the per-condition means.
+    // The ensemble column set is contrast-independent. Keep `contrast` in
+    // the signature for consistency with `write_de_csv`.
     let _ = contrast;
     write_line(
         &mut writer,
@@ -1250,7 +1220,7 @@ fn write_line(writer: &mut impl Write, path: &Path, line: &str) -> Result<()> {
     })
 }
 
-/// Significance label matching pandas' `significance` strings.
+/// Significance label for DE output.
 fn significance_label(significance: Significance) -> &'static str {
     match significance {
         Significance::Up => "UP",
@@ -1260,11 +1230,8 @@ fn significance_label(significance: Significance) -> &'static str {
     }
 }
 
-/// Format a float for the DE CSV. Non-finite values (e.g. a NaN log2FC coerced
-/// by the P20 guard) are written as an empty cell, matching how pandas renders
-/// NaN to CSV.
-/// Shortest round-trip text; like Python's `repr`, magnitudes below 1e-4 use
-/// exponent notation, which every CSV reader parses exactly.
+/// Format DE CSV numbers as shortest round-trip text. Non-finite values are
+/// blank. Nonzero magnitudes below 1e-4 use exponent notation.
 fn format_float(value: f64) -> String {
     if !value.is_finite() {
         String::new()
@@ -1275,8 +1242,7 @@ fn format_float(value: f64) -> String {
     }
 }
 
-/// Minimal CSV quoting for a text cell, matching pandas' default
-/// `QUOTE_MINIMAL`: a field containing a comma, a double quote, or a newline is
+/// A text cell containing a comma, a double quote or a newline is
 /// wrapped in double quotes with embedded quotes doubled. The ensemble's
 /// `methods_significant` column joins member names with commas, so it must be
 /// quoted to stay a single valid CSV field.
@@ -1317,8 +1283,7 @@ mod tests {
     const SAMPLES: [&str; 6] = ["A1", "A2", "A3", "B1", "B2", "B3"];
     const PROTEINS: [&str; 6] = ["P1", "P2", "P3", "P4", "P5", "P6"];
 
-    // Raw (linear) intensities, proteins x samples, identical to the Python
-    // oracle fixture in this module's golden test comment below.
+    // Raw protein-by-sample intensities for the frozen limma reference.
     const RAW: [[f64; 6]; 6] = [
         [1000.0, 1149.0, 870.0, 4000.0, 4290.0, 3732.0],
         [32000.0, 34000.0, 30000.0, 8000.0, 9200.0, 6800.0],
@@ -1330,7 +1295,7 @@ mod tests {
         [512.0, 724.0, 362.0, 480.0, 660.0, 350.0],
     ];
 
-    // Golden table captured from the Python oracle (see exact command below).
+    // Frozen limma results from the former Python pipeline.
     // Tuple: (protein, log2FC, pvalue, adj_pvalue, t_stat, significance).
     const EXPECTED: &[(&str, f64, f64, f64, f64, &str)] = &[
         (
@@ -1699,10 +1664,8 @@ mod tests {
 
     #[test]
     fn available_conditions_lists_all_map_values_python_style() {
-        // Mirrors `_split_samples`'s `sorted(set(sample_to_condition.values()))`:
-        // every mapped condition appears (sorted, deduped), rendered as a
-        // Python list literal with single quotes, regardless of which keys a
-        // protein matrix actually carries.
+        // The error lists each mapped condition once in lexical order,
+        // including conditions absent from the matrix.
         let mut map = HashMap::new();
         map.insert("Sample-1".to_string(), "groupB".to_string());
         map.insert("run_alpha".to_string(), "groupB".to_string());
@@ -1975,17 +1938,10 @@ mod tests {
         assert_eq!(shorten_factor_label("plain-label"), "plain-label");
     }
 
-    // Golden test: the Rust DE dispatcher reproduces the Python oracle's limma
-    // table for a 6-protein / 3-vs-3 design (raw intensities, log2 inside the
-    // dispatcher). Oracle command:
-    //   conda run -n Bigbio python  # against
-    //   mokume.analysis.differential_expression
-    //       .DifferentialExpression(method="limma", log2fc_threshold=0.5,
-    //                               fdr_threshold=0.05)
-    //   .run(protein_df, {A1..A3: groupA, B1..B3: groupB}, ("groupA","groupB"))
-    // on protein_df with raw intensities matching RAW above. Assertions are by
-    // protein name (the adj-p sort can tie); deterministic limma matched to
-    // relative 1e-6.
+    // The former Python pipeline generated this frozen limma table from RAW:
+    // six proteins, A1–A3 in groupA and B1–B3 in groupB, a log2 fold-change
+    // threshold of 0.5, and FDR 0.05. Compare by protein name within 1e-6
+    // relative tolerance because adjusted p-values can tie.
     #[test]
     fn de_dispatcher_matches_python_limma_oracle() -> TestResult<()> {
         let (_tempdir, dir) = temp_dir("oracle")?;
@@ -2384,11 +2340,8 @@ mod tests {
         Ok(())
     }
 
-    // ROTS log2FC is `nanmean(A) - nanmean(B)` (rots.py:313) -- the SAME sign
-    // convention as limma's design-matrix coefficient and limrots -- so P1 (low
-    // in A, high in B) is -2.0, matching the limma table. Captured from numpy on
-    // log2(RAW): nanmean(A)-nanmean(B) per protein. Deterministic and cell-exact
-    // regardless of the RNG.
+    // Frozen NumPy differences of group means on log2(RAW), using the
+    // convention A minus B. These fold changes do not use the RNG.
     const EXPECTED_ROTS_LOG2FC: &[(&str, f64)] = &[
         ("P1", -2.0004868432854863),
         ("P2", 2.0090616097754097),
@@ -2398,14 +2351,11 @@ mod tests {
         ("P6", 0.09175595082658106),
     ];
 
-    // Pipeline wiring test for `--de-method rots`. ROTS is a faithful RNG-based
-    // port (fixed internal PRNG), so its permutation p-values are deterministic
-    // run-to-run but NOT bit-matched to Python (Python is itself seed-unstable).
-    // This test asserts the structural contract that IS deterministic:
+    // Pipeline test for `--de-method rots`. It compares fold changes to the
+    // frozen reference and checks the structure of the permutation output:
     //   (1) the rots-specific header (a single `d_stat` extra column, no
     //       AveExpr/B, no peptide_count);
-    //   (2) log2FC cell-exact vs Python (the deterministic nanmean(A)-nanmean(B),
-    //       the same sign convention as limma/limrots);
+    //   (2) log2 fold changes use the same A-minus-B convention as limma;
     //   (3) every pvalue/adj_pvalue in [0,1] and the rows sorted by adj_pvalue;
     //   (4) the d_stat column is finite.
     // The deterministic ROTS helpers (compute_d_stat/group_stats/calculate_p/
@@ -2667,12 +2617,8 @@ mod tests {
         Ok(())
     }
 
-    // End-to-end property test of `--de-method ensemble` over a member subset that
-    // MIXES a deterministic member (limma) with an RNG member (rots). Bit-exact
-    // end-to-end parity is NOT claimed here: rots/limrots are RNG-based and
-    // proda is optimizer-driven (prior accepted decision -- see the rots/limrots/
-    // proda module docs), so the combined p inherits their non-determinism. The
-    // assertions are the contract that IS deterministic regardless of the RNG:
+    // End-to-end test of limma and ROTS as ensemble members. Check result
+    // structure and consensus rules that do not depend on permutation draws:
     //   (1) the ensemble column set/order;
     //   (2) every combined pvalue (when present) and adj_pvalue in [0, 1];
     //   (3) rows sorted ascending by adj_pvalue;

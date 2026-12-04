@@ -131,7 +131,7 @@ fn features2proteins_normalization_and_irs_match_synthetic_oracles() -> Result<(
     assert_numeric_cell_close(&quantile_remap, "P62", "sample-2", 465.0);
 
     // LOESS needs >=10 valid points to fit; on this 3-row matrix it falls
-    // back to identity (factor 1.0 / "0 samples corrected"), matching Python.
+    // back to identity (factor 1.0 / "0 samples corrected").
     let loess = run_loess_cross_distribution_normalization()?;
     assert_numeric_cell_close(&loess, "P60", "sample-2", 100.0);
     assert_numeric_cell_close(&loess, "P61", "sample-1", 20.0);
@@ -145,7 +145,7 @@ fn features2proteins_normalization_and_irs_match_synthetic_oracles() -> Result<(
     assert_numeric_cell_close(&hierarchical, "P62", "sample-1", 30.0);
 
     // RLR (robust linear regression vs the per-row median) fits on all 6 rows,
-    // exercising the real algorithm. Oracle from the Python reference.
+    // exercising the fit. Expected values are from the former Python pipeline.
     let rlr = run_rlr_cross_distribution_normalization()?;
     assert_numeric_cell_close(&rlr, "P60", "sample-1", 32.769_585_527_426_57);
     assert_numeric_cell_close(&rlr, "P60", "sample-2", 31.024274739381042);
@@ -337,10 +337,8 @@ fn features2proteins_hierarchical_orders_columns_by_sample_name() -> Result<(), 
 /// faithful Cleveland reimplementation but differs from statsmodels' `lowess` by
 /// sub-0.2% on the smoothed curve (delta interpolation and window-edge
 /// arithmetic), so this method is tolerance-aligned (relative 2e-3), not
-/// cell-exact. The non-trivial correction is confirmed: every cell moves off its
-/// raw value and tracks the Python oracle within tolerance. Oracle:
-/// `LOESSNormalizer(frac=0.75, reference="median").fit_transform` on the log2
-/// matrix, exponentiated back.
+/// cell-exact. The frozen reference comes from the former Python pipeline,
+/// fitted against the median reference and converted back to linear.
 #[test]
 fn features2proteins_loess_real_path_matches_python_oracle_within_tolerance()
 -> Result<(), Box<dyn Error>> {
@@ -376,11 +374,9 @@ fn features2proteins_loess_real_path_matches_python_oracle_within_tolerance()
 /// lands at a value the raw-feature center never would (peptide-sum median
 /// log2 = 13.07/13.25 for sample-1/2 vs raw-feature 12.12/12.28), and the two
 /// samples have DISTINCT non-uniform scale factors, so a per-sample scalar bug
-/// is visible. Python is dataset-level here (`apply_median_center` ->
-/// `_apply_dataset_normalizer(log_space=True)` -> `median_center(axis=0)`):
-/// pivot to `(protein, canonical) x sample`, log2, subtract each column's median,
-/// `2 **`, then Sum-rollup to proteins. Oracle: the real
-/// `mokume.normalization.protein.median_center` on the log2 peptide matrix.
+/// is visible. The frozen reference from the former Python pipeline
+/// centers each sample's log2 peptide sums by the median, converts back
+/// to linear and sums to proteins.
 #[test]
 fn features2proteins_median_center_real_path_matches_python_oracle() -> Result<(), Box<dyn Error>> {
     let median_center = run_center_real_path("mediancenter")?;
@@ -405,10 +401,9 @@ fn features2proteins_median_center_real_path_matches_python_oracle() -> Result<(
     Ok(())
 }
 
-/// Mean-center real-path parity on the same two-peptide-per-protein matrix. Python
-/// is dataset-level (`apply_mean_center` -> `_apply_dataset_normalizer` ->
-/// `x - x.mean(axis=0)` in log2). Oracle: `MeanCenterNormalizer().fit_transform`
-/// on the log2 peptide matrix.
+/// Frozen mean-centering reference from the former Python pipeline on the
+/// same two-peptide-per-protein fixture. Each sample's log2 peptide sums
+/// are centered by its mean.
 #[test]
 fn features2proteins_mean_center_real_path_matches_python_oracle() -> Result<(), Box<dyn Error>> {
     let mean_center = run_center_real_path("meancenter")?;

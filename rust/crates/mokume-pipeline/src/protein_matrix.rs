@@ -8,6 +8,7 @@ use crate::{
     File, HashMap, HashSet, ImputationConfig, MokumeError, OutputFormat, Path, ProteinId, Result,
     SampleId, SdrfTable, StringIdRegistry, WriterBuilder, coverage_filtered_proteins,
     create_parent_dir, csv_error, format_float, imputed_values, invalid_input, matrix,
+    median_finite,
 };
 
 #[derive(Debug)]
@@ -50,6 +51,8 @@ pub(crate) struct ProteinMatrix {
     /// DirectLFQ cells, filled only for `--de-precision-weights`.
     pub(crate) precision: HashMap<CellKey, f64>,
     pub(crate) values: ProteinValues,
+    /// Whether `values` are log2 (ratio, abd) rather than linear intensities.
+    pub(crate) values_are_log2: bool,
 }
 impl ProteinMatrix {
     pub(crate) fn value(&self, protein: ProteinId, sample: SampleId) -> Option<f64> {
@@ -63,13 +66,12 @@ impl ProteinMatrix {
         }
     }
 
-    /// Build the log2-transformed protein x sample matrix over `samples`
-    /// (column order preserved) for differential expression. Each cell is
-    /// `log2(value)` when the linear intensity is finite and strictly positive;
-    /// zero, missing, and non-positive values become `NaN`, while infinities
-    /// are rejected. Rows are emitted for the kept proteins in matrix output
-    /// order (sorted by accession) so protein identity lines up with the
-    /// returned names.
+    /// Build the log2 protein x sample matrix over `samples` (column order
+    /// preserved) for differential expression. Each observed cell (see
+    /// [`Self::observed_log2`]) holds its log2 value; missing and unobserved
+    /// cells become `NaN`, while infinities are rejected. Rows are emitted for
+    /// the kept proteins in matrix output order (sorted by accession) so
+    /// protein identity lines up with the returned names.
     pub(crate) fn log2_rows(&self, samples: &[SampleId]) -> Result<(Vec<String>, Vec<Vec<f64>>)> {
         let mut proteins = self
             .proteins
@@ -90,8 +92,9 @@ impl ProteinMatrix {
                             "differential-expression matrix contains an infinite intensity for protein `{accession}`"
                         )));
                     }
-                    Some(value) if value.is_finite() && value > 0.0 => value.log2(),
-                    _ => f64::NAN,
+                    value => value
+                        .and_then(|value| self.observed_log2(value))
+                        .unwrap_or(f64::NAN),
                 };
                 row.push(value);
             }
@@ -100,8 +103,8 @@ impl ProteinMatrix {
         Ok((names, rows))
     }
 
-    /// Whether any kept protein lacks a finite, strictly positive value in one
-    /// of `samples`, i.e. whether [`Self::log2_rows`] over them would emit `NaN`.
+    /// Whether any kept protein lacks an observed value in one of `samples`,
+    /// i.e. whether [`Self::log2_rows`] over them would emit `NaN`.
     pub(crate) fn has_missing_values(&self, samples: &[SampleId]) -> bool {
         self.proteins
             .iter()
@@ -110,9 +113,22 @@ impl ProteinMatrix {
                 samples.iter().any(|sample| {
                     !self
                         .value(protein, *sample)
-                        .is_some_and(|value| value.is_finite() && value > 0.0)
+                        .is_some_and(|value| is_observed(value, self.values_are_log2))
                 })
             })
+    }
+
+    /// The log2 value of an observed cell (see [`is_observed`]): log2 matrices
+    /// keep the value, linear intensities are log2-transformed.
+    fn observed_log2(&self, value: f64) -> Option<f64> {
+        if !is_observed(value, self.values_are_log2) {
+            return None;
+        }
+        Some(if self.values_are_log2 {
+            value
+        } else {
+            value.log2()
+        })
     }
 
     /// Fewest unique canonical peptides of the protein named `name` (the
@@ -144,7 +160,7 @@ impl ProteinMatrix {
     ) -> Result<()> {
         let mut values = ProteinValues::Cells(std::mem::take(&mut self.precision));
         std::mem::swap(&mut self.values, &mut values);
-        let written = self.write_csv(path, output_format, drop_empty_samples, None);
+        let written = self.write_csv(path, output_format, drop_empty_samples, None, false);
         std::mem::swap(&mut self.values, &mut values);
         if let ProteinValues::Cells(precision) = values {
             self.precision = precision;
@@ -220,9 +236,64 @@ impl ProteinMatrix {
             self.allowed_proteins.iter().copied(),
             &samples_by_condition,
             threshold,
+            self.values_are_log2,
             |protein, sample| self.value(protein, sample),
         );
         Ok(())
+    }
+
+    /// Shift every sample so that its median over the kept proteins equals the
+    /// median of all sample medians. Linear values are centred in log2 space,
+    /// i.e. scaled by one factor per sample; log2 values are shifted directly.
+    pub(crate) fn apply_median_centering(
+        &mut self,
+        drop_empty_samples: bool,
+        values_are_log2: bool,
+    ) {
+        let to_log2 = move |value: f64| {
+            if values_are_log2 {
+                value.is_finite().then_some(value)
+            } else {
+                (value.is_finite() && value > 0.0).then(|| value.log2())
+            }
+        };
+        let proteins = self.allowed_proteins.iter().copied().collect::<Vec<_>>();
+        let samples = self
+            .sample_columns(drop_empty_samples)
+            .into_iter()
+            .map(|(sample, _)| sample)
+            .collect::<Vec<_>>();
+        let mut medians = Vec::with_capacity(samples.len());
+        for sample in samples {
+            let mut column = proteins
+                .iter()
+                .filter_map(|&protein| self.value(protein, sample).and_then(to_log2))
+                .collect::<Vec<_>>();
+            if let Some(median) = median_finite(&mut column) {
+                medians.push((sample, median));
+            }
+        }
+        let mut sample_medians = medians.iter().map(|(_, median)| *median).collect();
+        let Some(target) = median_finite(&mut sample_medians) else {
+            return;
+        };
+        for (sample, median) in medians {
+            let shift = target - median;
+            for &protein in &proteins {
+                let Some(value) = self.value(protein, sample) else {
+                    continue;
+                };
+                if to_log2(value).is_none() {
+                    continue;
+                }
+                let centred = if values_are_log2 {
+                    value + shift
+                } else {
+                    value * shift.exp2()
+                };
+                self.set_value(protein, sample, centred);
+            }
+        }
     }
 
     pub(crate) fn apply_imputation(
@@ -240,17 +311,22 @@ impl ProteinMatrix {
                 "imputation matrix contains an infinite intensity",
             ));
         }
-        // Match the Python pipeline, which imputes in log2 space and converts
-        // back to linear: positive finite values are log2-transformed, missing
-        // and non-positive values stay missing, and infinities are rejected.
+        // Impute in log2 space: linear intensities are log2-transformed
+        // (non-positive values stay missing) and the fills converted back, as in
+        // the Python pipeline; log2 matrices are imputed as they are.
         let fills = imputed_values(config, &proteins, &samples, |protein, sample| {
             self.value(protein, sample)
-                .filter(|value| value.is_finite() && *value > 0.0)
-                .map(f64::log2)
+                .and_then(|value| self.observed_log2(value))
         })?;
         for (protein, sample, value) in fills {
-            let intensity = matrix::checked_imputed_intensity(value)?;
-            self.set_value(protein, sample, intensity);
+            let value = if !self.values_are_log2 {
+                matrix::checked_imputed_intensity(value)?
+            } else if value.is_finite() {
+                value
+            } else {
+                return Err(invalid_input("imputation produced a non-finite log2 value"));
+            };
+            self.set_value(protein, sample, value);
         }
         Ok(())
     }
@@ -266,12 +342,15 @@ impl ProteinMatrix {
         (proteins, samples)
     }
 
+    /// Write the matrix. With `values_are_log2` every finite value is written
+    /// (log2 ratios may be zero or negative); otherwise only positive values.
     pub(crate) fn write_csv(
         &self,
         path: &Path,
         output_format: OutputFormat,
         drop_empty_samples: bool,
         missing_fill: Option<f64>,
+        values_are_log2: bool,
     ) -> Result<()> {
         create_parent_dir(path)?;
         let file = File::create(path).map_err(|source| MokumeError::Io {
@@ -285,7 +364,8 @@ impl ProteinMatrix {
             .enumerate()
             .map(|(index, (sample, _))| (*sample, index))
             .collect::<HashMap<_, _>>();
-        let column_missing = self.missing_column_values(&samples, missing_fill);
+        let observed = move |value: f64| is_observed(value, values_are_log2);
+        let column_missing = self.missing_column_values(&samples, missing_fill, observed);
         let mut header = Vec::with_capacity(samples.len() + 1);
         header.push(output_format.protein_column().to_owned());
         header.extend(samples.iter().map(|(_, sample)| (*sample).to_owned()));
@@ -293,7 +373,7 @@ impl ProteinMatrix {
             .write_record(header)
             .map_err(|source| csv_error(path, source))?;
 
-        self.write_protein_csv_rows(&mut writer, path, &sample_index, &column_missing)?;
+        self.write_protein_csv_rows(&mut writer, path, &sample_index, &column_missing, observed)?;
         writer.flush().map_err(|source| MokumeError::Io {
             path: path.to_path_buf(),
             source,
@@ -305,6 +385,7 @@ impl ProteinMatrix {
         &self,
         samples: &[(SampleId, &str)],
         missing_fill: Option<f64>,
+        observed_value: impl Fn(f64) -> bool,
     ) -> Vec<String> {
         // Per-column fill for cells with no observed (positive, finite) value.
         // Mirrors Python's `pivot_table(fill_value=0)` over the observed samples:
@@ -314,7 +395,7 @@ impl ProteinMatrix {
         // with no observations at all stays empty even for the additive methods,
         // because Python's pivot never densifies it (it is re-added as a NaN
         // column), not 0.
-        let observed = self.observed_samples();
+        let observed = self.observed_samples(observed_value);
         samples
             .iter()
             .map(|(sample, _)| match missing_fill {
@@ -330,6 +411,7 @@ impl ProteinMatrix {
         path: &Path,
         sample_index: &HashMap<SampleId, usize>,
         column_missing: &[String],
+        observed: impl Fn(f64) -> bool + Copy,
     ) -> Result<()> {
         let mut proteins = self
             .proteins
@@ -342,7 +424,7 @@ impl ProteinMatrix {
                 continue;
             }
             let mut row_values = column_missing.to_vec();
-            self.fill_row_values(protein, sample_index, &mut row_values);
+            self.fill_row_values(protein, sample_index, &mut row_values, observed);
             let mut row = Vec::with_capacity(column_missing.len() + 1);
             row.push(accession.to_owned());
             row.extend(row_values);
@@ -353,31 +435,31 @@ impl ProteinMatrix {
         Ok(())
     }
 
-    /// Samples carrying at least one observed (finite, strictly positive) value.
+    /// Samples carrying at least one observed value (see [`is_observed`]).
     /// These are the columns Python's `pivot_table(fill_value=0)` densifies; a
     /// sample absent from this set has no observations and stays empty even for the
     /// additive (0-fill) methods.
-    fn observed_samples(&self) -> HashSet<SampleId> {
-        let mut observed = HashSet::new();
+    fn observed_samples(&self, observed: impl Fn(f64) -> bool) -> HashSet<SampleId> {
+        let mut samples = HashSet::new();
         match &self.values {
             ProteinValues::Cells(values) => {
                 for (key, value) in values {
-                    if value.is_finite() && *value > 0.0 {
-                        observed.insert(key.sample);
+                    if observed(*value) {
+                        samples.insert(key.sample);
                     }
                 }
             }
             ProteinValues::Rows(rows) => {
                 for values in rows.values() {
                     for (sample, value) in values {
-                        if value.is_finite() && *value > 0.0 {
-                            observed.insert(*sample);
+                        if observed(*value) {
+                            samples.insert(*sample);
                         }
                     }
                 }
             }
         }
-        observed
+        samples
     }
 
     fn fill_row_values(
@@ -385,6 +467,7 @@ impl ProteinMatrix {
         protein: ProteinId,
         sample_index: &HashMap<SampleId, usize>,
         row_values: &mut [String],
+        observed: impl Fn(f64) -> bool,
     ) {
         // Only a finite, strictly positive intensity counts as observed; a missing
         // cell (absent, or the `0` directlfq/maxlfq emit for an unquantified sample)
@@ -399,8 +482,7 @@ impl ProteinMatrix {
                         sample: *sample,
                     });
                     if let Some(value) = value
-                        && value.is_finite()
-                        && *value > 0.0
+                        && observed(*value)
                     {
                         row_values[*index] = format_float(*value);
                     }
@@ -410,8 +492,7 @@ impl ProteinMatrix {
                 if let Some(values) = rows.get(&protein) {
                     for (sample, value) in values {
                         if let Some(index) = sample_index.get(sample)
-                            && value.is_finite()
-                            && *value > 0.0
+                            && observed(*value)
                         {
                             row_values[*index] = format_float(*value);
                         }
@@ -420,4 +501,10 @@ impl ProteinMatrix {
             }
         }
     }
+}
+
+/// Whether a matrix cell holds a measurement: any finite value for log2
+/// matrices, a finite strictly positive value for linear intensities.
+fn is_observed(value: f64, values_are_log2: bool) -> bool {
+    value.is_finite() && (values_are_log2 || value > 0.0)
 }

@@ -9,7 +9,7 @@ use crate::state::{CellKey, ContextualIds, FeatureToProteinState, IngestRecord, 
 use crate::validation::{
     dataset_sample_normalization_method, expand_de_contrasts_file, input_sample_table,
     required_parquet, resolve_de_method, validate_de_ensemble_options,
-    validate_features_to_proteins, validate_implemented_subset,
+    validate_features_to_proteins, validate_implemented_subset, validate_protein_postprocessing,
 };
 use crate::{
     BTreeSet, FeatureToProteinsConfig, HashMap, HashSet, MemoryPlan, ProteinId, QuantMethod,
@@ -108,7 +108,8 @@ fn run_features_to_proteins_inner(
 fn validate_protein_request(config: &FeatureToProteinsConfig) -> Result<()> {
     validate_de_ensemble_options(config)?;
     validate_features_to_proteins(config)?;
-    validate_implemented_subset(config)
+    validate_implemented_subset(config)?;
+    validate_protein_postprocessing(config)
 }
 
 fn log_protein_aggregation(config: &FeatureToProteinsConfig, state: &FeatureToProteinState) {
@@ -372,6 +373,7 @@ fn finish_protein_matrix(
         config.output.format,
         drop_empty_samples,
         missing_fill,
+        values_are_log2(config.quantification),
     )?;
     if let Some(path) = &config.output.export_precision {
         matrix.write_precision_csv(path, config.output.format, drop_empty_samples)?;
@@ -407,7 +409,10 @@ fn apply_protein_postprocessing(
     if config.irs.enabled {
         matrix.apply_irs(sdrf, raw_sdrf, &config.irs)?;
     }
-    let values_are_log2 = matches!(config.quantification, QuantMethod::Abd | QuantMethod::Ratio);
+    let values_are_log2 = values_are_log2(config.quantification);
+    if config.normalization.protein_median_center {
+        matrix.apply_median_centering(drop_empty_samples, values_are_log2);
+    }
     if let Some(threshold) = config.sample_correlation_threshold {
         matrix.apply_sample_correlation_filter(
             sdrf,
@@ -421,7 +426,13 @@ fn apply_protein_postprocessing(
     }
     if let Some(path) = &config.output.export_unimputed {
         let missing_fill = missing_protein_value(config)?;
-        matrix.write_csv(path, config.output.format, drop_empty_samples, missing_fill)?;
+        matrix.write_csv(
+            path,
+            config.output.format,
+            drop_empty_samples,
+            missing_fill,
+            values_are_log2,
+        )?;
     }
     if config.imputation.enabled {
         matrix.apply_imputation(&config.imputation, drop_empty_samples)?;
@@ -435,6 +446,12 @@ fn apply_protein_postprocessing(
         )?;
     }
     Ok(())
+}
+
+/// Methods whose protein values are log2 (any finite value is a measurement),
+/// not linear intensities (only positive values are).
+pub(crate) fn values_are_log2(method: QuantMethod) -> bool {
+    matches!(method, QuantMethod::Abd | QuantMethod::Ratio)
 }
 
 fn missing_protein_value(config: &FeatureToProteinsConfig) -> Result<Option<f64>> {
@@ -454,6 +471,7 @@ fn missing_protein_value(config: &FeatureToProteinsConfig) -> Result<Option<f64>
         | QuantMethod::Abd
         | QuantMethod::MaxLfq
         | QuantMethod::Ratio
+        | QuantMethod::VrefMedian
         | QuantMethod::Pibaq => None,
     })
 }
@@ -499,6 +517,7 @@ fn spectral_count_matrix(
         peptide_counts,
         precision: HashMap::new(),
         values: ProteinValues::Cells(values),
+        values_are_log2: false,
     })
 }
 

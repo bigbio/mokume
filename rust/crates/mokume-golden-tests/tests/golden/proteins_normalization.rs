@@ -460,3 +460,95 @@ fn features2proteins_coverage_filter_matches_condition_oracle() -> Result<(), Bo
     );
     Ok(())
 }
+
+#[test]
+fn features2proteins_counts_reject_protein_median_center() -> Result<(), Box<dyn Error>> {
+    let (_tempdir, root) = temp_root()?;
+    create_dir_all(&root)?;
+    let parquet = root.join("count_center.features.parquet");
+    let sdrf = root.join("count_center.sdrf.tsv");
+    write_qpx_rows(
+        &parquet,
+        &[
+            QpxRow::new("PEPTIDEAK", "ref.raw", 200.0, &["P1"]),
+            QpxRow::new("PEPTIDEAK", "case.raw", 100.0, &["P1"]),
+        ],
+    )?;
+    write_ratio_sdrf(&sdrf)?;
+    for method in [QuantMethod::PeptideCount, QuantMethod::SpectralCount] {
+        let output = root.join("count_center.protein.csv");
+        let mut config = default_sum_config(parquet.clone(), sdrf.clone(), output);
+        config.quantification = method;
+        config.filtering.min_unique_peptides = 1;
+        config.normalization.protein_median_center = true;
+        let error = run_features_to_proteins(&config)
+            .err()
+            .ok_or("counts must not be median-centred")?;
+        assert!(
+            error.to_string().contains("--protein-median-center"),
+            "{error}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn features2proteins_abd_irs_shifts_log2_abundances() -> Result<(), Box<dyn Error>> {
+    let (_tempdir, root) = temp_root()?;
+    create_dir_all(&root)?;
+    let parquet = root.join("abd_irs.features.parquet");
+    let sdrf = root.join("abd_irs.sdrf.tsv");
+    write_qpx_rows(
+        &parquet,
+        &[
+            QpxRow::new("PEPTIDEAK", "plex_a_ref.raw", 50.0, &["P23"]),
+            QpxRow::new("PEPTIDEAK", "plex_a_case.raw", 400.0, &["P23"]),
+            QpxRow::new("PEPTIDEAK", "plex_b_ref.raw", 200.0, &["P23"]),
+            QpxRow::new("PEPTIDEAK", "plex_b_case.raw", 1600.0, &["P23"]),
+        ],
+    )?;
+    write_irs_sdrf(&sdrf)?;
+    let output = root.join("abd_irs.protein.csv");
+    let mut config = default_sum_config(parquet, sdrf, output.clone());
+    config.quantification = QuantMethod::Abd;
+    config.filtering.min_unique_peptides = 1;
+    run_features_to_proteins(&config)?;
+    let plain = read_csv(&output)?;
+    config.irs = IrsConfig {
+        enabled: true,
+        reference_samples: Some(vec!["plexA_1".to_owned(), "plexB_1".to_owned()]),
+        ..IrsConfig::default()
+    };
+    run_features_to_proteins(&config)?;
+    let scaled = read_csv(&output)?;
+    let value = |sample: &str| -> Result<f64, Box<dyn Error>> {
+        let column = plain
+            .headers
+            .iter()
+            .position(|header| header == sample)
+            .ok_or("missing sample column")?;
+        let row = plain
+            .rows
+            .iter()
+            .find(|row| row[0] == "P23")
+            .ok_or("missing protein row")?;
+        Ok(row[column].parse::<f64>()?)
+    };
+    // IRS on the linear abundances 2^value moves each plex reference to the
+    // references' geometric mean, i.e. shifts the plex by log2 of that factor.
+    let (ref_a, ref_b) = (value("plexA_1")?, value("plexB_1")?);
+    let target = f64::midpoint(ref_a, ref_b);
+    assert_numeric_cell_close(
+        &scaled,
+        "P23",
+        "plexA_2",
+        value("plexA_2")? + target - ref_a,
+    );
+    assert_numeric_cell_close(
+        &scaled,
+        "P23",
+        "plexB_2",
+        value("plexB_2")? + target - ref_b,
+    );
+    Ok(())
+}

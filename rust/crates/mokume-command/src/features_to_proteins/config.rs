@@ -435,6 +435,7 @@ fn build_config(
             run_method: quantification.run_normalization,
             sample_method: quantification.sample_normalization,
             normalization_proteins: args.normalization_proteins.clone(),
+            protein_median_center: args.protein_median_center,
         },
         quantification: quantification.method,
         topn_peptides: quantification.topn_peptides,

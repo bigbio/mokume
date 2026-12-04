@@ -10,6 +10,65 @@ fn features2proteins_mindet_imputation_matches_synthetic_oracle() -> Result<(), 
 }
 
 #[test]
+fn features2proteins_abd_imputes_log2_values_in_place() -> Result<(), Box<dyn Error>> {
+    let (_tempdir, root) = temp_root()?;
+    create_dir_all(&root)?;
+    let parquet = root.join("abd_impute.features.parquet");
+    let sdrf = root.join("abd_impute.sdrf.tsv");
+    let output = root.join("abd_impute.protein.csv");
+    // abd writes median log2 intensities: P1 in ref.raw is log2(0.5) = -1, a
+    // measurement, and P1 in case.raw is the only missing cell.
+    write_qpx_rows(
+        &parquet,
+        &[
+            QpxRow::new("PEPTIDEAK", "ref.raw", 0.5, &["P1"]),
+            QpxRow::new("THIDPEAK", "ref.raw", 4.0, &["P2"]),
+            QpxRow::new("THIDPEAK", "case.raw", 8.0, &["P2"]),
+        ],
+    )?;
+    write_ratio_sdrf(&sdrf)?;
+    let mut config = default_sum_config(parquet, sdrf, output.clone());
+    config.quantification = QuantMethod::Abd;
+    config.filtering.min_unique_peptides = 1;
+    config.imputation.enabled = true;
+    config.imputation.method = "mindet".to_owned();
+    run_features_to_proteins(&config)?;
+
+    let table = read_csv(&output)?;
+    assert_numeric_cell_close(&table, "P1", "plexA_1", -1.0);
+    // The fill stays on the log2 scale: case.raw holds only log2(8) = 3.
+    assert_numeric_cell_close(&table, "P1", "plexA_2", 3.0);
+    Ok(())
+}
+
+#[test]
+fn features2proteins_ratio_rejects_imputation() -> Result<(), Box<dyn Error>> {
+    let (_tempdir, root) = temp_root()?;
+    create_dir_all(&root)?;
+    let parquet = root.join("ratio_impute.features.parquet");
+    let sdrf = root.join("ratio_impute.sdrf.tsv");
+    write_qpx_rows(
+        &parquet,
+        &[
+            QpxRow::new("PEPTIDEAK", "ref.raw", 200.0, &["P1"]),
+            QpxRow::new("PEPTIDEAK", "case.raw", 100.0, &["P1"]),
+        ],
+    )?;
+    write_ratio_sdrf(&sdrf)?;
+    let mut config = default_sum_config(parquet, sdrf, root.join("ratio_impute.protein.csv"));
+    config.quantification = QuantMethod::Ratio;
+    config.irs.reference_samples = Some(vec!["plexA_1".to_owned()]);
+    config.filtering.min_unique_peptides = 1;
+    config.imputation.enabled = true;
+    config.imputation.method = "mindet".to_owned();
+    let error = run_features_to_proteins(&config)
+        .err()
+        .ok_or("ratio imputation must be rejected")?;
+    assert!(error.to_string().contains("cannot impute"), "{error}");
+    Ok(())
+}
+
+#[test]
 fn features2proteins_deterministic_imputation_methods_match_synthetic_oracles()
 -> Result<(), Box<dyn Error>> {
     let minprob = run_imputation_quantification("minprob", |config| {

@@ -12,6 +12,7 @@ mokume supports multiple protein quantification methods, each suited to differen
 | **DirectLFQ** | Intensity traces with hierarchical alignment | No | `directlfq` |
 | **Sum** | Sum of all peptide intensities | No | `sum` |
 | **Ratio** | Log2 sample/reference per plex (PS protocol) | No | `ratio` |
+| **Virtual-reference median** | Median of PSM log2 ratios to each PSM's own mean (TMT) | No | `vref-median` |
 | **TMT Abundance** | Median of log2 peptide intensities | No | `abd` |
 | **TMT Reporter Intensity** | Sum of raw reporter intensities | No | `intensity` |
 | **Median** | Median of peptide intensities | No | `median` |
@@ -390,6 +391,65 @@ mokume quantify features2proteins \
 !!! info
     Ratio quantification handles cross-plex normalization inherently via
     per-plex reference division. Combining it with `--irs` is rejected.
+
+## Virtual-reference median (TMT)
+
+For **multiplexed (TMT/iTRAQ) data without a usable reference channel**, the
+`vref-median` method works on log2 ratios instead of summed intensities. A
+feature row is one PSM with all of its reporter channels.
+
+```text
+for each PSM row r and observed channel c:   d[r, c] = log2 x[r, c] - mean_c' log2 x[r, c']
+protein value in channel c = 2 ^ ( median_r d[r, c] + median_r mean_c' log2 x[r, c'] )
+```
+
+1. Each PSM is centred on the mean log2 intensity of the channels it observes
+   (a virtual reference), so its absolute intensity cancels and one bright PSM
+   cannot outweigh the others, as it does in `sum`.
+2. The protein value in a channel is the median of the centred values over the
+   protein's PSMs that observe that channel.
+3. The protein's median PSM mean log2 intensity is added back, so the output
+   stays on an intensity scale and downstream steps (IRS, imputation,
+   differential expression) read it like any other intensity matrix. Within a
+   sample, values of different proteins are comparable only roughly.
+
+Missing channels: a PSM with missing channels is centred on the channels it
+observes, and it does not contribute to the missing ones; a protein channel
+observed by no PSM stays missing. When several channels of one PSM belong to
+the same sample, all of them enter the PSM mean and the sample takes the mean
+of their centred values. PSMs that observe fewer than two samples carry no
+ratio and are skipped; input with no such PSM at all (long-format tables with
+one channel per row such as MSstats) is rejected, and so is label-free input
+whose rows list intensities from several runs. `--min-unique` applies per
+(protein, sample) and, like the DEqMS peptide counts, counts only the peptides
+of the PSMs that were centred; with `--min-unique 1`, a single-PSM protein
+reproduces that PSM's reporter intensities.
+
+Normalization: `--run-normalization` and the factor-based
+`--sample-normalization global-median` (default) or `condition-median` scale
+the reporter intensities before the PSMs are centred, so they equalize the
+channels inside every PSM. Sample normalizations that rewrite peptide cells
+(`hierarchical`, `quantile`, `median-center`, ...) are rejected. To centre the
+protein matrix itself, add `--protein-median-center` (below).
+
+```bash
+mokume quantify features2proteins \
+    -p features.parquet -s experiment.sdrf.tsv -o proteins.csv \
+    --quant-method vref-median --min-unique 2 \
+    --sample-normalization global-median --protein-median-center
+```
+
+## Protein-level median centring
+
+`--protein-median-center` runs after aggregation and after `--irs`: each
+sample is scaled so its median over the quantified proteins equals the median
+of all sample medians (a shift in log2 for the log2-valued `ratio` and `abd`).
+It does not repeat the feature-level sample normalization: that one equalizes
+the feature intensities that go into the aggregation, this one equalizes the
+protein values that come out of it, and leaves within-sample protein ratios
+unchanged. It runs before the sample-correlation and coverage filters,
+imputation and batch correction. It works with every intensity method;
+`peptide-count` and `spectral-count` reject it.
 
 ## TMT Abundance
 

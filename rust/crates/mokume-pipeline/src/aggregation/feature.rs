@@ -3,7 +3,7 @@ use crate::accessions::{
 };
 use crate::aggregation::{
     AggregationMeasurement, FeatureAggregation, FeatureWeights, MaxLfqFeatureAggregation,
-    PibaqAggregation, PibaqFeatureAggregation, RatioAggregation,
+    PibaqAggregation, PibaqFeatureAggregation, RatioAggregation, VrefMedianAggregation,
 };
 use crate::from_peptides::PibaqDigest;
 use crate::peptide_normalization::{
@@ -47,6 +47,7 @@ impl FeatureAggregation {
             QuantMethod::Ratio => Ok(Self::Ratio(RatioAggregation::from_config(
                 config, sdrf, raw_sdrf,
             )?)),
+            QuantMethod::VrefMedian => Ok(Self::VrefMedian(VrefMedianAggregation::default())),
             QuantMethod::TopN => Self::top_n(config),
             QuantMethod::MaxLfq | QuantMethod::DirectLfq => Ok(Self::Lfq {
                 method: config.quantification,
@@ -98,6 +99,9 @@ impl FeatureAggregation {
             Self::Ratio(ratio) => {
                 ratio.push(measurement);
             }
+            Self::VrefMedian(vref) => {
+                vref.push(measurement);
+            }
             Self::TopN { cells, weights, .. } => {
                 push_peptide_max(cells, cell, measurement.peptide, measurement.intensity);
                 if let Some(weights) = weights {
@@ -124,7 +128,9 @@ impl FeatureAggregation {
             Self::Lfq {
                 route_to_directlfq, ..
             } => !route_to_directlfq,
-            Self::Ratio(_) => false,
+            // vref-median centres feature rows; per-sample factors reach it
+            // through the ingested intensities instead.
+            Self::Ratio(_) | Self::VrefMedian(_) => false,
         }
     }
 
@@ -172,7 +178,7 @@ impl FeatureAggregation {
                 }
                 _ => {}
             },
-            Self::Ratio(_) | Self::Lfq { .. } => {}
+            Self::Ratio(_) | Self::VrefMedian(_) | Self::Lfq { .. } => {}
         }
         self.collapse_top_n_weights(method, peptide_to_canonical);
     }
@@ -265,6 +271,7 @@ impl FeatureAggregation {
             Self::Median(_) => Self::Median(HashMap::new()),
             Self::Abd(_) => Self::Abd(HashMap::new()),
             Self::PeptideCount(_) => Self::PeptideCount(HashMap::new()),
+            Self::VrefMedian(_) => Self::VrefMedian(VrefMedianAggregation::default()),
             Self::TopN { topn, weights, .. } => Self::TopN {
                 topn: *topn,
                 cells: HashMap::new(),
@@ -356,6 +363,7 @@ impl FeatureAggregation {
             Self::PeptideCount(cells) => rollup.canonical(cells, canonical_count),
             Self::Pibaq(pibaq) => pibaq.finalize(proteins)?,
             Self::Ratio(ratio) => ratio.finalize(),
+            Self::VrefMedian(vref) => vref.finalize(allowed_cells)?,
             Self::TopN {
                 topn,
                 cells,

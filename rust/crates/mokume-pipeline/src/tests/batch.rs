@@ -276,6 +276,7 @@ mod cases {
             peptide_counts: std::collections::HashMap::new(),
             precision: std::collections::HashMap::new(),
             values: ProteinValues::Cells(cells),
+            values_are_log2: false,
         };
         Ok((matrix, sample_ids, [p1, p2, p3]))
     }
@@ -333,6 +334,7 @@ mod cases {
                 peptide_counts: std::collections::HashMap::new(),
                 precision: std::collections::HashMap::new(),
                 values: ProteinValues::Cells(cells),
+                values_are_log2: false,
             },
             sample_ids,
             p1,

@@ -33,9 +33,9 @@
 //! stay missing. Where sva stops with an error or returns `NA`, this module
 //! goes on: a batch that does not observe a feature is left out of that
 //! feature's grand mean and of the batch's priors, a feature observed once in a
-//! batch starts `it_sol` from the prior mean variance, and a feature observed
-//! in fewer than two batches or without spread within any batch is returned
-//! unchanged. A batch in which fewer than two features are observed twice has
+//! batch starts `it_sol` from the prior mean variance, and a feature with
+//! missing values that is observed in fewer than two batches or does not vary
+//! within any batch is returned unchanged. A batch in which fewer than two features are observed twice has
 //! no variance prior, and its observed cells come out undefined (`NaN`).
 
 /// `it_sol` relative-change convergence threshold (sva's `conv`).

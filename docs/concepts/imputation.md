@@ -175,8 +175,9 @@ filled = mokume.impute_matrix(values, "minprob", quantile=0.01, tune_sigma=1.0, 
 mokume.impute("proteins.csv", method="knn", n_neighbors=5, output="imputed.csv")
 ```
 
-Both take the method names and options of `--impute-method` and impute on the
-log2 scale, as the pipeline does.
+Both take the methods of `--impute-method`, with `most_frequent` written with an
+underscore, and the options `quantile`, `n_neighbors`, `seed`, `tune_sigma` and
+`threads`. They impute on the log2 scale, as the pipeline does.
 
 ## Caveats
 

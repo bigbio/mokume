@@ -2,20 +2,17 @@
 """piBAQ QC-report command (density + box plots) for the mokume wheel.
 
 The Rust ``peptides2protein`` piBAQ path computes the protein table itself and
-writes it as a tab-separated file. This script is the thin "copy-py" glue that
-reproduces the QC report that the Python ``peptides_to_protein(verbose=True)``
-path emits (``mokume/quantification/pibaq.py``): density (KDE) and
-box plots, log2-scaled, one pair per quantification column, written into a single
-PDF.
+writes it as a tab-separated file. This script draws the QC report from that
+table: density (KDE) and box plots, log2-scaled, one pair per quantification
+column, written into a single PDF.
 
 Design (blueprint section 2.5, option ii -- "Rust writes the TSV, Python only
 draws"): the Rust kernel stays the single source of the numbers, so the cells in
 the QC plots are byte-for-byte the cells in the Rust TSV. We do **not** recompute
 piBAQ here; we only read the table Rust produced and call the shared plotting
-helpers ``mokume.plotting.plot_distributions`` / ``plot_box_plot`` (exactly
-the functions the Python verbose block uses). No mokume algorithm code lives in
-Rust -- the first-class ``mokume.plotting`` helpers draw the figures (their
-third-party deps come from the ``analysis`` extra).
+helpers ``mokume.plotting.plot_distributions`` / ``plot_box_plot``. No mokume
+algorithm code lives here -- the first-class ``mokume.plotting`` helpers draw
+the figures (their third-party deps come from the ``analysis`` extra).
 
 argv contract (runnable via ``python -m mokume.commands.peptides2protein_qc``):
 

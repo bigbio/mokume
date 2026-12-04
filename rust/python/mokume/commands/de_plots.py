@@ -4,10 +4,8 @@
 The Rust ``features2proteins`` pipeline owns the numbers: it writes the protein
 intensity matrix (``--output``) and one differential-expression (DE) result CSV
 per contrast (``--de-output`` / the path the CLI synthesizes inside the plot
-directory). This script is the thin "copy-py" glue that reproduces the volcano /
-heatmap / PCA plots the Python ``features_to_proteins`` path emits via
-``mokume/pipeline/stages.py`` ``generate_plots`` (lines 2061-2085) and its
-helpers, calling the same shared plotting functions
+directory). This script draws the volcano / heatmap / PCA plots from those
+tables with the shared plotting functions
 ``mokume.plotting.differential_expression.plot_volcano`` / ``plot_heatmap`` /
 ``plot_pca_conditions``.
 

@@ -3,10 +3,8 @@
 
 The Rust ``features2proteins`` pipeline owns the numbers: it writes the protein
 intensity matrix (``--output``) and one differential-expression (DE) result CSV
-per contrast (``--de-output`` / the path the CLI synthesizes). This script is the
-thin "copy-py" glue that reproduces the standalone interactive HTML report the
-Python ``features_to_proteins`` path emits via ``mokume/pipeline/stages.py``
-``generate_interactive_report`` (lines 2087-2129), calling the same shared
+per contrast (``--de-output`` / the path the CLI synthesizes). This script builds
+the standalone interactive HTML report from those tables with the shared
 ``mokume.reports.interactive.generate_de_report``.
 
 Design (matches ``peptides2protein_qc.py`` / ``de_plots.py``: Rust writes

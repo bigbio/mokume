@@ -27,7 +27,7 @@ test-rs:
 build: build-py build-rs  ## Build all packages
 
 build-py:
-	cd rust && pip install -e .
+	cd rust && pip install -e ".[all]"
 
 build-rs:
 	cd rust && cargo build --workspace

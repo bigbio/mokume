@@ -181,8 +181,9 @@ fn estimate_pi0_py(pvalues: Vec<f64>) -> f64 {
     }
 }
 
-/// Parametric ComBat without covariates on a finite feature x sample matrix;
-/// `batch[n]` is the batch code of sample `n`.
+/// Parametric ComBat without covariates on a feature x sample matrix whose
+/// missing cells are `NaN` and stay missing; `batch[n]` is the batch code of
+/// sample `n`.
 #[pyfunction(name = "combat_matrix")]
 fn combat_matrix_py(
     py: Python<'_>,
@@ -193,6 +194,9 @@ fn combat_matrix_py(
         return Err(PyValueError::new_err(
             "every matrix row needs one value per batch code",
         ));
+    }
+    if values.iter().flatten().any(|value| value.is_infinite()) {
+        return Err(PyValueError::new_err("matrix values must be finite or NaN"));
     }
     Ok(py.detach(move || combat(&values, &batch, None, ComBatParams::default())))
 }

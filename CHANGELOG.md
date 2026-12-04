@@ -52,6 +52,9 @@ default distribution. The pure-Python implementation continues as `mokume-py`.
   or a dataset fails, and logs which datasets failed. It still processes the
   remaining datasets; a dataset skipped for too few samples or proteins does not
   count as failed. `mokume.tissuemap(...)` raises `RuntimeError` in these cases.
+- `mokume.tissuemap(...)` can be called again in the same process. The first call
+  imported the `mokume.tissuemap` package, which replaced the function, so a
+  second call such as a run after `generate_config` failed with `TypeError`.
 - `--filter-score` reads the typed `peptide_qvalue`, `precursor_qvalue` and
   `global_qvalue` columns whenever the file has them, also when some rows are
   null; a null value fails the filter. QPX files without these columns still use

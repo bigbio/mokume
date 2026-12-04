@@ -435,6 +435,17 @@ def test_tissuemap_exit_status_follows_the_pipeline(
     assert exc_info.value.code == status
 
 
+def test_tissuemap_wrapper_is_callable_after_the_package_import(tmp_path):
+    """``mokume.tissuemap(...)`` keeps working once ``mokume.tissuemap`` is imported."""
+    mokume = importlib.import_module("mokume")
+    importlib.import_module("mokume.tissuemap.config")
+
+    mokume.tissuemap(generate_config=str(tmp_path / "first.yaml"))
+    mokume.tissuemap(generate_config=str(tmp_path / "second.yaml"))
+
+    assert (tmp_path / "second.yaml").is_file()
+
+
 @pytest.mark.parametrize(
     "content,match",
     [

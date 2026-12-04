@@ -36,8 +36,15 @@ _IMPUTATION_CHOICES = (
     "qrilc",
     "knn",
     "seqknn",
+    "bpca",
+    "gms",
     "impseq",
+    "impseqrob",
     "median",
+    "mean",
+    "most_frequent",
+    "constant",
+    "zero",
 )
 
 

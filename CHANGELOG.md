@@ -44,6 +44,16 @@ computation runs in the Rust kernel; the 0.1.0 Python computation API is removed
   another stored order form one group, named by the smallest observed order.
   TissueMap uses the group instead of `anchor_protein` and keeps
   `anchor_protein` as an annotation column.
+- TissueMap batch correction runs the kernel's ComBat instead of pyCombat on a
+  matrix whose missing cells were filled with the protein median. Each
+  protein's batch effects are estimated from its observed cells, as sva 3.58.0
+  does for missing values, so a protein absent from a whole batch is corrected
+  in the batches that observe it; corrected values differ from pyCombat. A
+  protein whose priors are undefined keeps its measured values.
+- TissueMap fills the PCA input cells that imputation leaves missing, such as
+  those of a sample with no observed value among the embedding proteins, with
+  the protein mean, and `mokume tissuemap --impute-method` accepts every kernel
+  imputation method.
 
 ### Added
 

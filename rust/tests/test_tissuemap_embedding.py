@@ -79,6 +79,27 @@ def test_embedding_mindet_uses_each_samples_protein_distribution():
     np.testing.assert_allclose(result[missing], np.nanquantile(matrix, 0.01, axis=1))
 
 
+def test_embedding_places_a_sample_without_observed_values_at_the_mean():
+    """An all-missing sample cannot be imputed; PCA still gets a finite matrix."""
+    matrix = np.array(
+        [
+            [1.0, 2.0, 3.0],
+            [2.0, np.nan, 4.0],
+            [np.nan, np.nan, np.nan],
+            [3.0, 4.0, 5.0],
+            [2.5, 3.0, 3.5],
+        ]
+    )
+
+    for method in ("mindet", "impseq", "knn"):
+        result = _impute_for_pca(matrix, method, n_neighbors=2)
+
+        assert np.isfinite(result).all(), method
+        np.testing.assert_allclose(
+            result[2], np.delete(result, 2, axis=0).mean(axis=0), rtol=1e-6
+        )
+
+
 def test_pure_mad_pi_uses_observed_values_as_denominator():
     """Missing values are not counted as population-model outliers."""
     matrix = np.array([[0.0], [1.0], [2.0], [np.nan], [np.nan]])

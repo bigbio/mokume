@@ -25,10 +25,14 @@ def _batches_valid(
 
 
 def run_combat(log2_data: np.ndarray, batch_labels: np.ndarray) -> np.ndarray:
-    """Run ComBat, handling NaN by temporary per-protein median fill.
+    """Run ComBat on a matrix with missing values.
 
-    NaN positions are restored after correction so that downstream steps
-    can distinguish truly missing values from corrected values.
+    The kernel estimates each protein's batch effect from its observed cells,
+    so missing cells stay missing and a protein absent from a whole batch is
+    still corrected in the batches that observe it. A protein whose correction
+    is undefined, because a batch it is observed in has too few observations to
+    estimate its priors, keeps its measured values, as in the pipeline's
+    ComBat step.
 
     Parameters
     ----------
@@ -40,23 +44,21 @@ def run_combat(log2_data: np.ndarray, batch_labels: np.ndarray) -> np.ndarray:
     Returns
     -------
     np.ndarray
-        Batch-corrected matrix, same shape, NaN restored.
+        Batch-corrected matrix, same shape and missing cells.
     """
-    # ComBat expects proteins (rows) x samples (columns)
-    mat_t = log2_data.T
-    nan_mask = np.isnan(mat_t)
-
-    # Fill NaN with per-protein (row) median for combat stability
-    row_medians = np.nanmedian(mat_t, axis=1, keepdims=True)
-    row_medians = np.where(np.isnan(row_medians), 0, row_medians)
-    mat_filled = np.where(nan_mask, row_medians, mat_t)
-
     _, batch_codes = np.unique(batch_labels, return_inverse=True)
-    corrected = combat_matrix(mat_filled.tolist(), batch_codes.tolist())
-    result_arr = np.asarray(corrected, dtype=float).T  # back to samples x proteins
-    # Restore original NaN positions
-    result_arr[np.isnan(log2_data)] = np.nan
-    return result_arr
+    # The kernel takes proteins (rows) x samples (columns).
+    corrected = np.asarray(
+        combat_matrix(log2_data.T.tolist(), batch_codes.tolist()), dtype=float
+    ).T
+    undefined = (np.isnan(corrected) & ~np.isnan(log2_data)).any(axis=0)
+    if undefined.any():
+        logger.warning(
+            "ComBat left %d proteins uncorrected: a batch had too few observations",
+            int(undefined.sum()),
+        )
+        corrected[:, undefined] = log2_data[:, undefined]
+    return corrected
 
 
 def batch_correct(

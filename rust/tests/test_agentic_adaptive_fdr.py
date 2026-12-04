@@ -127,3 +127,13 @@ def test_pi0_is_raised_to_the_curve_minimum_when_the_smoother_drops_below_it():
     curve_min = min(float(np.mean(p >= lam) / (1.0 - lam)) for lam in LAMBDAS)
     assert curve_min == pytest.approx(0.2493, abs=1e-3)
     assert _pi0(p) == pytest.approx(curve_min)
+
+
+@pytest.mark.parametrize("pvalues", [[-0.1, 0.05], [0.5, 1.2]])
+def test_pvalues_outside_the_unit_interval_are_rejected(pvalues):
+    """A negative or above-one p-value is invalid input, not a significant call."""
+    for method in ("bh", "bky", "storey"):
+        with pytest.raises(ValueError, match=r"\[0, 1\]"):
+            adjust_pvalues(pvalues, method)
+    with pytest.raises(ValueError, match=r"\[0, 1\]"):
+        estimate_pi0(pvalues)

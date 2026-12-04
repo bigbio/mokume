@@ -141,14 +141,16 @@ fn run_cli_with_pibaq_digest(
 }
 
 /// Adjust p-values with `bh`, or with `bky`/`storey`, which fall back to BH
-/// when the pi0 estimate is unreliable. Non-finite p-values stay NaN. Returns
-/// the adjusted values and the method actually applied.
+/// when the pi0 estimate is unreliable. Non-finite p-values stay NaN; finite
+/// ones must lie in `[0, 1]`. Returns the adjusted values and the method
+/// actually applied.
 #[pyfunction(name = "adjust_pvalues", signature = (pvalues, method, alpha=0.05))]
 fn adjust_pvalues_py(
     pvalues: Vec<f64>,
     method: &str,
     alpha: f64,
 ) -> PyResult<(Vec<f64>, &'static str)> {
+    check_pvalue_range(&pvalues)?;
     let (adjusted, applied) = match method {
         "bh" => (bh_adjust(&pvalues), AppliedFdrMethod::Bh),
         "bky" => adaptive_adjust(&pvalues, AdaptiveFdrMethod::Bky, alpha),
@@ -167,18 +169,30 @@ fn adjust_pvalues_py(
     Ok((adjusted, applied))
 }
 
-/// Storey's pi0 over the finite p-values, or `1.0` when there are none.
+/// Storey's pi0 over the finite p-values, which must lie in `[0, 1]`, or
+/// `1.0` when there are none.
 #[pyfunction(name = "estimate_pi0")]
-fn estimate_pi0_py(pvalues: Vec<f64>) -> f64 {
+fn estimate_pi0_py(pvalues: Vec<f64>) -> PyResult<f64> {
+    check_pvalue_range(&pvalues)?;
     let finite = pvalues
         .into_iter()
         .filter(|value| value.is_finite())
         .collect::<Vec<_>>();
-    if finite.is_empty() {
+    Ok(if finite.is_empty() {
         1.0
     } else {
         estimate_pi0(&finite)
+    })
+}
+
+fn check_pvalue_range(pvalues: &[f64]) -> PyResult<()> {
+    if pvalues
+        .iter()
+        .any(|value| value.is_finite() && !(0.0..=1.0).contains(value))
+    {
+        return Err(PyValueError::new_err("p-values must lie in [0, 1]"));
     }
+    Ok(())
 }
 
 /// Parametric ComBat without covariates on a feature x sample matrix whose

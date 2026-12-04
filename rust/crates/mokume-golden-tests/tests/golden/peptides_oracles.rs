@@ -25,13 +25,10 @@ fn features2peptides_log2_matches_python_oracle() -> Result<(), Box<dyn Error>> 
     Ok(())
 }
 
-// `--keep-shared-peptides` (peptide.py:268-281). On the synth fixture P2 has a
-// single canonical peptide (ONEPEPTK) that fails the fixture's min_unique=2 gate,
-// so the baseline drops it. With keep-shared, Python skips the `unique == 1`
-// filter AND the per-protein min_unique gate, so the P2/ONEPEPTK/run1 cell is
-// kept (999.0). Python oracle (`keep_shared_peptides=True --skip_normalization`,
-// no sdrf) -> 5 rows: the four P1 cells plus P2,ONEPEPTK,run1,1,run1,999.0. The
-// extra P2 row is the non-vacuity proof: the baseline (4 rows) lacks it.
+// `--keep-shared-peptides` bypasses the unique flag filter and the fixture's
+// min_unique=2 gate. The frozen reference from the former Python pipeline
+// (normalization skipped, no SDRF) has the four P1 rows and one P2 row:
+// P2,ONEPEPTK,run1,1,run1,999.0.
 #[test]
 fn features2peptides_keep_shared_peptides_matches_python_oracle() -> Result<(), Box<dyn Error>> {
     let (_tempdir, root) = temp_root()?;
@@ -54,10 +51,10 @@ fn features2peptides_keep_shared_peptides_matches_python_oracle() -> Result<(), 
     Ok(())
 }
 
-// `--save_parquet` (WriteParquetTask). The parquet sibling (extension swapped to
-// `.parquet`) must equal the CSV matrix value-for-value AND match Python's
-// schema: ProteinName/PeptideCanonical = Utf8, SampleID/Condition =
-// Dictionary(Int8, Utf8), BioReplicate = Int32, NormIntensity = Float32.
+// `--save-parquet` writes a sibling with the same values as the CSV and
+// the frozen schema from the former Python export: Utf8 ProteinName and
+// PeptideCanonical, Dictionary(Int8, Utf8) SampleID and Condition, Int32
+// BioReplicate and Float32 NormIntensity.
 #[test]
 fn features2peptides_save_parquet_matches_csv_and_python_schema() -> Result<(), Box<dyn Error>> {
     let (_tempdir, root) = temp_root()?;
@@ -74,7 +71,7 @@ fn features2peptides_save_parquet_matches_csv_and_python_schema() -> Result<(), 
     let pq_path = output.with_extension("parquet");
     let pq = read_peptide_parquet(&pq_path)?;
 
-    // Schema (names, order, dtypes) matches Python's WriteParquetTask exactly.
+    // Verify the frozen column names, order and types.
     assert_eq!(
         pq.column_names,
         vec![
@@ -116,15 +113,11 @@ fn features2peptides_save_parquet_matches_csv_and_python_schema() -> Result<(), 
     Ok(())
 }
 
-// `--aggregation_level run` (sum_peptidoform_intensities run branch). On the
-// no-SDRF synth fixture each sample maps 1:1 to a run, so the NormIntensity
-// matrix is identical to the sample-level oracle (200/250/400/300) but the CSV
-// gains `Run` and `TechReplicate` columns (TechReplicate = 1: "run1"/"run2" are
-// neither underscore-suffixed integers nor plain integers, so Python's
-// per-sample run-index fallback yields 1 for a single-run sample). Python oracle
-// (`aggregation_level="run" --skip_normalization`, no sdrf) confirms the
-// 7-column header and Run = run_file_name. The extra columns are the non-vacuity
-// proof against the sample-level (6-column) path.
+// With `--aggregation-level run` and no SDRF, each fixture sample maps to
+// one run. The frozen reference from the former Python pipeline skips
+// normalization. It retains the sample-level NormIntensity values
+// (200/250/400/300) and adds `Run` and `TechReplicate`, using the run file
+// name and a technical replicate of 1 for both runs.
 #[test]
 fn features2peptides_aggregation_level_run_matches_python_oracle() -> Result<(), Box<dyn Error>> {
     let (_tempdir, root) = temp_root()?;
@@ -167,9 +160,9 @@ fn features2peptides_aggregation_level_run_matches_python_oracle() -> Result<(),
     Ok(())
 }
 
-// `--aggregation_level run --save_parquet`: the run-mode parquet appends `Run`
-// (Utf8) and `TechReplicate` (Int64) before `NormIntensity`, matching Python's
-// run-level WriteParquetTask schema, and its values equal the run-level CSV.
+// `--aggregation-level run --save-parquet` matches the run-level CSV
+// values and the frozen former Python export schema. `Run` (Utf8) and
+// `TechReplicate` (Int64) appear before `NormIntensity`.
 #[test]
 fn features2peptides_aggregation_run_parquet_matches_python_schema() -> Result<(), Box<dyn Error>> {
     let (_tempdir, root) = temp_root()?;
@@ -245,7 +238,8 @@ fn features2peptides_rejects_dataset_level_sample_normalization() -> Result<(), 
 // `features2peptides_skip_normalization_matches_python_oracle`, but with the
 // default run=median / sample=globalMedian normalization. The run/sample factor
 // pipeline that backs `features2proteins` is reused; this proves it also drives
-// `features2peptides`. Python oracle (run=median, sample=globalMedian, no sdrf):
+// `features2peptides`. Frozen values from the former Python pipeline
+// (run=median, sample=globalMedian, no SDRF):
 //   P1,APEPTIDECK,run2 -> 300.0   P1,PEPTIDEAK,run2 -> 225.0
 //   P1,APEPTIDECK,run1 -> 300.0   P1,PEPTIDEAK,run1 -> 375.0
 // These differ from the un-normalized matrix (200/250/400/300), so the assert
@@ -271,13 +265,13 @@ fn features2peptides_normalization_matches_python_oracle() -> Result<(), Box<dyn
     Ok(())
 }
 
-// Stage 1a (`--remove_ids`). Fixture: P1 (two canonical peptides, kept) and P9
+// `--remove-ids` fixture with P1 (two canonical peptides, kept) and P9
 // (two canonical peptides, both removed by the ID file listing "P9"). The IDs
-// file has a trailing blank line, exercising the blank-line skip. Python oracle
-// (`--remove_ids ids.txt --skip_normalization`, no sdrf):
+// file has a trailing blank line. Frozen values from the former Python
+// pipeline with ID exclusion, normalization skipped and no SDRF:
 //   P1,APEPTIDECK,run2 -> 400   P1,PEPTIDEAK,run2 -> 300
 //   P1,APEPTIDECK,run1 -> 200   P1,PEPTIDEAK,run1 -> 250
-// (no P9 rows; baseline without --remove_ids keeps two extra P9 rows).
+// The unfiltered reference also has two P9 rows.
 #[test]
 fn features2peptides_remove_ids_matches_python_oracle() -> Result<(), Box<dyn Error>> {
     let (_tempdir, root) = temp_root()?;
@@ -320,13 +314,11 @@ fn features2peptides_remove_ids_matches_python_oracle() -> Result<(), Box<dyn Er
     Ok(())
 }
 
-// Stage 1b (`--remove_low_frequency_peptides`). Fixture: P1 with three peptides
-// across six runs. PEPTIDEAK and STABLE2PEPTK appear in all six runs (count 6);
-// RAREPEPTK appears in only run1 (count 1). Threshold = 0.2 * 6 = 1.2, so
-// RAREPEPTK (count 1 < 1.2) is removed while the others are kept. Python oracle
-// (`--remove_low_frequency_peptides --skip_normalization`, no sdrf) drops the
-// single RAREPEPTK/run1 cell (12 rows kept; baseline keeps 13). min_unique=2 is
-// satisfied per run by PEPTIDEAK + STABLE2PEPTK.
+// `--remove-low-frequency-peptides` fixture with three peptides in six runs.
+// The frozen reference from the former Python pipeline uses no SDRF and
+// skips normalization. It drops RAREPEPTK/run1 because the peptide appears
+// in one run and the threshold is 1.2. The two peptides seen in every run
+// pass min_unique=2, leaving twelve rows.
 #[test]
 fn features2peptides_remove_low_frequency_peptides_matches_python_oracle()
 -> Result<(), Box<dyn Error>> {

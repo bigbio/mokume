@@ -209,8 +209,8 @@ would no longer represent an integer evidence count.
 | `--batch-mean-only` | off | Only adjust batch means |
 | `--batch-ref` | none | Original sample-prefix or SDRF-column batch label |
 
-ComBat is a native Rust implementation, oracle-verified against inmoose
-(parametric ~1e-6, covariate / non-parametric / `ref_batch` / `mean_only`
+ComBat is a native Rust implementation, checked against Bioconductor sva 3.58.0
+(within 1e-9; covariate / non-parametric / `ref_batch` / `mean_only`
 paths included). Numeric covariates keep their values, while nominal covariates
 use k-1 one-hot indicators. It runs on proteins with no missing cells; the rest
 are kept uncorrected. Invalid batch layouts and an empty complete-protein subset
@@ -227,10 +227,6 @@ are errors rather than successful uncorrected outputs.
 | `--impute-n-neighbors` | 5 | Number of neighbours for KNN/SeqKNN |
 
 Imputation runs in log2 space (the matrix is transformed before imputation and back to linear afterwards) so that censored-aware methods like MinProb/MinDet/QRILC behave correctly. The imputation step is applied after coverage filtering and before batch correction in the pipeline.
-
-`missforest` is intentionally absent from this Rust compute command because it
-wraps scikit-learn. Install `mokume[analysis]` and call the wheel's Python
-`mokume.impute` API when that method is required.
 
 ### Differential Expression
 
@@ -536,7 +532,7 @@ mokume correct-batches [OPTIONS]
 | `--sep` | `\t` | Field separator |
 | `--export-anndata` | off | Export to AnnData h5ad |
 
-ComBat here is the native Rust implementation, oracle-verified against inmoose.
+ComBat here is the native Rust implementation, checked against Bioconductor sva 3.58.0.
 The combined protein × sample matrix must be complete and finite; structural
 gaps, blanks, `NaN`, and infinities fail instead of being silently filled with
 zero. Explicit numeric zero remains a valid observation. The `.h5ad` written by

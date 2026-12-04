@@ -14,14 +14,12 @@ pub(crate) struct IntermediateExports {
     pub(crate) rows: PeptideExport,
 }
 
-/// `RazorPeptideFilter` mode (Python `preprocessing/filters/protein.py:334-378`).
+/// How to handle razor peptides in the export.
 /// A razor peptide is a canonical mapping to more than one protein within a
 /// sample (the pipeline runs per-sample). `Keep` is the no-op default; `Remove`
 /// drops every row of a razor peptide; `AssignToTop` keeps only the rows of the
-/// protein with the most unique peptides in the sample, breaking ties by
-/// first-appearance order (the protein seen earliest in parquet row order wins),
-/// mirroring Python `protein.py:358-378` (pandas `unique()` order + `max`'s
-/// keep-first tie-break).
+/// protein with the most unique peptides in the sample. Ties go to the
+/// protein seen first in parquet row order.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum RazorHandling {
     #[default]
@@ -49,19 +47,14 @@ pub(crate) struct PeptideExport {
     pub(crate) context_ids: HashMap<(u32, u32, Option<u32>, i64), u32>,
     pub(crate) context_labels: StringIdRegistry<u32>,
     /// When set, the export keys on `(Run, TechReplicate)` in addition to the
-    /// sample, reproducing Python `aggregation_level == "run"`. Off (sample
-    /// level) for the `features2proteins --export-peptides` path, which never
-    /// requests run granularity.
+    /// sample. `features2proteins --export-peptides` always uses sample keys.
     pub(crate) run_mode: bool,
-    /// `RazorPeptideFilter` handling (Python protein.py:334-378), applied at
-    /// materialization after the `min_unique` gate (Python orders MinPeptide
-    /// before Razor). `Keep` for the `features2proteins --export-peptides` path.
+    /// Razor-peptide handling after the `min_unique` gate. `Keep` for
+    /// `features2proteins --export-peptides`.
     pub(crate) razor_handling: RazorHandling,
     /// First-appearance order of `ProteinName` per `(sample, canonical)`, used
-    /// only by `RazorHandling::AssignToTop` to break ties the same way Python's
-    /// `max(group[ProteinName].unique(), key=...)` does (pandas `unique()`
-    /// preserves first-occurrence order, and `max` keeps the first maximum). The
-    /// `rows` map is a `HashMap`, so it cannot recover this order; `push` is
+    /// by `RazorHandling::AssignToTop` to break ties. The `rows` map is a
+    /// `HashMap` and does not preserve this order. `push` is
     /// called in parquet row order, so we record the order here as rows arrive.
     /// Populated only when `razor_handling == AssignToTop`, leaving the other
     /// modes' push path untouched.
@@ -139,7 +132,7 @@ pub(crate) struct IntermediateMeasurement<'a> {
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct PeptideExportOptions {
     pub(crate) log2: bool,
-    /// Additional parquet sibling to write (Python `--save_parquet`).
+    /// Also write a parquet sibling (`--save-parquet`).
     pub(crate) save_parquet: bool,
 }
 
@@ -202,7 +195,7 @@ impl IntermediateExports {
             .rows
             .ordered_keys(allowed_cells, low_frequency_peptides, names);
         // Both exports keep the same keys and columns. Dataset-level
-        // normalization drops BioReplicate/Condition, as in Python's melt.
+        // normalization drops BioReplicate and Condition.
         let omit_replicate_condition = dataset_normalized.is_some();
         for (path, unnormalized, normalized) in [
             (
@@ -229,8 +222,7 @@ impl IntermediateExports {
     }
 }
 
-/// Derive the parquet sibling of the CSV output path, mirroring Python's
-/// `WriteParquetTask`, which does `os.path.splitext(output)[0] + ".parquet"`.
+/// Replace the CSV output extension with `.parquet`.
 fn parquet_sibling(path: &Path) -> PathBuf {
     path.with_extension("parquet")
 }

@@ -113,13 +113,8 @@ const fn residue_mono_mass(residue: char) -> Option<f64> {
 }
 
 /// Monoisotopic molecular weight of a protein sequence, matching the pyOpenMS
-/// `AASequence.fromString(seq).getMonoWeight()` value the Python piBAQ TPA path
-/// reads via `digest_fasta_full(..., compute_mw=True)`. The accumulation order
-/// (water first, then residues left to right) mirrors how OpenMS sums the
-/// empirical formula so the result is bit-for-bit comparable within 1e-9 for
-/// the peptide/protein lengths this path handles. Residues outside the
-/// 20 standard amino acids are skipped, consistent with the upstream
-/// `_strip_nonstandard_aa` applied before the digest.
+/// `AASequence.fromString(seq).getMonoWeight()` convention. Start with water
+/// mass, then add each of the 20 standard residues' masses in sequence order.
 pub(crate) fn protein_mono_weight(sequence: &str) -> f64 {
     let mut total = WATER_MONO_MASS;
     for residue in sequence.chars() {

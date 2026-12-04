@@ -101,8 +101,8 @@ pub(crate) fn run_synthetic_quantification_with(
 }
 
 /// Two canonical peptides where one (PEPTIDEK) is observed at two charge states
-/// (z2 with a duplicate run, plus z3). Mirrors the Python loader: max per ion
-/// across runs, then sum charges into the canonical peptide, before the
+/// (z2 with a duplicate run, plus z3). Take the maximum per ion across
+/// runs, then sum charges into the canonical peptide before the
 /// per-method rollup. Canonical values for (P50, sample-1): PEPTIDEK = max(100,
 /// 80) + 40 = 140, ANOTHERK = 30.
 pub(crate) fn run_canonical_collapse_quantification(
@@ -227,7 +227,7 @@ pub(crate) fn run_ratio_multiplex_quantification() -> Result<CsvTable, Box<dyn E
     let output = root.join("ratio_mplex.protein.csv");
 
     // Two peptides per protein (passes min_unique_peptides=2), two plexes with a
-    // pooled reference channel each. Matches the Python oracle dataset exactly.
+    // pooled reference channel each. Input for the frozen ratio reference.
     write_qpx_rows(
         &parquet,
         &[
@@ -516,7 +516,7 @@ pub(crate) fn run_quantile_cross_distribution_normalization() -> Result<CsvTable
 }
 
 /// LOESS over the 3-row cross-distribution matrix. With < 10 valid MA points
-/// LOESS reports "0 samples corrected" (identity), matching Python.
+/// LOESS reports "0 samples corrected" (identity).
 pub(crate) fn run_loess_cross_distribution_normalization() -> Result<CsvTable, Box<dyn Error>> {
     run_named_cross_distribution_normalization("loess")
 }
@@ -553,7 +553,7 @@ pub(crate) fn run_named_cross_distribution_normalization(
 
 /// RLR over a 6-row cross-distribution matrix. RLR fits a robust line per sample
 /// against the per-row median with no minimum-row guard, so all 6 rows
-/// participate and the real algorithm runs. Oracle from the Python reference.
+/// participate in the fit. Input for the frozen RLR reference.
 pub(crate) fn run_rlr_cross_distribution_normalization() -> Result<CsvTable, Box<dyn Error>> {
     let (_tempdir, root) = temp_root()?;
     create_dir_all(&root)?;
@@ -590,8 +590,8 @@ pub(crate) fn run_rlr_cross_distribution_normalization() -> Result<CsvTable, Box
 
 /// Twelve distinct peptides (>=7 aa, end in K/R), one per protein P70..P81. With
 /// `min_unique_peptides = 1` and Sum quantification the pipeline's (protein x
-/// sample) wide matrix equals these intensities exactly, so it is the same matrix
-/// the Python normalizers are fitted on. Twelve rows clears every fallback
+/// sample) wide matrix equals these intensities, as in the frozen fixtures.
+/// Twelve rows clear every fallback
 /// threshold (including LOESS >=10 MA points), exercising
 /// the real shift/smoothing math.
 pub(crate) const SAMPLE_NORM_PEPTIDES: [&str; 12] = [
@@ -662,7 +662,7 @@ pub(crate) fn run_sample_normalization_real_path(
 // peptide is observed at charge z2 and z3 in both samples (run1 -> sample-1,
 // run2 -> sample-2). This is what makes the centering value-set non-degenerate:
 //   * raw features per sample = 48 (the OLD, buggy ingest-time center used these),
-//   * summed-canonical peptides per sample = 24 (what Python centers on),
+//   * summed-canonical peptides per sample = 24 (the centering input),
 //   * proteins after Sum rollup = 12.
 // Their per-sample log2 medians/means differ, so a center taken on the wrong set
 // produces a different per-sample scalar and the protein matrix diverges. The

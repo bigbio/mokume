@@ -4,17 +4,9 @@ use crate::peptide_normalization::tmm::finite_median;
 use crate::state::CellKey;
 use crate::{HashMap, HashSet, PeptideId, SampleId};
 
-/// Robust Linear Regression (RLR) sample normalization, mirroring NormalyzerDE
-/// (Chawade et al., 2014) as implemented by Python `RlrNormalizer`.
-///
-/// `stages.apply_rlr` constructs `RlrNormalizer(log_transform=False)` and calls
-/// it through `_apply_dataset_normalizer(..., log_space=False)`. With
-/// `log_transform=False` the normalizer log2s the input itself (dropping
-/// non-positive values), fits per sample, divides out the fit in log2 space,
-/// and returns `2 ** result` — so the pipeline's outer `log_space=False` means
-/// the wide matrix handed in is *linear* and the output is *linear*. We
-/// therefore reproduce the whole transform in log2 space internally and
-/// exponentiate at the end, exactly like the Python class.
+/// Robust linear regression (RLR) sample normalization as in NormalyzerDE
+/// (Chawade et al., 2014). Fit and correct in log2 space, then return
+/// linear intensities.
 ///
 /// Per sample, an M-estimator (Huber) robust regression is fitted between the
 /// sample's log2 intensities `y` and the per-row log2 median `reference`
@@ -36,9 +28,8 @@ pub(crate) fn apply_rlr_to_peptide_cells(
     peptide_to_canonical: &HashMap<PeptideId, PeptideId>,
 ) {
     // (1) Collapse each allowed cell's peptidoforms to canonical peptides by
-    // SUM, then log2 the strictly-positive sums (Python drops non-positive
-    // values before `np.log2`). Rows of the wide matrix are (protein,
-    // canonical); columns are samples.
+    // summing, then take log2 of the positive sums. Rows are protein and
+    // canonical peptide pairs. Columns are samples.
     let log2_cells = log2_canonical_cells(cells, allowed_cells, peptide_to_canonical);
     let reference = rlr_reference(&log2_cells);
     let fits = rlr_fit_columns(&log2_cells, &reference);
@@ -68,9 +59,8 @@ pub(crate) fn apply_rlr_to_peptide_cells(
 /// Reproduces `sm.RLM(y, sm.add_constant(reference), M=HuberT()).fit()` with
 /// statsmodels defaults. Returns the identity fit `(0.0, 1.0)` when fewer than
 /// five valid points are available, when the design is singular, or when the
-/// fitted slope is non-finite or `|slope| < 1e-6` — mirroring the Python
-/// `_fit_sample` guards. With identity, `(y - 0) / 1 == y`, so the column is
-/// left unchanged.
+/// fitted slope is non-finite or `|slope| < 1e-6`. The identity fit leaves
+/// the column unchanged.
 fn fit_rlr_sample(reference: &[f64], y: &[f64]) -> (f64, f64) {
     let n = reference.len();
     if n < 5 || y.len() != n {
@@ -219,9 +209,8 @@ fn rlr_fit_columns(
     reference: &HashMap<QuantilePeptideKey, f64>,
 ) -> HashMap<SampleId, (f64, f64)> {
     // (3) Fit (intercept, slope) per sample via Huber IRLS against the
-    // reference, then transform each value as (y - intercept) / slope. The
-    // identity fit (0, 1) leaves the column untouched, matching the Python
-    // guards (< 5 valid points, non-finite / near-zero slope, fit failure).
+    // reference, then transform each value as (y - intercept) / slope.
+    // The identity fit (0, 1) leaves the column unchanged.
     let mut samples = log2_cells
         .keys()
         .map(|cell| cell.sample)

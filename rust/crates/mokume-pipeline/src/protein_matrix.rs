@@ -240,9 +240,9 @@ impl ProteinMatrix {
                 "imputation matrix contains an infinite intensity",
             ));
         }
-        // Match the Python pipeline, which imputes in log2 space and converts
-        // back to linear: positive finite values are log2-transformed, missing
-        // and non-positive values stay missing, and infinities are rejected.
+        // Impute in log2 space. Log2-transform positive finite linear values
+        // and convert back after imputation. Non-positive linear values are
+        // treated as missing, and infinite inputs are rejected.
         let fills = imputed_values(config, &proteins, &samples, |protein, sample| {
             self.value(protein, sample)
                 .filter(|value| value.is_finite() && *value > 0.0)
@@ -306,14 +306,8 @@ impl ProteinMatrix {
         samples: &[(SampleId, &str)],
         missing_fill: Option<f64>,
     ) -> Vec<String> {
-        // Per-column fill for cells with no observed (positive, finite) value.
-        // Mirrors Python's `pivot_table(fill_value=0)` over the observed samples:
-        // the additive methods (sum / intensity / peptide_count / spectral_count /
-        // directlfq) write `0` for a missing cell, the average/ratio methods
-        // (median / topn / abd / maxlfq / ratio) leave it empty (NaN). A sample
-        // with no observations at all stays empty even for the additive methods,
-        // because Python's pivot never densifies it (it is re-added as a NaN
-        // column), not 0.
+        // Fill missing cells with the configured value in observed samples
+        // only. Samples without observations are exported as blank columns.
         let observed = self.observed_samples();
         samples
             .iter()
@@ -353,10 +347,8 @@ impl ProteinMatrix {
         Ok(())
     }
 
-    /// Samples carrying at least one observed (finite, strictly positive) value.
-    /// These are the columns Python's `pivot_table(fill_value=0)` densifies; a
-    /// sample absent from this set has no observations and stays empty even for the
-    /// additive (0-fill) methods.
+    /// Samples with at least one observed value. Missing-cell fill applies
+    /// only to these columns.
     fn observed_samples(&self) -> HashSet<SampleId> {
         let mut observed = HashSet::new();
         match &self.values {

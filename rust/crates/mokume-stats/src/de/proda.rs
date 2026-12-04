@@ -12,24 +12,21 @@ use super::rots::SplitMix64;
 use super::special::{f_logpdf, norm_cdf, norm_logcdf, norm_logpdf, norm_logsf, norm_sf, t_logpdf};
 use super::student_t::student_t_sf;
 
-/// A floor mirroring `np.maximum(np.abs(zeta), 1e-100)` (proda.py:40).
+/// Lower bound on the absolute dropout-curve scale.
 const ZETA_FLOOR: f64 = 1e-100;
-/// `loc_df` default for the location-prior Student-t (proda.py:178).
+/// Degrees of freedom of the Student-t location prior.
 const LOC_DF: f64 = 3.0;
 /// Number of design columns for the two-group contrast (intercept-per-group).
 const N_COEF: usize = 2;
 
-/// proda.py:36 `_invprobit` — dropout / observation probability matching R
-/// `proDA:::invprobit`. The branch on `sign(zeta)` selects which tail of the
+/// Dropout or observation probability following `proDA:::invprobit`.
+/// The branch on `sign(zeta)` selects which tail of the
 /// standard normal applies; `log` toggles log-space and `oneminus` flips
 /// observation vs. dropout probability.
 fn invprobit(x: f64, rho: f64, zeta: f64, log: bool, oneminus: bool) -> f64 {
     let denom = zeta.abs().max(ZETA_FLOOR);
     let z = (x - rho) / denom;
-    // proda.py:39 `np.nansum(np.sign(zeta)) < 0`: for a scalar zeta this is just
-    // `sign(zeta) < 0`, i.e. zeta < 0.
     if zeta < 0.0 {
-        // proda.py:41-45 (zeta < 0 branch).
         if oneminus {
             if log { norm_logcdf(z) } else { norm_cdf(z) }
         } else if log {
@@ -38,7 +35,6 @@ fn invprobit(x: f64, rho: f64, zeta: f64, log: bool, oneminus: bool) -> f64 {
             norm_sf(z)
         }
     } else {
-        // proda.py:46-51 (zeta >= 0 branch).
         if oneminus {
             if log { norm_logsf(z) } else { norm_sf(z) }
         } else if log {
@@ -49,7 +45,7 @@ fn invprobit(x: f64, rho: f64, zeta: f64, log: bool, oneminus: bool) -> f64 {
     }
 }
 
-/// proda.py:54 `_trimmed_mean` — `mean(sort(finite)[lo:hi])` with
+/// Trimmed mean `mean(sort(finite)[lo:hi])` with
 /// `lo = floor(n * trim)`, `hi = n - lo`. Empty input yields 0.0.
 fn trimmed_mean(values: &[f64], trim: f64) -> f64 {
     let mut finite: Vec<f64> = values.iter().copied().filter(|v| v.is_finite()).collect();
@@ -76,8 +72,8 @@ struct OlsFit {
     df: Vec<f64>,
 }
 
-/// proda.py:489 `_ols_per_protein` — OLS fit per protein on the (NaN-free)
-/// imputed matrix. `pred = X beta`, `pred_var[i,j] = (X_j XtXi X_j^T) * s2_i`,
+/// Fit OLS per protein on the imputed matrix.
+/// `pred = X beta`, `pred_var[i,j] = (X_j XtXi X_j^T) * s2_i`,
 /// `s2 = RSS / max(n - p, 1)`, `df = max(n - p, 1)`.
 fn ols_per_protein(mat: &[Vec<f64>], x: &Design) -> OlsFit {
     let n_prot = mat.len();
@@ -119,7 +115,7 @@ fn ols_per_protein(mat: &[Vec<f64>], x: &Design) -> OlsFit {
     }
 }
 
-/// proda.py:114 `_location_prior`. Estimates `(mu0, sigma20)` for the location
+/// Estimates `(mu0, sigma20)` for the location
 /// prior via the fixed-point objective solved with R-compatible uniroot when it
 /// changes sign on `[0, 1000]`, else the closed-form mean of `p^2`.
 fn location_prior(
@@ -132,7 +128,8 @@ fn location_prior(
     let pred_var_unreg = pred_var_unreg.unwrap_or(pred_var_reg);
     let mu0 = trimmed_mean(&flatten(pred_reg), 0.2);
 
-    // pred_flat = where(isnan(pu), pr, pu); pv_flat likewise (proda.py:125-126).
+    // Use regularized predictions and variances where the unregularized
+    // fit is missing.
     let mut p = Vec::new();
     let mut pv = Vec::new();
     for i in 0..pred_reg.len() {
@@ -143,7 +140,8 @@ fn location_prior(
             let pvu = pred_var_unreg[i][j];
             let pred_flat = if pu.is_nan() { pr } else { pu };
             let pv_flat = if pu.is_nan() { pvr } else { pvu };
-            // above = pr > mu0 (proda.py:127); `p` is built from pred_flat - mu0.
+            // Select by the regularized prediction regardless of the source
+            // of `p`.
             if pr > mu0 {
                 p.push(pred_flat - mu0);
                 pv.push(pv_flat);
@@ -182,13 +180,13 @@ fn location_prior(
     (mu0, sigma20.max(1e-10))
 }
 
-/// proda.py:142 fallback `sum(p^2) / max(len(p), 1)`.
+/// Fallback variance: `sum(p^2) / max(len(p), 1)`.
 fn fallback_sigma20(p: &[f64]) -> f64 {
     let sum: f64 = p.iter().map(|v| v * v).sum();
     sum / (p.len().max(1)) as f64
 }
 
-/// proda.py:148 `_variance_prior`. Empirical-Bayes `(tau20, df0)` by minimizing
+/// Estimate empirical-Bayes `(tau20, df0)` by minimizing
 /// the F-distribution negative log-likelihood with [`r_nelder_mead`]. Filters to
 /// finite, positive `(s2, df)` pairs; returns `(1.0, 1.0)` if fewer than two.
 fn variance_prior(s2_arr: &[f64], df_arr: &[f64]) -> (f64, f64) {
@@ -223,9 +221,9 @@ fn variance_prior(s2_arr: &[f64], df_arr: &[f64]) -> (f64, f64) {
     (tau20, df0)
 }
 
-/// proda.py:66 `_fit_dropout_curves`. Per-sample sigmoidal dropout curve
-/// `(rho, zeta)` fit by [`r_nelder_mead`] on the `_neg_ll` of proda.py:87. Samples
-/// with no missing values keep `NaN` rho/zeta (no dropout to fit).
+/// Fit a sigmoidal dropout curve `(rho, zeta)` per sample by minimizing
+/// [`dropout_neg_ll`] with [`r_nelder_mead`]. Samples with no missing values
+/// keep `NaN` for both parameters.
 fn fit_dropout_curves(
     y: &[Vec<f64>],
     x: &Design,
@@ -275,7 +273,7 @@ fn fit_dropout_curves(
     (rho, zeta)
 }
 
-/// proda.py:87 `_neg_ll` inside `_fit_dropout_curves`.
+/// Negative log-likelihood for a sample's dropout curve.
 fn dropout_neg_ll(
     par: &[f64],
     yo: &[f64],

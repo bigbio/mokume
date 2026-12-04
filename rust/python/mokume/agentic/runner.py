@@ -11,7 +11,6 @@ import numpy as np
 import pandas as pd
 
 from mokume.core.logger import get_logger
-from mokume.imputation.missforest import impute_missforest
 
 _MOKUME = importlib.import_module("mokume")
 differential_expression = getattr(_MOKUME, "differential_expression")
@@ -101,25 +100,12 @@ def _apply_imputation(
     method: str,
     threads: int,
 ) -> pd.DataFrame:
-    """Apply Rust imputation, using the documented missForest fallback."""
+    """Apply Rust imputation."""
     protein_col = protein_df.columns[0]
     matrix = protein_df.set_index(protein_col)
     values = matrix.to_numpy(dtype=float)
     if np.isinf(values).any():
         raise ValueError("Protein matrix contains an infinite intensity")
-
-    if method == "missforest":
-        empty_cols = matrix.columns[matrix.isna().all()]
-        workable = matrix.drop(columns=empty_cols)
-        if workable.empty:
-            return protein_df.copy()
-        log2_matrix = np.log2(workable.where(workable > 0))
-        imputed = impute_missforest(log2_matrix, n_jobs=threads)
-        with np.errstate(over="raise", invalid="raise"):
-            imputed = np.exp2(imputed)
-        if len(empty_cols):
-            imputed = imputed.join(matrix[empty_cols])[matrix.columns]
-        return imputed.reset_index()
 
     imputed = impute_matrix(_optional_values(matrix), method, threads=threads)
     return _matrix_frame(protein_df, imputed)

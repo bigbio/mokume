@@ -94,7 +94,7 @@ sample 层与 matrix 层则做同一件事(拉平样本之间)、只是层级不
 
 CLI 使用“是否显式传入”的参数来源信息区分默认值和用户请求; API 层也在运行前检查方法作用域,并拒绝不适用于所选方法的显式配置。
 
-此外 run 归一化在无技术重复时是空操作(`stages.py:440`、`:587`、`:683` 三处都以 `technical_repetitions > 1` 为条件),即对许多数据集,"被冻结的 run-norm 轴"根本不是一条真轴。
+此外 run 归一化在无技术重复时是空操作(`mokume-normalization/src/run.rs` 的 `run_normalization_transforms` 只给有多个 run 的样本生成变换;已删除的 Python `stages.py` 同样以 `technical_repetitions > 1` 为条件),即对许多数据集,"被冻结的 run-norm 轴"根本不是一条真轴。
 
 **结论:当前 config 已是经过作用域验证的执行意图,矩阵仍是最终计算事实。** 如果未来把 config 序列化为 provenance,仍应记录 resolved/effective 值与实际路由;本轮按既定决定不新增 provenance 边车。
 

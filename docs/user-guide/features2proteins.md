@@ -340,9 +340,8 @@ It is unavailable for DirectLFQ, Ratio, peptide-count, and spectral-count.
 !!! note "Dataset-level normalizers"
     `quantile`, `median-center`, `mean-center`, `rlr`, `loess`, and `tmm` are
     dataset-level normalizers applied after peptide aggregation, all native in
-    the Rust kernel. `tmm` (Trimmed Mean of M-values,
-    `mokume.normalization.tmm.TMMNormalizer`) is robust to composition bias from
-    highly abundant proteins.
+    the Rust kernel. `tmm` (Trimmed Mean of M-values) is robust to composition
+    bias from highly abundant proteins.
 
     MaxLFQ accepts `quantile` and `hierarchical` as dataset-level methods,
     applied to its peptide species, and piBAQ accepts `quantile`; requesting
@@ -432,7 +431,7 @@ mokume quantify features2proteins \
 
 ## Batch Correction
 
-ComBat runs as a native Rust kernel (oracle-verified vs inmoose), so no extra dependency is needed.
+ComBat runs as a native Rust kernel (checked against Bioconductor sva), so no extra dependency is needed.
 
 === "CLI"
 
@@ -637,17 +636,6 @@ Imputation tuning options are method-scoped: quantile applies to MinDet/MinProb,
 tune sigma and seed to MinProb/QRILC, and neighbour count to KNN/SeqKNN.
 Passing them to another method is rejected.
 
-!!! warning "`missforest` is Python analysis periphery"
-    `missforest` is not offered by the Rust compute command because it wraps
-    scikit-learn. Install the Rust-backed wheel's `analysis` dependencies and
-    call the Python API:
-
-    ```python
-    import mokume
-
-    mokume.impute("proteins.csv", method="missforest", output="imputed.csv")
-    ```
-
 ## Plots and Reports
 
 Plotting and the interactive HTML report are **not** part of the `features2proteins`
@@ -700,7 +688,6 @@ mokume quantify features2proteins \
 MaxLFQ supports peptide export with its default hierarchical normalization and
 with quantile normalization. The export sums the normalized modification/charge
 species actually used by MaxLFQ into protein × canonical peptide × sample rows.
-Python's MaxLFQ export retains the individual species instead.
 
 The Rust CLI also provides two diagnostic exports:
 

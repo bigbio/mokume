@@ -1,11 +1,9 @@
 //! Writer for the `features2peptides --save_parquet` peptide intensity matrix.
 //!
-//! Mirrors Python `mokume.core.write_queue.WriteParquetTask`, which serialises
-//! the exact `dataset_df` that `WriteCSVTask` also writes (the
-//! `sum_peptidoform_intensities` output). The Arrow schema reproduces what
-//! `pa.Schema.from_pandas` infers from that frame:
+//! The parquet output contains the same peptide intensity rows as the
+//! CSV output. The sample-level Arrow schema is:
 //!   * `ProteinName`, `PeptideCanonical`: `string`,
-//!   * `SampleID`, `Condition`: `dictionary<int8, string>` (pandas Categorical),
+//!   * `SampleID`, `Condition`: `dictionary<int8, string>`,
 //!   * `BioReplicate`: `int32`,
 //!   * `NormIntensity`: `float` (float32).
 //!
@@ -30,17 +28,17 @@ use mokume_core::{MokumeError, Result};
 use parquet::arrow::ArrowWriter;
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 
-/// Column header for the protein identifier (Python `PROTEIN_NAME`).
+/// Column header for the protein identifier.
 const PROTEIN_NAME: &str = "ProteinName";
-/// Preferred peptide-sequence column (Python `PEPTIDE_CANONICAL`).
+/// Preferred peptide-sequence column.
 const PEPTIDE_CANONICAL: &str = "PeptideCanonical";
-/// Fallback peptide-sequence column (Python `PEPTIDE_SEQUENCE`).
+/// Fallback peptide-sequence column.
 const PEPTIDE_SEQUENCE: &str = "PeptideSequence";
-/// Column header for the sample identifier (Python `SAMPLE_ID`).
+/// Column header for the sample identifier.
 const SAMPLE_ID: &str = "SampleID";
-/// Optional condition column (Python `CONDITION`).
+/// Optional condition column.
 const CONDITION: &str = "Condition";
-/// Column header for the normalized intensity (Python `NORM_INTENSITY`).
+/// Column header for the normalized intensity.
 const NORM_INTENSITY: &str = "NormIntensity";
 
 /// One row of the peptide intensity matrix shared by the CSV and parquet
@@ -60,10 +58,9 @@ pub struct PeptideParquetRow {
 }
 
 /// One raw row read from a peptide-matrix parquet, before the `peptides2protein`
-/// intensity filtering / condition-default logic is applied. Mirrors what
-/// `pd.read_parquet` yields per row: present cells carry values, null cells are
-/// `None`. The caller applies the same `dropna` + `> 0` filter and `"Empty"`
-/// condition default as the CSV path so both inputs behave identically.
+/// intensity filter and condition default are applied. Null cells are `None`.
+/// The caller handles positive intensities and the `"Empty"` condition default
+/// the same way as for CSV input.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RawPeptideRow {
     pub protein: String,
@@ -84,16 +81,14 @@ pub struct RawPeptideTable {
     pub has_peptide: bool,
 }
 
-/// Read a peptide-level matrix from a parquet file, mirroring Python's
-/// `pd.read_parquet` on the `peptides2protein` input. Required columns are
-/// `ProteinName`, `SampleID` and `NormIntensity`; the peptide column is
+/// Read a peptide-level matrix from a parquet file. Required columns are
+/// `ProteinName`, `SampleID` and `NormIntensity`. The peptide column is
 /// `PeptideCanonical` (preferred) or `PeptideSequence`; `Condition` is optional.
 ///
-/// `SampleID` and `Condition` are dictionary-encoded (pandas `Categorical`) when
-/// mokume itself wrote the parquet, so string extraction transparently decodes
-/// `Dictionary(int*, Utf8)` as well as plain `Utf8` / `LargeUtf8`. The intensity
-/// is read from `Float32` / `Float64` / `Int32` / `Int64` (or a numeric string,
-/// matching Python's `astype(float)`); null cells become `None`.
+/// Mokume's writer dictionary-encodes `SampleID` and `Condition`. The reader
+/// accepts `Dictionary(int*, Utf8)` as well as plain `Utf8` and `LargeUtf8`.
+/// Intensities may be `Float32`, `Float64`, `Int32`, `Int64` or numeric strings.
+/// Null cells become `None`.
 pub fn read_peptide_parquet(path: &Path) -> Result<RawPeptideTable> {
     read_peptide_parquet_impl(path, false, None)
 }
@@ -245,8 +240,7 @@ fn find_column(schema: &Schema, candidates: &[&str]) -> Option<usize> {
         .find_map(|name| schema.index_of(name).ok())
 }
 
-/// Like [`find_column`] but errors when none of the candidates is present,
-/// mirroring Python's "Could not find ... column" `UsageError`.
+/// Like [`find_column`], with an error when none of the candidates is present.
 fn require_column(schema: &Schema, candidates: &[&str]) -> Result<usize> {
     find_column(schema, candidates).ok_or_else(|| {
         invalid_input(format!(
@@ -281,9 +275,8 @@ fn string_value(array: &dyn Array, row: usize, column: &str) -> Result<Option<St
 }
 
 /// Decode a single value from a `Dictionary(int*, Utf8)` array, dispatching on
-/// the integer key type. A pandas `Categorical`'s codes are signed `int8` /
-/// `int16` / `int32` chosen by category count (`int8` for the 120-sample matrix
-/// here), which is what `pyarrow` carries into the parquet dictionary index.
+/// the integer key type. This accepts categorical columns written by PyArrow,
+/// which retains the category codes from pandas as dictionary indices.
 fn dictionary_string_value(
     array: &dyn Array,
     row: usize,
@@ -324,7 +317,7 @@ where
 }
 
 /// Extract a numeric cell as `f64`, accepting the float/int encodings a peptide
-/// matrix may use, plus a numeric string (matching Python's `astype(float)`).
+/// matrix may use, plus a numeric string.
 /// Null cells return `None`.
 fn f64_value(array: &dyn Array, row: usize, column: &str) -> Result<Option<f64>> {
     if array.is_null(row) {
@@ -394,10 +387,8 @@ fn parquet_read_error(path: &Path, message: &str) -> MokumeError {
     invalid_input(format!("failed to read `{}`: {message}", path.display()))
 }
 
-/// Write the peptide intensity matrix to a parquet file, matching Python's
-/// `WriteParquetTask` schema and column order. The `run_mode` flag selects the
-/// run-level schema (with `Run` / `TechReplicate` columns) over the sample-level
-/// schema, mirroring Python's `aggregation_level`.
+/// Write the peptide intensity matrix to a parquet file. The `run_mode` flag
+/// selects the run-level schema with `Run` and `TechReplicate` columns.
 pub fn write_peptide_parquet(
     path: &Path,
     rows: &[PeptideParquetRow],

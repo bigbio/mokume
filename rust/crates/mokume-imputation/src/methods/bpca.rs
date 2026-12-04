@@ -1,25 +1,15 @@
-//! Bayesian PCA (BPCA) imputation ported from the pure-Python
-//! `mokume.imputation.bpca.impute_bpca`, itself a reimplementation of R
-//! `pcaMethods::bpca` (Oba et al., *Bioinformatics* 2003).
+//! Bayesian PCA (BPCA) imputation following `pcaMethods::bpca`
+//! (Oba et al., *Bioinformatics* 2003).
 //!
-//! The matrix is laid out with proteins as rows and samples as columns, the
-//! same orientation the Python pipeline feeds to `impute_bpca`: an `n x p`
-//! matrix with `n = proteins` observations of a `p = samples`-dimensional
-//! vector. Values arrive already in log2 space, so no extra log/exp is applied
-//! here; only the originally-missing cells are returned.
+//! The input is a log2 matrix with proteins as rows and samples as columns.
+//! The algorithm is deterministic and returns fills for missing cells only.
 //!
-//! Determinism: the Python implementation uses only `numpy` linear algebra
-//! (`svd`, `inv`, `cov`, `nanmean`) and contains no `numpy.random` or
-//! scikit-learn randomness, so it is fully deterministic. This port reproduces
-//! it in pure Rust and is deterministic as well.
-//!
-//! Algorithm (matching the Python reference exactly):
+//! Algorithm:
 //! 1. `k = min(2, min(n, p) - 1)`. When `k < 1` (degenerate shape) fall back to
 //!    per-sample (column) observed means over the log2 values.
-//! 2. Center each column by its observed mean (`numpy.nanmean`), keeping the
-//!    missing pattern.
-//! 3. Initialise the model from the column covariance of the zero-filled
-//!    centered matrix (`numpy.cov`, `ddof = 1`): take its eigendecomposition
+//! 2. Center each column by its observed mean, keeping the missing pattern.
+//! 3. Initialise the model from the sample covariance of the zero-filled
+//!    centered matrix (`ddof = 1`): take its eigendecomposition
 //!    (the SVD of a symmetric PSD matrix), seed the loading matrix `PA` from the
 //!    top `k` eigenpairs, and derive the noise precision `tau` and ARD hyper-
 //!    parameter `alpha`.
@@ -39,16 +29,13 @@ use mokume_core::{MokumeError, ProteinId, Result, SampleId};
 
 use crate::linalg::solve_linear_system;
 
-/// Number of principal components requested, matching the Python default
-/// (`n_pcs = 2`). The effective rank is clamped to `min(n, p) - 1`.
+/// Requested principal components, clamped to `min(n, p) - 1`.
 const N_PCS: usize = 2;
 
-/// Maximum EM iterations, matching the Python `max_steps = 100`.
+/// Maximum number of EM iterations.
 const MAX_STEPS: usize = 100;
 
-/// Convergence threshold on the `log10(tau)` change, matching the Python
-/// `threshold = 1e-4`. The test fires only every tenth step, as in the
-/// reference.
+/// Convergence threshold on the change in `log10(tau)`, tested every ten steps.
 const TAU_THRESHOLD: f64 = 1e-4;
 
 /// Sweeps used by the cyclic Jacobi eigensolver. The covariance matrix is
@@ -56,8 +43,7 @@ const TAU_THRESHOLD: f64 = 1e-4;
 /// sweeps drives the off-diagonal mass to machine precision.
 const JACOBI_SWEEPS: usize = 100;
 
-/// Floor used wherever the Python reference clamps a pivot or precision away
-/// from zero (`max(abs(.), 1e-10)` / pivot guards).
+/// Floor for the absolute magnitude of a pivot or precision.
 const TINY: f64 = 1e-10;
 
 pub(crate) fn bpca_imputed_values<F>(
@@ -113,7 +99,6 @@ where
 
 /// BPCA EM imputation over the `n x p` matrix (`None` = missing). Returns a
 /// fully observed copy whose missing cells hold the BPCA reconstruction.
-/// Mirrors `mokume.imputation.bpca._bpca_em`.
 fn bpca_em(data: &[Vec<Option<f64>>], n: usize, p: usize) -> Result<Vec<Vec<f64>>> {
     let smaller = n.min(p);
     // k = min(N_PCS, min(n, p) - 1), guarding the unsigned subtraction.
@@ -185,8 +170,7 @@ fn bpca_em(data: &[Vec<Option<f64>>], n: usize, p: usize) -> Result<Vec<Vec<f64>
     Ok(result)
 }
 
-/// Mutable BPCA model state, mirroring the dict returned by the Python
-/// `_bpca_initmodel`.
+/// Mutable BPCA model state.
 struct BpcaModel {
     /// Loading matrix `PA`, shape `p x k`.
     pa: Vec<Vec<f64>>,
@@ -198,11 +182,11 @@ struct BpcaModel {
     sig_w: Vec<Vec<f64>>,
     /// Per-row latent scores, shape `n x k`.
     scores: Vec<Vec<f64>>,
-    /// Observed-column means of the centered matrix (`mean` in Python).
+    /// Observed-column means of the centered matrix.
     mean: Vec<f64>,
 }
 
-/// Fixed hyperparameters shared by `init` and `do_step` (Python constants).
+/// Fixed hyperparameters shared by `init` and `do_step`.
 const GALPHA0: f64 = 1e-10;
 const BALPHA0: f64 = 1.0;
 const GMU0: f64 = 0.001;
@@ -210,8 +194,8 @@ const BTAU0: f64 = 1.0;
 const GTAU0: f64 = 1e-10;
 
 impl BpcaModel {
-    /// Initialise the model from the centered matrix `y` (`None` = missing),
-    /// matching `_bpca_initmodel`.
+    /// Initialise the model from the centered matrix `y`, where `None`
+    /// marks a missing value.
     fn init(y: &[Vec<Option<f64>>], n: usize, p: usize, k: usize) -> Result<Self> {
         // yest = y with missing entries set to 0.
         let yest = y
@@ -270,8 +254,7 @@ impl BpcaModel {
         })
     }
 
-    /// One EM step, mirroring `_bpca_dostep`. `y` is the centered matrix
-    /// (`None` = missing).
+    /// Run one EM step using the centered matrix `y`.
     fn do_step(&mut self, y: &[Vec<Option<f64>>], n: usize, p: usize, k: usize) {
         let tau = self.tau;
 
@@ -308,8 +291,7 @@ impl BpcaModel {
             // x = tau * Rxinv @ PA^T @ dy^T, shape (k x count). We accumulate
             // PA^T @ dy^T per observation, then apply tau * Rxinv.
             let Some(rx_inv) = invert(&rx, k) else {
-                // Singular Rx: leave this step's contribution at zero (the
-                // Python reference would raise; the pipeline guards against it).
+                // Singular Rx leaves this step's contribution at zero.
                 self.scores = scores;
                 return;
             };

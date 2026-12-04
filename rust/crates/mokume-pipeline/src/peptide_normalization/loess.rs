@@ -5,22 +5,18 @@ use crate::{
 };
 
 /// LOESS (LOcally Estimated Scatterplot Smoothing) sample normalization.
-/// Mirrors the Python `LOESSNormalizer.fit_transform` (frac=0.75,
-/// reference="median") applied by `NormalizationStage.apply_loess` in log2
-/// space (`_apply_dataset_normalizer(..., log_space=True)`).
+/// Fit a LOWESS curve against the across-sample median reference in log2 space.
 ///
 /// Algorithm (Cleveland WS, J Am Stat Assoc 1979; Yang et al, NAR 2002):
 /// build the (protein, canonical) x sample matrix in log2 space. Let `ref[row]`
-/// be the across-sample row reference (pandas `median(axis=1)`, NaN-skipping; for
-/// an even count this is the mean of the two central order statistics). For each
+/// be the across-sample row median, skipping NaNs and averaging the two
+/// central values for an even count. For each
 /// sample column with at least 10 finite (sample, ref) pairs, form the MA points
 /// `M = sample - ref` (log-ratio) and `A = (sample + ref) / 2` (average), fit
 /// `M ~ A` by LOWESS (statsmodels `lowess`, frac=0.75, it=3, delta=0.0,
 /// return_sorted=False), and replace each fitted value with `sample - fitted(A)`.
-/// Columns with fewer than 10 valid pairs are left UNCHANGED (the Python
-/// `if valid.sum() < 10: continue` guard). The pipeline log2s before
-/// quantification and the rollup consumes linear values, so results are
-/// exponentiated back here.
+/// Leave samples with fewer than 10 valid pairs unchanged. Convert the
+/// corrected values back to linear intensities for protein rollup.
 pub(crate) fn apply_loess_to_peptide_cells(
     cells: &mut HashMap<CellKey, HashMap<PeptideId, f64>>,
     allowed_cells: &HashSet<CellKey>,
@@ -76,9 +72,8 @@ pub(crate) fn apply_loess_to_peptide_cells(
     }
 }
 
-/// Collapse each allowed cell to canonical peptides by SUM, then log2 the
-/// strictly positive finite values (matching `np.log2(wide.replace(0, nan))`).
-/// Cells without such a value are left out.
+/// Sum each allowed cell by canonical peptide and take log2 of the positive
+/// finite sums. Omit cells without such a sum.
 fn canonical_log2_cells(
     cells: &HashMap<CellKey, HashMap<PeptideId, f64>>,
     allowed_cells: &HashSet<CellKey>,

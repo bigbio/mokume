@@ -1,7 +1,6 @@
 //! HDBSCAN (EOM variant) for the batch-correction outlier pass.
 //!
-//! Port of `sklearn.cluster.HDBSCAN` as `mokume.postprocessing.batch_correction`
-//! `find_clusters` configures it: `metric="euclidean"`,
+//! Follows `sklearn.cluster.HDBSCAN` with `metric="euclidean"`,
 //! `cluster_selection_method="eom"`, `allow_single_cluster=True`,
 //! `cluster_selection_epsilon=0.01`, with `min_cluster_size`/`min_samples` passed
 //! through. A label of `-1` is the noise/outlier assignment the outlier pass
@@ -819,7 +818,7 @@ mod tests {
     #[test]
     fn matches_sklearn_oracle_two_clusters_two_outliers() {
         let points = two_clusters_two_outliers();
-        // sklearn oracle (gen_hdbscan_internals.py): clusters {0,1}, far points -1.
+        // Frozen scikit-learn labels have two clusters and two noise points.
         for &(mcs, ms) in &[(3, 3), (3, 5), (4, 3), (4, 5), (5, 3), (5, 5)] {
             let labels = hdbscan_labels(&points, mcs, ms, 0.01, true);
             // The two far points are always noise.

@@ -5,8 +5,7 @@ differential expression, batch correction) lives in a Rust kernel, exposed here
 through the compiled ``mokume._mokume`` extension that maturin builds from
 ``crates/mokume-py``. The Python periphery lives in :mod:`mokume.commands` as
 first-class modules. Plotting and reporting consume kernel tables, TissueMap
-derives downstream atlas outputs from QPX data, and explicit fallbacks compute
-operations the kernel does not provide.
+derives downstream atlas outputs from QPX data.
 
 This is the PyO3/maturin layout used by projects such as polars and
 pydantic-core (Python imports a compiled Rust extension). The compute commands
@@ -19,8 +18,6 @@ reverse booleans. For full control, call :func:`run` with explicit argv.
 """
 
 import importlib
-import importlib.metadata
-import json
 import sys
 import warnings
 
@@ -30,8 +27,6 @@ _differential_expression = getattr(_NATIVE_EXTENSION, "differential_expression")
 _impute_matrix = getattr(_NATIVE_EXTENSION, "impute_matrix")
 normalize_matrix = getattr(_NATIVE_EXTENSION, "normalize_matrix")
 _native_run = getattr(_NATIVE_EXTENSION, "run")
-_native_command_schema = getattr(_NATIVE_EXTENSION, "command_schema")
-_native_validate_args = getattr(_NATIVE_EXTENSION, "validate_args")
 version = getattr(_NATIVE_EXTENSION, "version")
 _pibaq_digest_request = getattr(_NATIVE_EXTENSION, "pibaq_digest_request")
 _native_run_cli = getattr(_NATIVE_EXTENSION, "run_cli")
@@ -40,26 +35,9 @@ _native_run_cli_with_pibaq_digest = getattr(
 )
 _native_run_with_pibaq_digest = getattr(_NATIVE_EXTENSION, "run_with_pibaq_digest")
 
-# `mokume` (this Rust kernel) and `mokume-py` (pure Python) both install the
-# `mokume` import package, so pip silently overwrites files when both are
-# present. Warn so the user keeps only one.
-try:
-    importlib.metadata.distribution("mokume-py")
-    warnings.warn(
-        "Both 'mokume' (Rust kernel) and 'mokume-py' (pure-Python) are installed; "
-        "they share the 'mokume' import name and overwrite each other's files. "
-        "Keep only one: uninstall the other (`pip uninstall mokume-py`).",
-        RuntimeWarning,
-        stacklevel=2,
-    )
-except importlib.metadata.PackageNotFoundError:
-    pass
-
 __all__ = [
     "version",
     "run",
-    "command_schema",
-    "validate_args",
     "features2peptides",
     "features2proteins",
     "peptides2protein",
@@ -182,16 +160,6 @@ def run(args):
                     "--output", "y.csv"])
     """
     _run(list(args))
-
-
-def command_schema():
-    """Return the machine-readable native CLI contract derived from Clap."""
-    return json.loads(_native_command_schema())
-
-
-def validate_args(args):
-    """Parse native command arguments without executing any computation."""
-    _native_validate_args(list(args))
 
 
 def protease_catalog():
@@ -404,22 +372,27 @@ def workflow_comparison(
 
 
 def impute(matrix, method, output=None, **kwargs):
-    """Impute missing values with the pure-Python imputers (``analysis`` extra).
+    """Impute a linear-intensity protein matrix with the Rust kernel.
 
-    Reaches ``missforest``, which the Rust kernel does not reproduce (it wraps a
-    scikit-learn estimator). It also accepts ``knn``, ``mean``, ``median``,
-    ``most_frequent``, ``constant`` and ``seqknn``; every method except
-    ``missforest`` runs in the kernel through ``impute_matrix``. ``matrix`` is
-    a wide protein matrix CSV or DataFrame; writes ``output`` if given and
-    returns the imputed DataFrame.
+    Pass a DataFrame or a CSV path with protein identifiers in the first column
+    and samples in the remaining columns. Rust treats NaN and nonpositive
+    intensities as missing and applies the selected method on the log2 scale.
+    Method names and keyword options follow :func:`impute_matrix`.
+
+    Returns a linear-intensity DataFrame with the input index and columns.
+    If ``output`` is provided, also writes the result to CSV.
     """
     _bootstrap()
     import pandas as pd
 
-    from mokume.imputation import impute_missing_values
-
     frame = matrix if hasattr(matrix, "columns") else pd.read_csv(matrix, index_col=0)
-    result = impute_missing_values(frame, method=method, **kwargs)
+    values = frame.to_numpy(dtype=float, na_value=float("nan")).tolist()
+    result = pd.DataFrame(
+        impute_matrix(values, method, **kwargs),
+        index=frame.index,
+        columns=frame.columns,
+        dtype=float,
+    )
     if output:
         result.to_csv(output)
     return result

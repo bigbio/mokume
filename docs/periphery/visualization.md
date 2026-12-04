@@ -12,7 +12,7 @@ recomputes the numbers).
     Plotting and reports are exposed by the wheel's unified CLI but remain
     implemented in its Python periphery. Install the shared analysis extra:
     ```bash
-    pip install "mokume[analysis]"  # plots, reports, QC, comparison, and missforest
+    pip install "mokume[analysis]"  # plots, reports, QC, and workflow comparison
     pip install "mokume[all]"       # every optional capability
     ```
 

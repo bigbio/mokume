@@ -6,10 +6,8 @@ drives the tissue-atlas pipeline (PCA / t-SNE / UMAP, AdaTiSS specificity,
 markers, atlas plots) over a dataset directory. Exposed as ``mokume tissuemap``
 and in-process as ``mokume.tissuemap``.
 
-Run requirements: the ``tissuemap`` extra (scanpy, umap-learn, combat, anndata,
-matplotlib, seaborn, ...): ``pip install mokume[tissuemap]``. The
-``mokume.imputation`` subpackage that ``tissuemap`` depends on ships in the
-wheel.
+Run requirements: the ``tissuemap`` extra (scanpy, umap-learn, anndata,
+matplotlib, seaborn, ...): ``pip install mokume[tissuemap]``.
 
 argv contract:
     --input/-i          PATH    dataset directory (required unless --generate-config)
@@ -38,9 +36,15 @@ _IMPUTATION_CHOICES = (
     "qrilc",
     "knn",
     "seqknn",
-    "missforest",
+    "bpca",
+    "gms",
     "impseq",
+    "impseqrob",
     "median",
+    "mean",
+    "most_frequent",
+    "constant",
+    "zero",
 )
 
 
@@ -188,6 +192,12 @@ def _config_error(config):
         return "n_jobs must be greater than zero"
     if config.plotting.dpi < 1:
         return "plotting.dpi must be greater than zero"
+    if config.embedding.imputation_method.lower() not in _IMPUTATION_CHOICES:
+        return "embedding.imputation_method must be one of: " + ", ".join(
+            _IMPUTATION_CHOICES
+        )
+    if config.embedding.imputation_n_neighbors < 1:
+        return "embedding.imputation_n_neighbors must be greater than zero"
     return None
 
 

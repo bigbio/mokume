@@ -13,49 +13,31 @@ use crate::{
 ///
 /// This reuses the exact ingest, run/sample-factor normalization, and peptide
 /// export machinery that backs `features2proteins --export-peptides`, so the
-/// deterministic output is identical to that verified path. The matrix is the
-/// Python long-format table (`ProteinName, PeptideCanonical, SampleID,
-/// BioReplicate, Condition, NormIntensity`), produced by:
-///   * per-peptidoform (peptidoform|charge) max collapse across fractions/runs
-///     (Python `get_peptidoform_normalize_intensities`),
-///   * summed per canonical-peptide cell (Python `sum_peptidoform_intensities`),
-///   * filtered by the per-(protein, sample) `min_unique` canonical-peptide gate
-///     (Python's per-sample `groupby(PROTEIN_NAME).filter(... >= min_unique)`),
-///   * `--remove_ids`: rows containing a complete parsed accession from the
-///     supplied ID list are dropped during ingest,
-///   * `--remove_low_frequency_peptides`: `(ProteinName, PeptideCanonical)`
-///     pairs seen in fewer than 20% of samples are dropped at export
-///     (Python `get_low_frequency_peptides`),
-///   * optionally log2-transformed (Python `--log2`).
+/// output is a long-format table keyed by protein, canonical peptide and
+/// sample. It takes the maximum across fractions and runs for each peptidoform
+/// and charge, then sums these maxima by canonical peptide. The `min_unique`
+/// gate counts canonical peptides per protein and sample. `--log2` transforms
+/// output intensities.
 ///
-/// Implemented options:
-///   * `--keep-shared-peptides`: skip the per-feature `unique == 1` filter and
-///     the per-protein `min_unique` gate (Python peptide.py:268-281), keeping
-///     shared/non-unique peptide rows,
-///   * `--save_parquet`: additionally write the same matrix to a parquet sibling
-///     (extension swapped to `.parquet`), matching Python `WriteParquetTask`,
-///   * `--aggregation_level run`: append `Run` / `TechReplicate` columns and key
-///     the matrix at run level (Python `sum_peptidoform_intensities` run branch).
+/// `--remove-ids` drops features with a parsed accession in the supplied list.
+/// `--remove-low-frequency-peptides` drops protein/peptide pairs seen in fewer
+/// than 20% of samples. `--keep-shared-peptides` keeps non-unique features and
+/// bypasses the default `min_unique` gate. `--save-parquet` writes a sibling
+/// parquet file. `--aggregation-level run` keys the matrix by run and adds
+/// `Run` and `TechReplicate` columns.
 ///
 /// Requested filter settings that are not implemented are rejected with
 /// `MokumeError::NotImplemented` before any work, never silently skipped.
 /// Up-front validation for `features2peptides`: existence of inputs, supported
 /// normalization methods, and the channel-IRS-adjacent constraints. Kept
 /// separate so the orchestrator stays a linear sequence of stages.
-/// Reject the preprocessing-filter options not yet ported, when set to an active
-/// (non-default) value. The per-row filters (intensity floor, peptide length,
-/// charge, modification, missed cleavages) and the per-`(protein, sample)`
-/// unique-peptide gate are wired (`passes_peptide_filter_pipeline` +
-/// `run_features_to_peptides`); the group-level filters (CV, quantile, run QC)
-/// are applied via the `collect_intensity_group_filters` and
-/// `collect_run_qc_exclusions` pre-passes (see `validate_filter_pipeline_subset`),
-/// reproducing Python's per-sample chain rather than failing fast. Explicit
-/// peptide/protein FDR thresholds use the dedicated QPX q-value fields and fail
-/// before output when the requested field is unpopulated.
-/// Compile the `exclude_sequence_patterns` once into regexes, mirroring Python's
-/// per-pattern `re.compile` (peptide.py:390). Patterns are real (un-escaped,
-/// case-sensitive) regexes; an invalid one is surfaced as a configuration error
-/// rather than silently dropped.
+/// Reject unsupported preprocessing options when enabled. Per-row intensity,
+/// sequence, charge and modification filters and the per-`(protein, sample)`
+/// unique-peptide gate run during ingest or export. The intensity and run QC
+/// pre-passes handle CV, quantile and run QC filters. Explicit peptide
+/// and protein FDR thresholds require populated QPX q-value fields.
+/// Compile the case-sensitive `exclude_sequence_patterns` once. Invalid
+/// regular expressions return a configuration error.
 pub(crate) fn compile_exclude_sequence_patterns(patterns: &[String]) -> Result<Vec<Regex>> {
     patterns
         .iter()
@@ -76,20 +58,13 @@ fn validate_filter_pipeline_subset(config: &PreprocessingFilterConfig) -> Result
     // (per-`(sample, protein, canonical)` CV over the `min_unique`-gated raw
     // intensities) and the per-row drop in `ingest`; nothing to reject here.
     //
-    // `min_replicate_agreement > 1` is a *degenerate* filter under Python's
-    // per-sample pipeline application: `ReplicateAgreementFilter` counts
-    // `nunique(SampleID)` within `dataset_df`, which holds exactly one sample
-    // (`peptide.py:266` slices `df[df["sample_accession"] == sample]`), so the
-    // count is always 1. Any threshold `>= 2` therefore drops every row of every
-    // sample, emptying the whole output (verified end-to-end against the `mokume`
-    // CLI: "ReplicateAgreementFilter removed N items (100.0%)", header-only CSV).
-    // We reproduce that exactly (no row survives ingest) and warn rather than fail.
+    // Replicate agreement is evaluated within one sample. A threshold above
+    // one therefore drops every row and leaves a header-only CSV.
     if intensity.min_replicate_agreement > 1 {
         warn!(
             "features2peptides filter min-replicate-agreement={} empties the output: \
-             Python applies the pipeline per single-sample frame, where \
-             nunique(SampleID) is always 1, so the >=2 threshold removes every row \
-             (matches Python's per-sample pipeline application)",
+             replicate agreement is evaluated within one sample, so a threshold \
+             above 1 removes every row",
             intensity.min_replicate_agreement
         );
     }
@@ -258,10 +233,8 @@ fn is_cell_based_linear_quant(method: QuantMethod) -> bool {
 /// median) are applied during ingest and are not returned here; DirectLFQ and
 /// Ratio manage their own normalization.
 ///
-/// MedianCenter/MeanCenter are dataset-level in Python (`is_dataset_level`):
-/// they center the summed-canonical-peptide matrix in log2 space, NOT the raw
-/// per-feature intensities, so they belong on the cell path rather than the
-/// ingest-time factor path.
+/// MedianCenter and MeanCenter operate on the summed canonical-peptide matrix
+/// in log2 space.
 pub(crate) fn dataset_sample_normalization_method(
     config: &FeatureToProteinsConfig,
 ) -> Result<Option<SampleNormalizationMethod>> {
@@ -403,7 +376,9 @@ pub(crate) fn validate_imputation_config(config: &ImputationConfig) -> Result<()
         )),
         "mean" | "median" | "constant" | "zero" | "most_frequent" | "knn" | "seqknn" | "impseq"
         | "gms" | "bpca" | "impseqrob" | "qrilc" | "mindet" | "minprob" => Ok(()),
-        "missforest" => unsupported("missforest imputation is unported"),
+        "missforest" => Err(invalid_input(
+            "missforest imputation was removed; choose another impute-method",
+        )),
         _ => unsupported("imputation"),
     }
 }
@@ -418,14 +393,8 @@ pub(crate) fn validate_de_ensemble_options(config: &FeatureToProteinsConfig) -> 
     Ok(())
 }
 
-/// Resolve the `--de-method auto` sentinel to a concrete method, following
-/// Python's quantification-based `_resolve_de_method` default: `directlfq`
-/// quantification selects `deqms`, every other quantification selects
-/// `limrots`. The LimROTS kernel accepts only complete finite log2 matrices, so
-/// `auto` selects `deqms` instead when `matrix_is_complete` reports a missing
-/// cell; Python's LimROTS accepts missing values and keeps `limrots`. With
-/// `--de-covariate` or `--de-block`, which only limma and DEqMS support, `auto`
-/// selects `deqms`.
+/// Resolve `--de-method auto` to `deqms` for DirectLFQ, incomplete matrices,
+/// covariates or blocks. Otherwise, select `limrots`.
 /// A non-`auto` method is returned unchanged. Resolved just before the DE stage so
 /// both the validation and the `de::run_differential_expression` dispatch
 /// observe a concrete method.
@@ -455,8 +424,8 @@ pub(crate) fn resolve_de_method(
 }
 
 /// Fold `--de-contrast-file` (a TSV with `group1`/`group2` columns) into the
-/// `contrasts` list, mirroring Python (features2proteins.py:768): each row
-/// appends `"<group1> vs <group2>"` after the repeated `--de-contrast` entries.
+/// `contrasts` list. Each row appends `"<group1> vs <group2>"` after the
+/// repeated `--de-contrast` entries.
 /// The returned config owns the merged list and has `contrasts_file` cleared, so
 /// validation and the DE stage observe a single resolved contrast list. Called
 /// only when `contrasts_file.is_some()`.

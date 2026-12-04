@@ -63,10 +63,9 @@ pub(crate) fn apply_hierarchical_to_peptide_cells(
 }
 
 /// DirectLFQ log2 shift of each sample in `columns` (sample -> distinct rows
-/// with their log2 values). Samples are ordered ascending by NAME (then SampleId as a tie-break),
-/// matching the Python `pivot_table(columns=SAMPLE_ID)` column order. The
-/// ordering is load-bearing: it drives the pairwise distance indices, merge
-/// tie-breaking, and the anchor sample.
+/// with their log2 values). Sort samples by name, breaking ties by SampleId.
+/// This order sets the pairwise distance indices, the merge tie-break and
+/// the anchor sample.
 pub(crate) fn hierarchical_shifts_by_sample(
     mut columns: HashMap<SampleId, Vec<(QuantilePeptideKey, f64)>>,
     sample_registry: &StringIdRegistry<SampleId>,

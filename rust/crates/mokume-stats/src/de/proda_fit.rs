@@ -1,10 +1,8 @@
 // Per-protein proDA likelihood, analytic derivatives and posterior uncertainty.
 // The bounded original-coordinate optimizer follows R's default nlminb path.
 
-/// Result of [`pd_lm_fit`] — the proDA `pd_lm.fit` dict (proda.py:186), minus
-/// the `n_obs` entry, which the Rust DE output derives separately from the
-/// per-group finite counts (see `de::proda_two_group`) and so is not carried
-/// here.
+/// Coefficients, uncertainties and residual degrees of freedom from
+/// [`pd_lm_fit`]. The DE output derives observation counts separately.
 #[derive(Clone)]
 struct PdLmFit {
     coef: Vec<f64>,
@@ -14,7 +12,7 @@ struct PdLmFit {
 }
 
 impl PdLmFit {
-    /// proda.py:186 all-NaN result.
+    /// All-NaN result for a protein without a fit.
     fn nan(p: usize) -> Self {
         Self {
             coef: vec![f64::NAN; p],
@@ -25,7 +23,7 @@ impl PdLmFit {
     }
 }
 
-/// Optional empirical-Bayes priors for the regularized fit (proda.py:178).
+/// Empirical-Bayes priors for the regularized fit.
 #[derive(Clone, Copy)]
 struct Priors {
     mu0: f64,
@@ -50,8 +48,8 @@ struct FitContext<'a> {
     var: Option<Priors>,
 }
 
-/// proda.py:178 `_pd_lm_fit`. `priors` present => regularized fit (`mod_loc` and
-/// `mod_var` both active, as proDA always passes all four prior args together).
+/// Fit the probabilistic-dropout linear model for one protein. When `priors`
+/// is present, regularize both location and variance.
 fn pd_lm_fit(y: &[f64], x: &Design, rho: &[f64], zeta: &[f64], priors: Option<Priors>) -> PdLmFit {
     let p = x.n_cols;
     let n = y.len();
@@ -64,11 +62,11 @@ fn pd_lm_fit(y: &[f64], x: &Design, rho: &[f64], zeta: &[f64], priors: Option<Pr
     let mod_loc = priors.is_some();
     let mod_var = priors.is_some();
 
-    // Observed / missing partitions (proda.py:196-199).
+    // Partition observed and missing samples.
     let xo = x.select_rows(|i| obs[i]);
     let yo: Vec<f64> = y.iter().copied().filter(|v| !v.is_nan()).collect();
 
-    // Missing-row dropout params; drop entries with NaN rho (proda.py:201-226).
+    // Include dropout terms only for missing samples with an estimated rho.
     let mut xm_d = Vec::new();
     let mut rm = Vec::new();
     let mut zm = Vec::new();
@@ -82,7 +80,7 @@ fn pd_lm_fit(y: &[f64], x: &Design, rho: &[f64], zeta: &[f64], priors: Option<Pr
     }
     let has_dropout = !all_obs && !xm_d.is_empty();
 
-    // proda.py:204 plain-OLS fast path: no dropout, no priors.
+    // With complete observations and no priors, use plain OLS.
     if all_obs && !mod_var && !mod_loc {
         return ols_only_fit(x, &xo, &yo, n, p);
     }
@@ -101,7 +99,7 @@ fn pd_lm_fit(y: &[f64], x: &Design, rho: &[f64], zeta: &[f64], priors: Option<Pr
         var: if mod_var { priors } else { None },
     };
 
-    // Initialization (proda.py:228-233).
+    // Initialize coefficients and variance.
     let mut beta_init = vec![0.0; p];
     if let Some(pr) = ctx.loc {
         beta_init[0] = pr.mu0;
@@ -121,7 +119,7 @@ fn pd_lm_fit(y: &[f64], x: &Design, rho: &[f64], zeta: &[f64], priors: Option<Pr
     finalize_fit(&ctx, &xopt)
 }
 
-/// proda.py:204-221 plain-OLS branch.
+/// Ordinary least-squares fit for complete observations without priors.
 fn ols_only_fit(x: &Design, xo: &[Vec<f64>], yo: &[f64], n: usize, p: usize) -> PdLmFit {
     let beta = lstsq_rows(xo, yo, p);
     let resid: Vec<f64> = yo
@@ -145,7 +143,7 @@ fn ols_only_fit(x: &Design, xo: &[Vec<f64>], yo: &[f64], n: usize, p: usize) -> 
     }
 }
 
-/// proda.py:235 `_neg_ll`: negative log-likelihood at `par = [beta..., sigma2]`.
+/// Negative log-likelihood at `par = [beta..., sigma2]`.
 fn neg_ll(ctx: &FitContext, par: &[f64]) -> f64 {
     let p = ctx.p;
     let beta = &par[..p];
@@ -252,8 +250,8 @@ fn optimize_original(ctx: &FitContext, beta_init: &[f64], s2_init: f64) -> Optio
     }
 }
 
-/// proda.py:352-486 — variance from the analytic Hessian + CF calibration, and
-/// the `df_approx` / `s2_approx` derivation. `xopt` here is `[beta..., sigma2]`.
+/// Derive the uncertainties and residual degrees of freedom from the fitted
+/// `[beta..., sigma2]` using the analytic Hessian and calibration factors.
 fn finalize_fit(ctx: &FitContext, xopt: &[f64]) -> PdLmFit {
     let p = ctx.p;
     let mut beta: Vec<f64> = xopt[..p].to_vec();
@@ -284,8 +282,8 @@ fn finalize_fit(ctx: &FitContext, xopt: &[f64]) -> PdLmFit {
     }
 }
 
-/// proda.py:355-387 — variance of sigma2 from the negative second derivative of
-/// the log-likelihood wrt sigma2. Negative variance marks a failed fit.
+/// Estimate the variance of sigma2 from the negative second derivative of
+/// its log-likelihood. Negative variance marks a failed fit.
 fn sigma2_hessian(ctx: &FitContext, beta: &[f64], fit_sigma2: f64) -> f64 {
     let resid: Vec<f64> = ctx
         .yo
@@ -365,14 +363,14 @@ fn inverse_mills(diff: f64, variance: f64) -> f64 {
     -(norm_logpdf(z) - norm_logsf(z)).exp() / sd
 }
 
-/// proda.py:389-403 outputs.
+/// Approximate residual variance and degrees of freedom.
 struct DfApprox {
     s2_approx: f64,
     df_approx: f64,
 }
 
-/// proda.py:389-403 — derive `(s2_approx, df_approx)` from the fitted sigma2 and
-/// its variance, with the edge cases for negative s2 / tiny df / huge df.
+/// Derive residual variance and degrees of freedom from the fitted sigma2
+/// and its variance, including corrections for negative s2 and extreme df.
 fn df_and_s2_approx(ctx: &FitContext, fit_sigma2: f64, fit_sigma2_var: f64) -> DfApprox {
     let p = ctx.p as f64;
     let mut n_approx_raw = 2.0 * fit_sigma2.powi(2) / fit_sigma2_var;
@@ -402,8 +400,8 @@ fn df_and_s2_approx(ctx: &FitContext, fit_sigma2: f64, fit_sigma2_var: f64) -> D
     }
 }
 
-/// proda.py:405-477 — the analytic-Hessian coefficient variance with the CF
-/// calibration loop. Returns covariance and non-estimable coefficient flags.
+/// Derive coefficient covariance from the analytic Hessian and calibration
+/// factors. Also returns flags for non-estimable coefficients.
 fn coef_variance(
     ctx: &FitContext,
     beta: &[f64],
@@ -422,7 +420,7 @@ fn coef_variance(
 
     let cf = cf_calibration(ctx, beta, fit_sigma2, &var_coef_fit);
 
-    // Var_coef_s2a from the analytic Hessian at s2_approx (proda.py:459-467).
+    // Coefficient covariance from the analytic Hessian at s2_approx.
     let hess_s2a = analytic_hess_bb(ctx, beta, s2_approx, &zetastar2);
     let mut neg_hess_s2a: Vec<Vec<f64>> = hess_s2a
         .iter()
@@ -440,7 +438,7 @@ fn coef_variance(
             coef_var[i][j] = cf[i] * var_coef_s2a[i][j] * cf[j];
         }
     }
-    // proda.py:470-472 large-variance override.
+    // Flag coefficients with unusually large variance as non-estimable.
     for i in 0..p {
         if var_coef_fit[i][i] > 1e6 {
             coef_var[i][i] = f64::INFINITY;
@@ -471,7 +469,7 @@ fn invert_hessian(hessian: &[Vec<f64>]) -> Vec<Vec<f64>> {
     invert(&h).unwrap_or(fallback)
 }
 
-/// proda.py:410-428 `_analytic_hess_bb(sigma2_val)`.
+/// Coefficient block of the analytic Hessian evaluated at `sigma2_val`.
 fn analytic_hess_bb(
     ctx: &FitContext,
     beta: &[f64],
@@ -521,8 +519,8 @@ fn analytic_hess_bb(
     h
 }
 
-/// proda.py:433-457 — the calibration-factor (CF) loop. For each coefficient,
-/// shift along its conditional standard deviation by `sqrt(out_factor * vc_corr)`
+/// Compute a calibration factor for each coefficient.
+/// Shift along its conditional standard deviation by `sqrt(out_factor * vc_corr)`
 /// and rescale by the observed change in the negative log-likelihood.
 fn cf_calibration(
     ctx: &FitContext,
@@ -554,7 +552,7 @@ fn cf_calibration(
     cf
 }
 
-/// proda.py:441-447 — conditional variance of coefficient `idx` given the others:
+/// Conditional variance of coefficient `idx` given the others:
 /// `V[idx,idx] - V[idx,others] V[others,others]^{-1} V[others,idx]`.
 fn conditional_variance(v: &[Vec<f64>], idx: usize, p: usize) -> f64 {
     let others: Vec<usize> = (0..p).filter(|&j| j != idx).collect();

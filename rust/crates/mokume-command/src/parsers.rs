@@ -14,7 +14,7 @@ peptide-count, spectral-count";
 /// keeps the config field populated.
 pub(crate) const DEFAULT_TOPN_PEPTIDES: usize = 3;
 
-/// A fixed fold-change threshold or Python-compatible `auto` estimation.
+/// A fixed fold-change threshold or data-driven `auto` estimation.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum DeLog2FcArg {
     Fixed(f64),

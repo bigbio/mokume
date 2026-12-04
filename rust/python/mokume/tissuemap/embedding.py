@@ -10,39 +10,15 @@ import logging
 
 import anndata as ad
 import numpy as np
-import pandas as pd
 from sklearn.decomposition import PCA
 from sklearn.manifold import TSNE
 
-from mokume.imputation import (
-    impute_bpca,
-    impute_gms,
-    impute_impseq,
-    impute_impseqrob,
-    impute_mindet,
-    impute_minprob,
-    impute_missing_values,
-    impute_qrilc,
-)
 from mokume.tissuemap.config import EmbeddingConfig
+from mokume.tissuemap.preprocessing import impute_log2_intensities
 
 logger = logging.getLogger(__name__)
 
 _MIN_PROTEINS_FOR_PCA = 500
-
-# Imputation methods that operate directly on a DataFrame and return one back.
-# ``impute_missing_values`` already wraps "knn", "mean", "median", "constant",
-# "most_frequent", "seqknn" and "missforest", so we only need to dispatch
-# explicitly for the more specialised left-censored / iterative methods.
-_DIRECT_IMPUTERS = {
-    "mindet": impute_mindet,
-    "minprob": impute_minprob,
-    "qrilc": impute_qrilc,
-    "bpca": impute_bpca,
-    "gms": impute_gms,
-    "impseq": impute_impseq,
-    "impseqrob": impute_impseqrob,
-}
 
 
 def _resolve_nan_threshold(
@@ -115,56 +91,10 @@ def _impute_for_pca(
     method: str,
     n_neighbors: int,
 ) -> np.ndarray:
-    """Impute remaining NaN values in the sample-by-protein sub-matrix.
-
-    Mokume imputers accept proteins × samples and apply sample-wise operations
-    down columns, so the embedding matrix is transposed into that contract and
-    restored before PCA.
-    """
-    if not np.isnan(x_sub).any():
-        return x_sub.astype(np.float32)
-
+    """Fill missing log2 intensities before PCA."""
     method = method.lower()
-    protein_by_sample = pd.DataFrame(x_sub.T)
-
-    try:
-        if method in _DIRECT_IMPUTERS:
-            imputed = _DIRECT_IMPUTERS[method](protein_by_sample)
-        else:
-            imputed = impute_missing_values(
-                protein_by_sample,
-                method=method,
-                n_neighbors=n_neighbors,
-            )
-    except (
-        ValueError,
-        RuntimeError,
-        ArithmeticError,
-        ImportError,
-        KeyError,
-        np.linalg.LinAlgError,
-    ) as exc:
-        # Imputers can fail on degenerate matrices (LinAlg), bad params (Value/
-        # KeyError), missing optional deps (Import), or numerical edge cases
-        # (Arithmetic/Runtime). AttributeError / TypeError are programmer bugs
-        # and must NOT be swallowed here.
-        logger.warning(
-            "Imputation '%s' failed (%s); falling back to sample median",
-            method,
-            exc,
-        )
-        sample_medians = np.nanmedian(x_sub, axis=1, keepdims=True)
-        sample_medians = np.where(np.isnan(sample_medians), 0.0, sample_medians)
-        return np.where(np.isnan(x_sub), sample_medians, x_sub).astype(np.float32)
-
-    out = np.asarray(imputed.T, dtype=np.float32)
-    if np.isnan(out).any():
-        # Some methods can leave residual NaNs; preserve the sample-wise
-        # contract for the fallback and reserve zero for an all-missing sample.
-        sample_medians = np.nanmedian(out, axis=1, keepdims=True)
-        sample_medians = np.where(np.isnan(sample_medians), 0.0, sample_medians)
-        out = np.where(np.isnan(out), sample_medians, out)
-    return out
+    options = {"n_neighbors": n_neighbors} if method in {"knn", "seqknn"} else {}
+    return impute_log2_intensities(x_sub, method, **options)
 
 
 def _run_tsne(
@@ -239,9 +169,8 @@ def embed(
     """Run protein selection → imputation → PCA → t-SNE / UMAP.
 
     Uses a low-NaN protein subset for PCA, then fills the remaining missing
-    values with the configured imputation method (delegated to
-    :mod:`mokume.imputation`). Defaults to ``mindet`` because proteomics
-    missingness is mostly MNAR.
+    values with the selected Rust imputation method. Defaults to ``mindet`` because
+    proteomics missingness is mostly MNAR.
 
     Parameters
     ----------

@@ -9,9 +9,7 @@ use crate::{
 };
 
 /// The group-level intensity filters that need a per-sample buffering pre-pass
-/// (CVThresholdFilter and QuantileFilter), computed together so their Python
-/// ordering (CV before Quantile, `intensity.py` factory) is honoured: the
-/// quantile bounds are taken over the *post-CV* survivors.
+/// (CV and quantile). Quantile bounds use the CV survivors.
 #[derive(Debug, Default)]
 pub(crate) struct IntensityGroupFilters {
     /// `(sample, ProteinName, PeptideCanonical)` triples dropped by the CV filter.
@@ -20,26 +18,15 @@ pub(crate) struct IntensityGroupFilters {
     pub(crate) quantile_bounds: HashMap<String, (f64, f64)>,
 }
 
-/// Pre-pass for the buffering intensity filters (CVThresholdFilter at
-/// Python `intensity.py:111-154`, QuantileFilter at `intensity.py:278-318`).
+/// Buffer raw intensities by sample, protein group and canonical peptide
+/// after the load-time and `min_unique` gates. Drop groups whose sample CV
+/// exceeds `cv_threshold`. Groups with a single measurement or non-positive
+/// mean pass. Pool the surviving intensities per sample to compute linearly
+/// interpolated quantile bounds in f64.
 ///
-/// Both run on `dataset_df`, which holds a single sample (`peptide.py:266`), so
-/// the natural unit is the per-`(sample, ProteinName, PeptideCanonical)` group.
-/// We buffer that group's raw intensities once, then:
-///   1. drop the group when its within-sample CV (ddof = 1) exceeds
-///      `cv_threshold` (a `None` CV -- a single measurement or non-positive mean
-///      -- always passes, mirroring Python keeping `NaN` CVs);
-///   2. pool the surviving groups' intensities per sample and take the linear
-///      quantiles for the `[lower, upper]` bounds.
-///
-/// Step 2 deliberately runs over the step-1 survivors: Python wires CV ahead of
-/// Quantile, so the quantile bounds must not include the CV-dropped rows
-/// (verified end-to-end against the `mokume` CLI). Both steps see the same
-/// load-gated, `min_unique`-gated rows Python's pipeline sees at
-/// `intensity.py:293` -- crucially *before* the per-row peptide filters
-/// (length/charge/modification/missed cleavage), which Python applies only after
-/// the intensity block, so a charge/length-doomed row still feeds the CV. The
-/// bounds use f64, matching pandas upcasting the f32 column for `quantile`.
+/// The pre-pass runs before per-row peptide filters, so features later
+/// excluded by length, charge, modification or missed cleavage can affect
+/// these statistics.
 pub(crate) fn collect_intensity_group_filters(
     parquet: &Path,
     sdrf: Option<&SdrfTable>,
@@ -96,16 +83,8 @@ fn buffer_group_intensities(
     // per `(sample, protein)` the distinct canonicals (for the `min_unique` gate),
     // applying the same load-time filters as ingest.
     //
-    // Do NOT drop contaminant rows here. Python applies the pipeline's
-    // `ContaminantFilter` *after* CV/QuantileFilter (factory.py wires the
-    // protein-level filters behind the intensity-level ones), and the CLI's
-    // pre-pipeline `remove_decoy_contaminants` flag defaults to off
-    // (features2peptides.py:61). So at `intensity.py:293` the frame still holds
-    // contaminant rows, and the per-protein `min_unique` gate (peptide.py:279),
-    // the CV groups, and the quantile bounds are all computed over them. The
-    // ingest per-row drop still removes contaminants from the exported output,
-    // matching the later `ContaminantFilter`; only the group decisions must
-    // include them, so this pre-pass deliberately omits the contaminant check.
+    // Include contaminant rows in the pre-pass. Ingest applies the
+    // contaminant filter after these group-level decisions.
     let mut group_intensities: GroupIntensities = HashMap::new();
     let mut cell_canonicals: CellCanonicals = HashMap::new();
     let mut sdrf_lookup = sdrf.map(SdrfLookupCache::new);
@@ -146,9 +125,8 @@ fn finish_group_intensity_filters(
     intensity: &IntensityFilterConfig,
     quantile_active: bool,
 ) -> IntensityGroupFilters {
-    // Phase 2: per group, apply the `min_unique` gate (Python applies it before the
-    // filter pipeline, peptide.py:278-281), then the CV decision. Surviving groups'
-    // intensities are pooled per sample for the quantile bounds.
+    // Apply `min_unique` before CV. Pool the surviving intensities by sample
+    // for the quantile bounds.
     let mut cv_dropped = HashSet::new();
     let mut per_sample: HashMap<String, Vec<f64>> = HashMap::new();
     for ((sample, protein, canonical), intensities) in group_intensities {
@@ -162,16 +140,8 @@ fn finish_group_intensity_filters(
             continue;
         }
         if let Some(threshold) = intensity.cv_threshold {
-            // `None` CV (single value or non-positive mean) keeps the group, exactly
-            // like Python keeping `NaN` CVs (intensity.py:136). Python computes the
-            // CV on the *float32* `NormIntensity` column (`pandas.Series.std/mean`),
-            // so its `cv` carries float32 precision before the `<= threshold`
-            // comparison upcasts it to f64. We compute the CV in f64 (the
-            // oracle-locked primitive) then round it to f32, reproducing that
-            // precision. The residual f32 rounding can only flip the keep/drop
-            // decision when a group's true CV lands within ~1e-7 (relative) of the
-            // threshold; a 30k-group fuzz against pandas showed zero such flips at a
-            // typical threshold, so this is a measure-zero boundary, not a bias.
+            // Keep undefined CVs. Round the computed CV to f32 before
+            // comparing with the f64 threshold.
             if let Some(cv) = filters::coefficient_of_variation(&intensities)
                 && f64::from(cv as f32) > threshold
             {

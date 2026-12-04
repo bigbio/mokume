@@ -9,7 +9,7 @@ their original ``rtol=1e-6`` and ``atol=1e-2`` thresholds.
 
 The pure-Python pipeline is removed, so these goldens can no longer be
 regenerated and change only with an intentional contract change checked against
-an independent oracle. Commit cafb14d is the last with the generating code
+an independent oracle. Commit cafb14d has the generating code
 (``python/mokume/pipeline``).
 
 TMM uses independent edgeR 4.8.2 oracles in ``fixtures/tmm_edger_4_8_2``.

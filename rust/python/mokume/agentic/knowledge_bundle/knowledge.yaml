@@ -2403,13 +2403,16 @@ evidence:
       - Published setting may not transfer to a different upstream engine.
       - The source extraction does not identify an equivalent Mokume quantification method.
       - OpDEA's top FragPipe DDA workflow imputes with missForest, which Mokume does not provide.
-        This record is the next workflow in OpDEA's ranking (DEqMS, directLFQ matrix, SeqKNN, no
-        normalization), the best-ranked one whose steps Mokume runs (mean rank 103.2 against 66.6,
-        pAUC0.01 0.716 against 0.713, nMCC 0.764 against 0.765).
+        This record is the second-ranked workflow, the best-ranked one whose steps Mokume runs. In
+        ranks_FG_DDA/ranks_all_FragPipe_DDA.xlsx of OpDEA's benchmarking results (Zenodo
+        10.5281/zenodo.10953480), DEqMS|FragPipe|dlfq|SeqKNN|blank (spreadsheet row 7156) has
+        avg_rank_mean 103.2, mean_pauc001 0.715904 and mean_nmcc005 0.764113, against 66.6, 0.713290
+        and 0.765257 for DEqMS|FragPipe|dlfq|missForest|blank (row 6960).
       - Not proven better than maxlfq|hierarchical|none|none|deqms in this benchmark's LFQ-DDA
         setting (18 studies; maxlfq represents the upstream protein matrix; mean deficit gain
         0.021735, studentized gain 1.02, exact one-sided sign-flip p 0.158501 at alpha 0.05; one
-        fixed hypothesis, no multiplicity correction). Grid calls use adjusted p <= 0.05 and
+        fixed hypothesis, no multiplicity correction; row opdea-fragpipe-dda of
+        `python -m mokumebench.opdea`, testing maxlfq|none|seqknn|none|deqms). Grid calls use adjusted p <= 0.05 and
         |log2FC| >= log2(1.5), not OpDEA's log2FC 0.5. This published reference remains eligible as
         a prior.
   - id: opdea-maxquant-dda

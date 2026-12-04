@@ -416,7 +416,7 @@ def test_tissuemap_config_values_are_not_overridden_by_parser_defaults(
 def test_tissuemap_exit_status_follows_the_pipeline(
     tmp_path, monkeypatch, succeeded, status
 ):
-    """A missing or failed dataset makes the command exit non-zero."""
+    """A missing or failed dataset makes ``mokume tissuemap`` exit non-zero."""
     monkeypatch.setitem(
         sys.modules,
         "mokume.tissuemap.pipeline",
@@ -424,9 +424,15 @@ def test_tissuemap_exit_status_follows_the_pipeline(
             TissueMapPipeline=lambda config: SimpleNamespace(run=lambda: succeeded)
         ),
     )
-    module = importlib.import_module("mokume.commands.tissuemap")
+    entrypoint = importlib.import_module("mokume.__main__")
+    monkeypatch.setattr(
+        entrypoint.sys, "argv", ["mokume", "tissuemap", "--input", str(tmp_path)]
+    )
 
-    assert module.main(["--input", str(tmp_path)]) == status
+    with pytest.raises(SystemExit) as exc_info:
+        entrypoint.main()
+
+    assert exc_info.value.code == status
 
 
 @pytest.mark.parametrize(

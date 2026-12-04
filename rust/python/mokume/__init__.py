@@ -282,6 +282,11 @@ def tissuemap(**kwargs):
     _run_command("tissuemap", flags_for("tissuemap", kwargs))
 
 
+# Importing the mokume.tissuemap package replaces the name above with the
+# package, which forwards calls to this function.
+_tissuemap_wrapper = tissuemap
+
+
 def peptides2protein_qc(**kwargs):
     """Render the piBAQ QC report from a protein table (``analysis`` extra)."""
     _run_command("peptides2protein_qc", flags_for("peptides2protein_qc", kwargs))

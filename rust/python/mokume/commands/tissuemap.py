@@ -233,8 +233,7 @@ def main(argv: list[str]) -> int:
         )
         return 1
 
-    pipeline_class(config).run()
-    return 0
+    return 0 if pipeline_class(config).run() else 1
 
 
 if __name__ == "__main__":

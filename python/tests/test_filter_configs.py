@@ -276,6 +276,39 @@ class TestFilterPipeline:
 
         assert set(filtered["ProteinName"]) == {"P2"}
 
+    def test_min_unique_peptides_is_an_opt_in_filter(self):
+        """The unique-peptide gate defaults to 0 (off); an explicit 2 filters."""
+        import pandas as pd
+
+        from mokume.pipeline.config import FilterConfig
+
+        assert FilterConfig().min_unique_peptides == 0
+        config = PreprocessingFilterConfig(name="defaults")
+        assert config.protein.min_unique_peptides == 0
+        frame = pd.DataFrame(
+            {
+                "ProteinName": ["P1", "P1", "P2"],
+                "PeptideCanonical": ["A", "B", "C"],
+            }
+        )
+
+        def apply(min_unique):
+            config = PreprocessingFilterConfig(name="min_unique")
+            config.protein.remove_contaminants = False
+            config.protein.remove_decoys = False
+            if min_unique is not None:
+                config.protein.min_unique_peptides = min_unique
+            pipeline = get_filter_pipeline(config)
+            peptide_filter = next(
+                item for item in pipeline.filters if item.name == "MinPeptideFilter"
+            )
+            filtered, _result = peptide_filter.apply(frame)
+            return set(filtered["ProteinName"])
+
+        assert apply(None) == {"P1", "P2"}
+        assert apply(1) == {"P1", "P2"}
+        assert apply(2) == {"P1"}
+
     def test_replicate_agreement_counts_technical_replicates(self):
         """Per-sample filtering must not group on the constant SampleID."""
         import pandas as pd

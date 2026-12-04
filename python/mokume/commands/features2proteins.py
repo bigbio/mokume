@@ -152,9 +152,9 @@ QUANT_METHOD = QuantMethodParamType()
 @click.option(
     "--min-unique",
     "min_unique",
-    help="Minimum number of unique peptides per protein",
+    help="Opt-in filter: minimum distinct peptides per protein/sample (0 = no filtering)",
     type=int,
-    default=2,
+    default=0,
     show_default=True,
 )
 @click.option(

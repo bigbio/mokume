@@ -306,6 +306,31 @@ fn filter_protein_fdr_is_off_by_default_and_parsed_when_given() {
 }
 
 #[test]
+fn min_unique_is_an_opt_in_filter_with_default_zero() {
+    let base = [
+        "mokume",
+        "quantify",
+        "features2proteins",
+        "--parquet",
+        "input.parquet",
+        "--output",
+        "protein.csv",
+    ];
+    for method in ["maxlfq", "directlfq", "sum", "median", "top3"] {
+        let cli = Cli::parse_from(base.iter().copied().chain(["--quant-method", method]));
+        let Ok(config) = features_to_proteins_args(cli).into_config() else {
+            panic!("expected a valid {method} config");
+        };
+        assert_eq!(config.filtering.min_unique_peptides, 0, "{method}");
+    }
+    let cli = Cli::parse_from(base.iter().copied().chain(["--min-unique", "2"]));
+    let Ok(config) = features_to_proteins_args(cli).into_config() else {
+        panic!("expected a valid --min-unique 2 config");
+    };
+    assert_eq!(config.filtering.min_unique_peptides, 2);
+}
+
+#[test]
 fn transferred_features_are_kept_unless_dropped() {
     let base = [
         "mokume",

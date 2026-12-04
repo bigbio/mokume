@@ -33,6 +33,15 @@ pub(crate) fn synthetic_peptide_rows() -> Vec<QpxRow<'static>> {
     ]
 }
 
+/// The opt-in filter pipeline with the per-protein unique-peptide gate at 2,
+/// the gate of `default_peptides_config`. The pipeline's protein block replaces
+/// the base gate, and its own default is 0 (no filtering).
+pub(crate) fn gated_filter_pipeline() -> PreprocessingFilterConfig {
+    let mut config = PreprocessingFilterConfig::default();
+    config.protein.min_unique_peptides = 2;
+    config
+}
+
 pub(crate) fn default_peptides_config(
     parquet: PathBuf,
     output: PathBuf,

@@ -43,7 +43,7 @@ fn features2peptides_disabled_filter_pipeline_is_inert() -> Result<(), Box<dyn E
             min_identified_proteins: 99,
             max_missing_rate: 0.0,
         },
-        ..PreprocessingFilterConfig::default()
+        ..gated_filter_pipeline()
     });
     run_features_to_peptides(&disabled)?;
 

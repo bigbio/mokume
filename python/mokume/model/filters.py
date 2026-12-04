@@ -147,7 +147,7 @@ class ProteinFilterConfig(_FdrThresholdConfig):
     fdr_threshold : float, optional
         Maximum protein-group q-value. ``None`` disables protein FDR filtering.
     min_unique_peptides : int
-        Minimum number of unique peptides per protein.
+        Minimum number of unique peptides per protein (0 = no filtering).
     razor_peptide_handling : str
         How to handle razor peptides: 'keep', 'remove', 'assign_to_top'.
     remove_contaminants : bool
@@ -161,7 +161,7 @@ class ProteinFilterConfig(_FdrThresholdConfig):
     registry: ClassVar[dict[str, "ProteinFilterConfig"]] = {}
 
     min_peptides: int = 1
-    min_unique_peptides: int = 2
+    min_unique_peptides: int = 0
     razor_peptide_handling: str = "keep"
     remove_contaminants: bool = True
     remove_decoys: bool = True

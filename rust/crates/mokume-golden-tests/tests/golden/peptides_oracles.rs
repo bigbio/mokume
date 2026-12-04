@@ -26,7 +26,7 @@ fn features2peptides_log2_matches_python_oracle() -> Result<(), Box<dyn Error>> 
 }
 
 // `--keep-shared-peptides` (peptide.py:268-281). On the synth fixture P2 has a
-// single canonical peptide (ONEPEPTK) that fails the default min_unique=2 gate,
+// single canonical peptide (ONEPEPTK) that fails the fixture's min_unique=2 gate,
 // so the baseline drops it. With keep-shared, Python skips the `unique == 1`
 // filter AND the per-protein min_unique gate, so the P2/ONEPEPTK/run1 cell is
 // kept (999.0). Python oracle (`keep_shared_peptides=True --skip_normalization`,

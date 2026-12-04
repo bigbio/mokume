@@ -147,12 +147,16 @@ def test_explicit_legacy_thresholds_override_filter_config(monkeypatch, tmp_path
             "9",
             "--min_unique",
             "3",
+            "--keep-shared-peptides",
         ],
     )
 
     assert result.exit_code == 0
     assert captured["min_aa"] == 9
     assert captured["min_unique"] == 3
+    # The filter pipeline gates with them too, also with shared peptides kept.
+    assert captured["filter_config"].peptide.min_peptide_length == 9
+    assert captured["filter_config"].protein.min_unique_peptides == 3
 
 
 def test_duplicate_min_unique_cli_options_are_rejected(tmp_path: Path):

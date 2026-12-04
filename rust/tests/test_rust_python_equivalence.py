@@ -19,10 +19,11 @@ meant to update both implementations, not after an isolated pure-Python change::
 
     cd python && python -c "\
 from mokume.pipeline.config import PipelineConfig, InputConfig, NormalizationConfig, \
-QuantificationConfig; \
+QuantificationConfig, FilterConfig; \
 from mokume.pipeline.features_to_proteins import QuantificationPipeline; \
 QuantificationPipeline(PipelineConfig(\
 input=InputConfig(parquet='../rust/tests/example/feature_wide.parquet'), \
+filtering=FilterConfig(min_unique_peptides=2), \
 normalization=NormalizationConfig(sample_method='globalmedian'), \
 quantification=QuantificationConfig(method='sum'))).run().to_csv(\
 '../rust/tests/example/feature_wide_sum_python.csv', index=False)"
@@ -30,7 +31,8 @@ quantification=QuantificationConfig(method='sum'))).run().to_csv(\
 TMM uses independent edgeR 4.8.2 oracles in ``fixtures/tmm_edger_4_8_2``.
 ``provenance.json`` records input SHA256, the canonical-peptide input contract,
 official parameters and full-precision factors. The original Parquet intensities
-are collapsed by canonical peptide after the default protein/sample filtering;
+are collapsed by canonical peptide after the protein/sample filtering at
+``--min-unique 2``;
 ``edgeR::calcNormFactors(method="TMM")`` fits sample factors on this linear-scale
 matrix, with absent entries zero-filled only for fitting. Protein sum/median is
 then computed after division by the centered composition factors. This is not
@@ -71,7 +73,11 @@ def _rust_features2proteins(
     parquet: Path = FEATURE_PARQUET,
     sample_normalization: Optional[str] = None,
 ) -> pd.DataFrame:
-    """Quantify via the compiled Rust kernel (in-process)."""
+    """Quantify via the compiled Rust kernel (in-process).
+
+    The goldens were frozen with the unique-peptide filter at 2, so it is
+    passed explicitly (the default is 0, no filtering).
+    """
     if not hasattr(mokume, "_mokume"):
         pytest.skip("mokume._mokume (Rust kernel) not available in this interpreter")
     args = [
@@ -81,6 +87,8 @@ def _rust_features2proteins(
         str(parquet),
         "--quant-method",
         method,
+        "--min-unique",
+        "2",
         "--output",
         str(out_path),
     ]

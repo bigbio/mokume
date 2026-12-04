@@ -130,7 +130,7 @@ channels before aggregating.
 | `--irs-reference-regex` | `pool\|powder\|ref\|reference\|bridge` | Regex for reference auto-detection |
 | `--irs-stat` | `median` | Plex reference statistic: median or mean |
 | `--irs-remove-reference` | off | Remove reference samples from output |
-| `--irs-plex-column` | auto | SDRF column naming each channel's plex (default: channels sharing data files) |
+| `--irs-plex-column` | auto | SDRF column naming each channel's plex, for IRS and ratio (default: channels sharing data files) |
 | `--irs-missing-reference` | `keep` | A protein with values but no reference value in a plex: `keep` (leave that plex unscaled), `drop` (remove those values), `plex-median` (scale by the plex's median IRS factor) |
 
 ### TMT reporter corrections
@@ -183,7 +183,9 @@ These options work on QPX feature rows, which hold every reporter channel of a
 spectrum; they are rejected with `--msstats` input, whose rows hold one channel
 each.
 
-IRS options require `--irs` and an SDRF. Reference detection must find usable
+IRS options require `--irs` and an SDRF; the reference selectors and
+`--irs-plex-column` also serve `--quant-method ratio`, which takes them without
+`--irs`. Reference detection must find usable
 reference samples and plex assignments; otherwise the command fails. IRS is
 rejected for `peptide-count` and `spectral-count` because scaling count evidence
 would no longer represent an integer evidence count.
@@ -200,6 +202,14 @@ would no longer represent an integer evidence count.
 | Option | Default | Description |
 |--------|---------|-------------|
 | `--ratio-fraction-merge` | `mean` | Fraction merge strategy: mean or max |
+| `--ratio-normalization` | `none` | `median` subtracts each sample's median peptide log2 ratio before the protein median |
+
+Ratio takes its reference samples from `--irs-reference-sample`,
+`--irs-sdrf-column` with `--irs-sdrf-value`, `--irs-reference-regex`, or
+`characteristics[pooled sample]`, and its plexes from `--irs-plex-column`,
+without `--irs`. A reference sample must be a `source name` in the SDRF; every
+sample with data needs a plex, and every plex with data needs a reference sample
+with data.
 
 ### Batch Correction
 

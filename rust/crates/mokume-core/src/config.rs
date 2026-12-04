@@ -705,12 +705,21 @@ impl Default for IrsConfig {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RatioConfig {
     pub fraction_merge: String,
+    /// Centring of each sample's peptide log2 ratios before the protein
+    /// median: `none` or `median` (the sample's median peptide ratio moves to 0).
+    #[serde(default = "default_ratio_normalization")]
+    pub normalization: String,
+}
+
+fn default_ratio_normalization() -> String {
+    "none".to_string()
 }
 
 impl Default for RatioConfig {
     fn default() -> Self {
         Self {
             fraction_merge: "mean".to_string(),
+            normalization: default_ratio_normalization(),
         }
     }
 }

@@ -362,7 +362,7 @@ impl FeatureAggregation {
             Self::Abd(cells) => rollup.canonical(cells, abundance),
             Self::PeptideCount(cells) => rollup.canonical(cells, canonical_count),
             Self::Pibaq(pibaq) => pibaq.finalize(proteins)?,
-            Self::Ratio(ratio) => ratio.finalize(),
+            Self::Ratio(ratio) => ratio.finalize()?,
             Self::VrefMedian(vref) => vref.finalize(allowed_cells)?,
             Self::TopN {
                 topn,

@@ -70,10 +70,6 @@ const OPTION_CONFLICTS: &[(&str, &str)] = &[
     ),
     ("-p in.parquet --irs", "IRS options require --sdrf option"),
     (
-        "-p in.parquet -s s.tsv --quant-method ratio --irs-plex-column comment[plex]",
-        "IRS-only options require --irs",
-    ),
-    (
         "-p in.parquet -s s.tsv --quant-method ratio --irs-missing-reference drop",
         "IRS-only options require --irs",
     ),

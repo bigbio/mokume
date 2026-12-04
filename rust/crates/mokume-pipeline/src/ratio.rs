@@ -29,7 +29,7 @@ impl RatioAggregation {
         }
         let sample_to_plex =
             derive_sample_plexes(sdrf, Some(raw_sdrf), config.irs.plex_column.as_deref())?.0;
-        validate_plex_references(&sample_to_plex, &reference_samples)?;
+        validate_reference_samples(sdrf, &reference_samples)?;
         Ok(Self {
             records: Vec::new(),
             sample_names: HashMap::new(),
@@ -57,9 +57,20 @@ impl RatioAggregation {
 
     /// The median peptide ratio of each (protein, sample) with at least
     /// `min_unique_peptides` peptides that have a ratio.
-    pub(crate) fn finalize(mut self) -> HashMap<CellKey, f64> {
+    ///
+    /// Fails when a plex has measured samples but no measured reference sample,
+    /// since those samples would get no ratio.
+    pub(crate) fn finalize(mut self) -> Result<HashMap<CellKey, f64>> {
+        validate_plex_references(
+            &self.sample_to_plex,
+            &self.reference_samples,
+            self.sample_names.values().map(String::as_str),
+        )?;
         self.settle();
-        ratio_protein_medians(self.peptide_ratios, self.min_unique_peptides)
+        Ok(ratio_protein_medians(
+            self.peptide_ratios,
+            self.min_unique_peptides,
+        ))
     }
 
     /// Peptides with a ratio per (protein, sample): the peptides the protein
@@ -114,22 +125,63 @@ fn centre_sample_medians(peptide_ratios: &mut HashMap<(ProteinId, PeptideId, Sam
     }
 }
 
-/// Every plex must hold a reference sample; without one its samples would get
-/// no ratio and drop out of the matrix without a message.
-fn validate_plex_references(
-    sample_to_plex: &HashMap<String, String>,
-    reference_samples: &[String],
-) -> Result<()> {
-    let referenced = reference_samples
+/// Every reference sample must be a `source name` in the SDRF, so a misspelled
+/// name fails before the data is read, with a message that names it.
+fn validate_reference_samples(sdrf: &SdrfTable, reference_samples: &[String]) -> Result<()> {
+    let sdrf_samples = sdrf
+        .records()
         .iter()
-        .map(|sample| plex_of(sample_to_plex, sample))
+        .map(|record| record.sample_accession.as_str())
         .collect::<HashSet<_>>();
+    let unknown = reference_samples
+        .iter()
+        .filter(|sample| !sdrf_samples.contains(sample.as_str()))
+        .map(|sample| format!("`{sample}`"))
+        .collect::<Vec<_>>();
+    if unknown.is_empty() {
+        return Ok(());
+    }
+    Err(invalid_input(format!(
+        "Ratio reference sample {} is not a `source name` in the SDRF",
+        unknown.join(", ")
+    )))
+}
+
+/// Every measured sample must have a plex, and every plex with measured
+/// samples must hold a measured reference sample; otherwise samples would be
+/// divided by another plex's reference or get no ratio. Plexes of SDRF rows
+/// without data are not checked.
+fn validate_plex_references<'a>(
+    sample_to_plex: &HashMap<String, String>,
+    reference_samples: &HashSet<String>,
+    measured_samples: impl Iterator<Item = &'a str>,
+) -> Result<()> {
+    let mut referenced = HashSet::new();
     let mut unreferenced = BTreeMap::<&str, Vec<&str>>::new();
-    for (sample, plex) in sample_to_plex {
-        if !referenced.contains(plex) {
-            unreferenced.entry(plex).or_default().push(sample);
+    let mut without_plex = Vec::new();
+    for sample in measured_samples {
+        let Some(plex) = sample_to_plex.get(sample) else {
+            without_plex.push(sample);
+            continue;
+        };
+        if reference_samples.contains(sample) {
+            referenced.insert(plex.as_str());
+        } else {
+            unreferenced.entry(plex.as_str()).or_default().push(sample);
         }
     }
+    if !without_plex.is_empty() {
+        without_plex.sort_unstable();
+        let names = without_plex
+            .iter()
+            .map(|sample| format!("`{sample}`"))
+            .collect::<Vec<_>>();
+        return Err(invalid_input(format!(
+            "Ratio sample {} has data but no plex; give it a value in the --irs-plex-column column",
+            names.join(", ")
+        )));
+    }
+    unreferenced.retain(|plex, _| !referenced.contains(plex));
     if unreferenced.is_empty() {
         return Ok(());
     }
@@ -141,7 +193,7 @@ fn validate_plex_references(
         })
         .collect::<Vec<_>>();
     Err(invalid_input(format!(
-        "Ratio quantification needs a reference sample in every plex; none in {}",
+        "Ratio quantification needs a reference sample with data in every plex; none in {}",
         plexes.join("; ")
     )))
 }
@@ -205,9 +257,10 @@ pub(crate) fn detect_reference_samples(
 /// Detect reference samples for ratio quantification, mirroring Python's
 /// `LoadingStage.load_for_ratio` priority:
 ///   1. repeated `--irs-reference-sample`,
-///   2. an explicitly changed reference regex,
-///   3. `characteristics[pooled sample]` autodetection,
-///   4. the default regex across every factor/characteristic column.
+///   2. `--irs-sdrf-column` with `--irs-sdrf-value` (Rust only),
+///   3. an explicitly changed reference regex,
+///   4. `characteristics[pooled sample]` autodetection,
+///   5. the default regex across every factor/characteristic column.
 fn resolve_ratio_reference_samples(
     sdrf: &SdrfTable,
     raw: &SdrfRawTable,
@@ -282,9 +335,6 @@ fn detect_reference_samples_by_sdrf_column(
         .map(|value| sdrf_value_key(value))
         .filter(|value| !value.is_empty())
         .collect::<HashSet<_>>();
-    if accepted.is_empty() {
-        return Ok(Vec::new());
-    }
     let requested = column.trim().to_ascii_lowercase();
     let value_col = raw.column_index(&requested).ok_or_else(|| {
         invalid_input(format!(
@@ -297,18 +347,36 @@ fn detect_reference_samples_by_sdrf_column(
         .ok_or_else(|| invalid_input("SDRF reference detection requires a `source name` column"))?;
     let samples = (0..raw.row_count())
         .filter(|&row| accepted.contains(&sdrf_value_key(raw.cell(row, value_col))))
-        .map(|row| raw.cell(row, sample_col));
-    Ok(sorted_unique(samples))
+        .map(|row| raw.cell(row, sample_col))
+        .collect::<Vec<_>>();
+    if samples.is_empty() {
+        let present = sorted_unique((0..raw.row_count()).map(|row| raw.cell(row, value_col)));
+        return Err(invalid_input(format!(
+            "--irs-sdrf-value {} matched no row of SDRF column `{column}`; its values are: {}",
+            values
+                .iter()
+                .map(|value| format!("`{}`", value.trim()))
+                .collect::<Vec<_>>()
+                .join(", "),
+            present.join(", ")
+        )));
+    }
+    Ok(sorted_unique(samples.into_iter()))
 }
 
 /// Comparison key of an SDRF cell or a requested value: trimmed and lower-cased,
 /// and for an ontology term such as `AC=MS:1002038;NT=SILAC light` (the usual
-/// `comment[label]` form) its `NT=` name.
+/// `comment[label]` form) its `NT=` name, with the `NT=` marker in any case.
 fn sdrf_value_key(value: &str) -> String {
     let value = value.trim();
     value
         .split(';')
-        .find_map(|part| part.trim().strip_prefix("NT="))
+        .map(str::trim)
+        .find_map(|part| {
+            part.get(..3)
+                .filter(|marker| marker.eq_ignore_ascii_case("nt="))
+                .map(|_| &part[3..])
+        })
         .unwrap_or(value)
         .trim()
         .to_ascii_lowercase()

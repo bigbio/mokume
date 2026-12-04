@@ -313,7 +313,7 @@ equals the median of all sample medians; unavailable for count methods"
     #[arg(
         long = "irs-plex-column",
         value_name = "COLUMN",
-        help = "SDRF column naming each channel's plex (default: channels sharing data files)"
+        help = "SDRF column naming each channel's plex, for IRS and ratio (default: channels sharing data files)"
     )]
     irs_plex_column: Option<String>,
 

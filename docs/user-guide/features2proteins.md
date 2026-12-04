@@ -377,9 +377,11 @@ mokume quantify features2proteins \
 | `--irs-reference-regex` | `pool\|powder\|ref\|reference\|bridge` | Regex for auto-detection |
 | `--irs-stat` | `median` | Statistic for plex reference: median or mean |
 | `--irs-remove-reference` | off | Remove reference samples from output |
-| `--irs-plex-column` | auto | SDRF column naming each channel's plex (default: channels sharing data files) |
+| `--irs-plex-column` | auto | SDRF column naming each channel's plex, for IRS and ratio (default: channels sharing data files) |
 
-Every IRS sub-option requires `--irs` and an SDRF. If reference detection finds
+Every IRS sub-option requires `--irs` and an SDRF, except that ratio
+quantification takes the reference selectors and `--irs-plex-column` without
+`--irs`. If reference detection finds
 no usable sample/plex mapping or no finite scale, the command fails rather than
 returning an unscaled matrix. IRS is not applicable to `peptide-count` or
 `spectral-count` and is rejected for both methods.
@@ -443,12 +445,15 @@ mokume quantify features2proteins \
   `--irs-sdrf-column "factor value[treatment]" --irs-sdrf-value control`.
 - A plex is the set of samples that share their data files, so fractions of one
   SILAC experiment form one plex. Use `--irs-plex-column` when this does not
-  hold. Every plex needs a reference sample.
+  hold. Every sample with data needs a plex, and every plex with data needs a
+  reference sample with data; SDRF rows without data are not checked.
 - `--ratio-normalization median` subtracts each sample's median peptide log2
   ratio, which removes the mixing error of the run (the same assumption as
   MaxQuant's normalized ratios: most proteins do not change).
-- `--min-unique` counts the peptides with a ratio in the sample, like
-  MaxQuant's minimum ratio count.
+- `--min-unique` counts the distinct peptide sequences with a ratio in the
+  sample. MaxQuant's ratio count counts every ratio evidence (charge states,
+  fractions, repeated features), so the same threshold keeps fewer proteins in
+  mokume than in MaxQuant.
 - The output holds log2 ratios. A label-swapped design gives every ratio
   column the same condition, so `--de-contrast` cannot compare two groups of
   these columns.

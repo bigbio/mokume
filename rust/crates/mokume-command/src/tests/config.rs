@@ -154,7 +154,7 @@ fn canonical_kebab_case_values_map_to_internal_config() {
 }
 
 #[test]
-fn ratio_accepts_sdrf_reference_and_median_normalization() {
+fn ratio_accepts_sdrf_reference_plex_column_and_median_normalization() {
     let cli = Cli::parse_from([
         "mokume",
         "quantify",
@@ -173,6 +173,8 @@ fn ratio_accepts_sdrf_reference_and_median_normalization() {
         "SILAC light",
         "--ratio-normalization",
         "MEDIAN",
+        "--irs-plex-column",
+        "factor value[plex]",
     ]);
     let config = match features_to_proteins_args(cli).into_config() {
         Ok(config) => config,
@@ -185,6 +187,10 @@ fn ratio_accepts_sdrf_reference_and_median_normalization() {
         Some(&["SILAC light".to_owned()][..])
     );
     assert_eq!(config.ratio.normalization, "median");
+    assert_eq!(
+        config.irs.plex_column.as_deref(),
+        Some("factor value[plex]")
+    );
 }
 
 #[test]

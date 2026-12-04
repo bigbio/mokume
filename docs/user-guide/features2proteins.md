@@ -194,6 +194,17 @@ Windows Job Object, or container limit when a hard ceiling is required.
 Runtime pyOpenMS FASTA digestion for piBAQ occurs before the Rust pipeline
 starts, so it is not covered by `--memory`.
 
+## Minimum Unique Peptides Filter
+
+`--min-unique N` is an opt-in filter. It keeps a (protein group, sample) cell
+only when the cell has at least `N` distinct peptides (charge states and
+modified forms of one sequence count once). The default is `0`: no cell is
+removed, so proteins identified by a single peptide are reported. A cell is
+created only from a peptide row, so it always has at least one peptide and
+`--min-unique 1` keeps the same cells as `0`. Pass `--min-unique 2` to require
+two peptides per cell, the default of earlier releases. piBAQ rejects the
+option.
+
 ## Protein FDR Filter
 
 QPX feature tables are not always filtered at the same protein FDR: DIA-NN

@@ -38,7 +38,7 @@ fn features2peptides_filter_pipeline_applies_per_row_before_unique_gate()
             max_missed_cleavages: Some(0),
             ..PeptideFilterConfig::default()
         },
-        ..PreprocessingFilterConfig::default()
+        ..gated_filter_pipeline()
     };
     let mut config = default_peptides_config(parquet, output.clone());
     config.filter_pipeline = Some(filter);
@@ -87,7 +87,7 @@ fn features2peptides_exclude_sequence_patterns_drops_matching_canonicals()
     // Baseline: no exclusion, all three canonicals survive (3 x 2 samples).
     let base_out = root.join("exclude.base.csv");
     let mut base = default_peptides_config(parquet.clone(), base_out.clone());
-    base.filter_pipeline = Some(PreprocessingFilterConfig::default());
+    base.filter_pipeline = Some(gated_filter_pipeline());
     run_features_to_peptides(&base)?;
     assert_eq!(
         read_csv(&base_out)?.rows.len(),
@@ -103,7 +103,7 @@ fn features2peptides_exclude_sequence_patterns_drops_matching_canonicals()
             exclude_sequence_patterns: vec!["^BPEPTIDE".to_string()],
             ..PeptideFilterConfig::default()
         },
-        ..PreprocessingFilterConfig::default()
+        ..gated_filter_pipeline()
     });
     run_features_to_peptides(&config)?;
 
@@ -153,7 +153,7 @@ fn features2peptides_quantile_filter_drops_out_of_bound_rows() -> Result<(), Box
             quantile_upper: 0.8,
             ..IntensityFilterConfig::default()
         },
-        ..PreprocessingFilterConfig::default()
+        ..gated_filter_pipeline()
     });
     run_features_to_peptides(&config)?;
 
@@ -222,7 +222,7 @@ fn features2peptides_cv_filter_drops_high_cv_canonical() -> Result<(), Box<dyn E
             cv_threshold: Some(0.2),
             ..IntensityFilterConfig::default()
         },
-        ..PreprocessingFilterConfig::default()
+        ..gated_filter_pipeline()
     });
     run_features_to_peptides(&config)?;
 
@@ -273,7 +273,7 @@ fn features2peptides_cv_filter_drops_high_cv_canonical_in_contaminant_twin_group
             cv_threshold: Some(0.2),
             ..IntensityFilterConfig::default()
         },
-        ..PreprocessingFilterConfig::default()
+        ..gated_filter_pipeline()
     });
     run_features_to_peptides(&config)?;
 
@@ -316,7 +316,7 @@ fn features2peptides_cv_filter_float32_boundary_keep() -> Result<(), Box<dyn Err
             cv_threshold: Some(0.2),
             ..IntensityFilterConfig::default()
         },
-        ..PreprocessingFilterConfig::default()
+        ..gated_filter_pipeline()
     });
     run_features_to_peptides(&config)?;
 
@@ -382,7 +382,7 @@ fn features2peptides_cv_then_quantile_share_buffer() -> Result<(), Box<dyn Error
             quantile_upper: 0.9,
             ..IntensityFilterConfig::default()
         },
-        ..PreprocessingFilterConfig::default()
+        ..gated_filter_pipeline()
     });
     run_features_to_peptides(&config)?;
 
@@ -432,7 +432,7 @@ fn features2peptides_cv_precedes_charge_filter() -> Result<(), Box<dyn Error>> {
             allowed_charge_states: Some(vec![2]),
             ..PeptideFilterConfig::default()
         },
-        ..PreprocessingFilterConfig::default()
+        ..gated_filter_pipeline()
     });
     run_features_to_peptides(&config)?;
 
@@ -480,7 +480,7 @@ fn features2peptides_replicate_agreement_empties_output() -> Result<(), Box<dyn 
             min_replicate_agreement: 2,
             ..IntensityFilterConfig::default()
         },
-        ..PreprocessingFilterConfig::default()
+        ..gated_filter_pipeline()
     });
     run_features_to_peptides(&config)?;
 
@@ -524,8 +524,8 @@ fn features2peptides_keep_shared_still_applies_min_peptide_filter() -> Result<()
     )?;
     let mut config = default_peptides_config(parquet, output.clone());
     config.keep_shared_peptides = true;
-    // Default protein.min_unique_peptides = 2, so MinPeptideFilter still runs.
-    config.filter_pipeline = Some(PreprocessingFilterConfig::default());
+    // protein.min_unique_peptides = 2, so MinPeptideFilter still runs.
+    config.filter_pipeline = Some(gated_filter_pipeline());
     run_features_to_peptides(&config)?;
 
     let table = read_csv(&output)?;
@@ -639,7 +639,7 @@ fn razor_filter_pipeline(handling: &str) -> PreprocessingFilterConfig {
             razor_peptide_handling: handling.to_owned(),
             ..ProteinFilterConfig::default()
         },
-        ..PreprocessingFilterConfig::default()
+        ..gated_filter_pipeline()
     }
 }
 

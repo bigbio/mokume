@@ -15,7 +15,8 @@ an independent oracle. Commit cafb14d has the generating code
 TMM uses independent edgeR 4.8.2 oracles in ``fixtures/tmm_edger_4_8_2``.
 ``provenance.json`` records input SHA256, the canonical-peptide input contract,
 official parameters and full-precision factors. The original Parquet intensities
-are collapsed by canonical peptide after the default protein/sample filtering;
+are collapsed by canonical peptide after the protein/sample filtering at
+``--min-unique 2``;
 ``edgeR::calcNormFactors(method="TMM")`` fits sample factors on this linear-scale
 matrix, with absent entries zero-filled only for fitting. Protein sum/median is
 then computed after division by the centered composition factors. This is not
@@ -56,7 +57,11 @@ def _rust_features2proteins(
     parquet: Path = FEATURE_PARQUET,
     sample_normalization: Optional[str] = None,
 ) -> pd.DataFrame:
-    """Quantify via the compiled Rust kernel (in-process)."""
+    """Quantify via the compiled Rust kernel (in-process).
+
+    The goldens were frozen with the unique-peptide filter at 2, so it is
+    passed explicitly (the default is 0, no filtering).
+    """
     if not hasattr(mokume, "_mokume"):
         pytest.skip("mokume._mokume (Rust kernel) not available in this interpreter")
     args = [
@@ -66,6 +71,8 @@ def _rust_features2proteins(
         str(parquet),
         "--quant-method",
         method,
+        "--min-unique",
+        "2",
         "--output",
         str(out_path),
     ]

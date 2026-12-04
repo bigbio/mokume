@@ -60,7 +60,7 @@ PSM-level QPX evidence and does not accept MSstats feature tables.
 | `--filter-protein-fdr` | none | Keep protein groups whose best QPX `pg_global_qvalue` is `<=` this value (e.g. `0.01`); requires QPX `--parquet` input with a populated `pg_global_qvalue`; not available for `spectral-count` |
 | `--transferred-features` | keep | `drop` removes QPX features without an identification in their own run before normalization and quantification; see the rules below |
 | `--transferred-weight` | off | Weight in (0, 1] of QPX features without an identification in their own run: MaxLFQ takes weighted pair medians and `top<N>` takes identified peptides first (MaxLFQ and `top<N>` only) |
-| `--min-unique` | 2 | Minimum unique peptides per protein/sample; piBAQ uses its method-specific value 0 and rejects this option |
+| `--min-unique` | 0 | Opt-in filter: keep a protein/sample cell only with at least N distinct peptides. 0 keeps every cell; a cell always has at least one peptide, so 1 keeps the same cells as 0. piBAQ rejects this option |
 | `--keep-contaminants` | off | Keep contaminants (a group is a contaminant only if all its accessions are); rows marked `is_decoy=true` are always removed |
 
 For `--transferred-features drop` and `--transferred-weight`,
@@ -392,7 +392,7 @@ mokume quantify features2peptides [OPTIONS]
 | `--run` | none | QPX run.parquet sample mapping; conflicts with `--sdrf` |
 | `-o/--output` | required | Output peptide intensity file |
 | `--min-aa` | 7 | Minimum amino acid length |
-| `--min-unique` | 2 | Minimum unique peptides per protein |
+| `--min-unique` | 0 | Opt-in filter: minimum distinct peptides per protein/sample (0 = no filtering) |
 | `--keep-shared-peptides` | off | Keep shared/non-unique peptides and skip the unique-peptide gate |
 | `--remove-ids` | none | File with protein IDs to exclude |
 | `--remove-decoy-contaminants` | off | Remove decoys and contaminants |

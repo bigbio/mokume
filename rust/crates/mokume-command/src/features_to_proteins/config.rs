@@ -422,13 +422,9 @@ fn build_config(
         output: output_config(args),
         filtering: FilterConfig {
             min_aa: args.min_aa,
-            min_unique_peptides: args.min_unique.unwrap_or(
-                if quantification.method == QuantMethod::Pibaq {
-                    0
-                } else {
-                    FilterConfig::default().min_unique_peptides
-                },
-            ),
+            min_unique_peptides: args
+                .min_unique
+                .unwrap_or(FilterConfig::default().min_unique_peptides),
             remove_contaminants: !args.keep_contaminants,
         },
         normalization: NormalizationConfig {

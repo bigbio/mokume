@@ -193,6 +193,9 @@ pub struct OutputConfig {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FilterConfig {
     pub min_aa: usize,
+    /// Opt-in filter: keep a (protein, sample) cell only when it has at least
+    /// this many distinct peptides. `0` (the default) keeps every cell; a cell
+    /// always has at least one peptide, so `1` keeps the same cells as `0`.
     pub min_unique_peptides: usize,
     pub remove_contaminants: bool,
 }
@@ -201,7 +204,7 @@ impl Default for FilterConfig {
     fn default() -> Self {
         Self {
             min_aa: 7,
-            min_unique_peptides: 2,
+            min_unique_peptides: 0,
             remove_contaminants: true,
         }
     }
@@ -310,6 +313,7 @@ pub struct ProteinFilterConfig {
     pub fdr_threshold: Option<f64>,
     pub min_coverage: f64,
     pub min_peptides: usize,
+    /// Opt-in filter on distinct peptides per protein; `0` (the default) is off.
     pub min_unique_peptides: usize,
     pub razor_peptide_handling: String,
     pub protein_grouping: String,
@@ -324,7 +328,7 @@ impl Default for ProteinFilterConfig {
             fdr_threshold: None,
             min_coverage: 0.0,
             min_peptides: 1,
-            min_unique_peptides: 2,
+            min_unique_peptides: 0,
             razor_peptide_handling: "keep".to_string(),
             protein_grouping: "none".to_string(),
             remove_contaminants: true,

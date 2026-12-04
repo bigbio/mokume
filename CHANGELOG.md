@@ -53,7 +53,9 @@ computation runs in the Rust kernel; the 0.1.0 Python computation API is removed
 - TissueMap fills the PCA input cells that imputation leaves missing, such as
   those of a sample with no observed value among the embedding proteins, with
   the protein mean, and `mokume tissuemap --impute-method` accepts every kernel
-  imputation method.
+  imputation method. When the kernel cannot run the method on a dataset, as
+  `impseq` and `seqknn` cannot without complete proteins, every missing cell
+  takes the protein mean instead of the sample median.
 
 ### Added
 

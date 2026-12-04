@@ -127,6 +127,28 @@ def test_tissuemap_help_uses_possible_values_label(monkeypatch, capsys):
     assert "choices:" not in output
 
 
+@pytest.mark.parametrize(
+    ("embedding", "message"),
+    [
+        ({"imputation_method": "impsec"}, "imputation_method must be one of"),
+        (
+            {"imputation_n_neighbors": 0},
+            "imputation_n_neighbors must be greater than zero",
+        ),
+    ],
+)
+def test_tissuemap_rejects_an_invalid_imputation_config(embedding, message, tmp_path):
+    """A config-file typo is reported before any dataset is imputed."""
+    config_module = pytest.importorskip("mokume.tissuemap.config")
+    command = importlib.import_module("mokume.commands.tissuemap")
+    config = config_module.TissueMapConfig(
+        input=config_module.InputConfig(scan_dir=tmp_path),
+        embedding=config_module.EmbeddingConfig(**embedding),
+    )
+
+    assert message in command._config_error(config)
+
+
 def test_console_dispatches_periphery_arguments(monkeypatch):
     """Periphery argv must reach its module without being parsed by Rust."""
     observed = {}

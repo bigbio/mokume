@@ -192,6 +192,12 @@ def _config_error(config):
         return "n_jobs must be greater than zero"
     if config.plotting.dpi < 1:
         return "plotting.dpi must be greater than zero"
+    if config.embedding.imputation_method.lower() not in _IMPUTATION_CHOICES:
+        return "embedding.imputation_method must be one of: " + ", ".join(
+            _IMPUTATION_CHOICES
+        )
+    if config.embedding.imputation_n_neighbors < 1:
+        return "embedding.imputation_n_neighbors must be greater than zero"
     return None
 
 

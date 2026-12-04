@@ -100,6 +100,21 @@ def test_embedding_places_a_sample_without_observed_values_at_the_mean():
         )
 
 
+@pytest.mark.parametrize("method", ["impseq", "seqknn"])
+def test_embedding_takes_the_protein_mean_without_complete_proteins(method):
+    """impseq and seqknn need complete proteins; a sparse matrix still embeds."""
+    matrix = np.random.default_rng(0).normal(20.0, 2.0, (10, 12))
+    for protein in range(12):
+        matrix[protein % 10, protein] = np.nan
+
+    result = _impute_for_pca(matrix, method, n_neighbors=3)
+
+    missing = np.isnan(matrix)
+    np.testing.assert_allclose(result[~missing], matrix[~missing], rtol=1e-6)
+    protein_mean = np.broadcast_to(np.nanmean(matrix, axis=0), matrix.shape)
+    np.testing.assert_allclose(result[missing], protein_mean[missing], rtol=1e-6)
+
+
 def test_pure_mad_pi_uses_observed_values_as_denominator():
     """Missing values are not counted as population-model outliers."""
     matrix = np.array([[0.0], [1.0], [2.0], [np.nan], [np.nan]])

@@ -395,7 +395,7 @@ def test_tissuemap_config_values_are_not_overridden_by_parser_defaults(
     def capture_pipeline(config):
         """Return a no-op pipeline while retaining its resolved configuration."""
         captured["config"] = config
-        return SimpleNamespace(run=lambda: None)
+        return SimpleNamespace(run=lambda: True)
 
     monkeypatch.setitem(
         sys.modules,
@@ -410,6 +410,23 @@ def test_tissuemap_config_values_are_not_overridden_by_parser_defaults(
     assert config.n_jobs == 3
     assert config.input.scan_dir == scan_dir
     assert config.output.output_dir == output_dir
+
+
+@pytest.mark.parametrize(("succeeded", "status"), [(True, 0), (False, 1)])
+def test_tissuemap_exit_status_follows_the_pipeline(
+    tmp_path, monkeypatch, succeeded, status
+):
+    """A missing or failed dataset makes the command exit non-zero."""
+    monkeypatch.setitem(
+        sys.modules,
+        "mokume.tissuemap.pipeline",
+        SimpleNamespace(
+            TissueMapPipeline=lambda config: SimpleNamespace(run=lambda: succeeded)
+        ),
+    )
+    module = importlib.import_module("mokume.commands.tissuemap")
+
+    assert module.main(["--input", str(tmp_path)]) == status
 
 
 @pytest.mark.parametrize(

@@ -46,6 +46,7 @@ QUANTIFICATION_METHODS: tuple[str, ...] = (
     "ratio",
     "abd",
     "intensity",
+    "vref_median",
     "peptide_count",
     "spectral_count",
     "top3",

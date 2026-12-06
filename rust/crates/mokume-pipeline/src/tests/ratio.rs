@@ -69,6 +69,8 @@ mod cases {
                 sample_name: names[sample as usize],
                 charge: 2,
                 transferred: false,
+                // The reporter channels of one PSM share its source row.
+                row: u64::from(peptide),
             });
         }
         let case = CellKey {

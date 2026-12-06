@@ -7,6 +7,16 @@ use crate::{
     SdrfTable, info, invalid_input, irs_scaling_factors,
 };
 impl ProteinMatrix {
+    /// A cell on the linear scale: 2^value in a log2 matrix.
+    fn linear_value(&self, protein: ProteinId, sample: SampleId) -> Option<f64> {
+        let value = self.value(protein, sample)?;
+        Some(if self.values_are_log2 {
+            value.exp2()
+        } else {
+            value
+        })
+    }
+
     pub(crate) fn apply_irs(
         &mut self,
         sdrf: Option<&SdrfTable>,
@@ -39,12 +49,14 @@ impl ProteinMatrix {
             &reference_samples,
             &plexes,
         )?;
+        // A log2 matrix is scaled as its linear values 2^value: the factors come
+        // from the linear references and are added as log2 shifts.
         let factors = irs_scaling_factors(
             self.allowed_proteins.iter().copied(),
             &plexes,
             &refs_by_plex,
             &config.stat,
-            |protein, sample| self.value(protein, sample),
+            |protein, sample| self.linear_value(protein, sample),
         );
         if factors.is_empty() {
             return Err(invalid_input(
@@ -187,6 +199,14 @@ impl ProteinMatrix {
                 sample_to_plex.get(name).map(|plex| (sample, plex.clone()))
             })
             .collect::<HashMap<_, _>>();
+        let log2 = self.values_are_log2;
+        let scale = |value: &mut f64, factor: f64| {
+            if log2 {
+                *value += factor.log2();
+            } else {
+                *value *= factor;
+            }
+        };
         match &mut self.values {
             ProteinValues::Cells(values) => {
                 for (key, value) in values {
@@ -195,7 +215,7 @@ impl ProteinMatrix {
                             .get(&key.protein)
                             .and_then(|by_plex| by_plex.get(plex))
                     }) {
-                        *value *= *factor;
+                        scale(value, *factor);
                     }
                 }
             }
@@ -205,7 +225,7 @@ impl ProteinMatrix {
                         if let Some(factor) = sample_to_plex.get(sample).and_then(|plex| {
                             factors.get(protein).and_then(|by_plex| by_plex.get(plex))
                         }) {
-                            *value *= *factor;
+                            scale(value, *factor);
                         }
                     }
                 }

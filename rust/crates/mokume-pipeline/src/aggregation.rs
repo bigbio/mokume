@@ -1,11 +1,13 @@
 mod feature;
 pub(crate) mod maxlfq;
+mod vref;
 use crate::solvers::DirectLfqCells;
 use crate::state::{CellKey, PeptideCellKey};
 use crate::{
     HashMap, HashSet, PathBuf, PeptideId, PibaqFamilyRows, PibaqSharedMode, ProteinId, QuantMethod,
     RunCellKey, RunNormalizationTransform, SampleId,
 };
+pub(crate) use vref::VrefMedianAggregation;
 
 #[derive(Debug)]
 pub(crate) enum FeatureAggregation {
@@ -15,6 +17,7 @@ pub(crate) enum FeatureAggregation {
     PeptideCount(HashMap<CellKey, HashMap<PeptideId, f64>>),
     Pibaq(Box<PibaqFeatureAggregation>),
     Ratio(RatioAggregation),
+    VrefMedian(VrefMedianAggregation),
     TopN {
         topn: usize,
         cells: HashMap<CellKey, HashMap<PeptideId, f64>>,
@@ -271,4 +274,6 @@ pub(crate) struct AggregationMeasurement<'a> {
     pub(crate) charge: i32,
     /// Quantified by match-between-runs without an identification in its run.
     pub(crate) transferred: bool,
+    /// Source row: the reporter channels of one PSM share it.
+    pub(crate) row: u64,
 }

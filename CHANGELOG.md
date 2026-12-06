@@ -56,6 +56,11 @@ removed (see Removed).
   another stored order form one group, named by the smallest observed order.
   TissueMap uses the group instead of `anchor_protein` and keeps
   `anchor_protein` as an annotation column.
+- `features2proteins` uses the `ratio` and `abd` values as the log2 values they
+  are in differential expression and imputation, instead of taking their log2
+  again, and keeps zero and negative values as measurements, also in the
+  coverage filter. `abd` IRS computes its factors on 2^value and shifts the
+  log2 values by them. `ratio` rejects imputation.
 - TissueMap batch correction runs the kernel's ComBat instead of pyCombat on a
   matrix whose missing cells were filled with the protein median. Each
   protein's batch effects are estimated from its observed cells, as sva 3.58.0
@@ -70,6 +75,14 @@ removed (see Removed).
   takes the protein mean instead of the sample median.
 
 ### Added
+
+- `features2proteins --quant-method vref-median`: centres each PSM's reporter
+  log2 intensities on their mean and takes the per-channel median over the
+  protein's PSMs, with the protein's median PSM level added back, so one bright
+  PSM no longer decides the protein profile as it does with `sum`.
+- `features2proteins --protein-median-center` scales each sample so its median
+  over proteins equals the median of all sample medians, after aggregation
+  and IRS. The count methods reject it.
 
 - `features2proteins --transferred-weight` and `peptides2protein
   --weight-column` weigh measurements in MaxLFQ pair medians and in `top<N>`

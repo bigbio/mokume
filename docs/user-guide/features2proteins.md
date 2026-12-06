@@ -122,6 +122,7 @@ sample its own source name. Neither message changes the output.
 | Sum | `--quant-method sum` | No | Sum of all peptides |
 | Median | `--quant-method median` | No | Median peptide intensity |
 | Ratio | `--quant-method ratio` | No | Log2 sample/reference (TMT) |
+| Virtual-reference median | `--quant-method vref-median` | No | Median of PSM log2 ratios to each PSM's own channel mean (TMT) |
 | TMT Abundance | `--quant-method abd` | No | Median of log2 peptide intensities (TMT) |
 | TMT Reporter Intensity | `--quant-method intensity` | No | Sum of raw reporter intensities (TMT) |
 | Peptide Count | `--quant-method peptide-count` | No | Distinct canonical peptides from feature QPX |
@@ -607,7 +608,8 @@ mokume quantify features2proteins \
 Proteomics data is sparse. The pipeline can fill missing values on the
 protein matrix after coverage filtering and before batch correction.
 Imputation runs in log2 space so that censored-aware methods (MinProb,
-MinDet, QRILC) behave correctly.
+MinDet, QRILC) behave correctly. `abd` values are already log2 and are
+imputed as they are; `ratio` quantification rejects imputation.
 
 ```bash
 # MinProb low-quantile draw (imputeLCMD)

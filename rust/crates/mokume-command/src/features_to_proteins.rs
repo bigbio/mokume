@@ -60,8 +60,8 @@ pub(crate) struct Features2ProteinsArgs {
         default_value = "maxlfq",
         value_name = "METHOD",
         value_parser = parse_quant_method,
-        help = "[possible values: directlfq, pibaq, maxlfq, sum, median, ratio, abd, \
-intensity, peptide-count, spectral-count, top<N> (e.g. top3)]"
+        help = "[possible values: directlfq, pibaq, maxlfq, sum, median, ratio, vref-median, \
+abd, intensity, peptide-count, spectral-count, top<N> (e.g. top3)]"
     )]
     quant_method: QuantMethodArg,
 
@@ -133,6 +133,13 @@ directlfq, ratio, peptide-count, spectral-count: none]\n\
 mean-center, rlr, loess, tmm]"
     )]
     sample_normalization: Option<String>,
+
+    #[arg(
+        long = "protein-median-center",
+        help = "After aggregation and IRS, scale each sample so its median over proteins \
+equals the median of all sample medians; unavailable for count methods"
+    )]
+    protein_median_center: bool,
 
     #[arg(
         long = "normalization-proteins",

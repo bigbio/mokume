@@ -1,13 +1,16 @@
+mod plexes;
+
 use crate::aggregation::{
     AggregationMeasurement, RatioAggregation, RatioFractionMerge, RatioNormalization, RatioPsm,
 };
 use crate::plex::{derive_sample_plexes, plex_of};
 use crate::state::CellKey;
 use crate::{
-    BTreeMap, DEFAULT_REFERENCE_REGEX, FeatureToProteinsConfig, HashMap, HashSet, IrsConfig,
+    DEFAULT_REFERENCE_REGEX, FeatureToProteinsConfig, HashMap, HashSet, IrsConfig,
     IrsMissingReference, MokumeError, PeptideId, ProteinId, RegexBuilder, Result, SampleId,
-    SdrfRawTable, SdrfTable, invalid_input, median_finite, warn,
+    SdrfRawTable, SdrfTable, invalid_input, median_finite,
 };
+use plexes::{MeasuredPlexes, validate_plex_references};
 
 impl RatioAggregation {
     pub(crate) fn from_config(
@@ -153,133 +156,6 @@ fn validate_reference_samples(sdrf: &SdrfTable, reference_samples: &[String]) ->
         "Ratio reference sample {} is not a `source name` in the SDRF",
         unknown.join(", ")
     )))
-}
-
-/// The samples with data, grouped by plex.
-#[derive(Default)]
-struct MeasuredPlexes<'a> {
-    /// Plexes that hold a reference sample with data.
-    referenced: HashSet<&'a str>,
-    /// Reference samples with data.
-    references: Vec<&'a str>,
-    /// The other samples with data, by plex.
-    samples: BTreeMap<&'a str, Vec<&'a str>>,
-    /// Samples with data that have no plex.
-    without_plex: Vec<&'a str>,
-}
-
-impl<'a> MeasuredPlexes<'a> {
-    fn new(
-        sample_to_plex: &'a HashMap<String, String>,
-        reference_samples: &HashSet<String>,
-        measured_samples: impl Iterator<Item = &'a str>,
-    ) -> Self {
-        let mut measured = Self::default();
-        for sample in measured_samples {
-            let Some(plex) = sample_to_plex.get(sample) else {
-                measured.without_plex.push(sample);
-                continue;
-            };
-            if reference_samples.contains(sample) {
-                measured.referenced.insert(plex.as_str());
-                measured.references.push(sample);
-            } else {
-                measured
-                    .samples
-                    .entry(plex.as_str())
-                    .or_default()
-                    .push(sample);
-            }
-        }
-        measured
-    }
-
-    /// The plexes without a measured reference sample, each with its samples.
-    fn plexes_without_reference(&self) -> String {
-        self.samples
-            .iter()
-            .filter(|(plex, _)| !self.referenced.contains(*plex))
-            .map(|(plex, samples)| {
-                let mut samples = samples.clone();
-                samples.sort_unstable();
-                format!("`{plex}` ({})", samples.join(", "))
-            })
-            .collect::<Vec<_>>()
-            .join("; ")
-    }
-
-    /// Whether a plex holds a sample and a reference sample with data.
-    fn has_ratio(&self) -> bool {
-        self.samples
-            .keys()
-            .any(|plex| self.referenced.contains(plex))
-    }
-}
-
-/// Every measured sample must have a plex, at least one measured sample must
-/// not be a reference, and every plex with measured samples must hold a
-/// measured reference sample; otherwise samples would be divided by another
-/// plex's reference, get no ratio, or leave an empty matrix.
-///
-/// With `drop_without_reference`, the samples of a plex without a measured
-/// reference are left out with a warning, as long as another plex has a ratio.
-/// Plexes of SDRF rows without data are not checked.
-fn validate_plex_references(
-    mut measured: MeasuredPlexes<'_>,
-    reference_source: &str,
-    drop_without_reference: bool,
-) -> Result<()> {
-    if !measured.without_plex.is_empty() {
-        return Err(invalid_input(format!(
-            "Ratio sample {} has data but no plex; give it a value in the --irs-plex-column column",
-            quoted_samples(&mut measured.without_plex)
-        )));
-    }
-    if measured.samples.is_empty() {
-        if measured.references.is_empty() {
-            return Ok(());
-        }
-        return Err(invalid_input(format!(
-            "Ratio quantification has no sample to quantify: every sample with data is a reference sample ({}), selected by {reference_source}",
-            quoted_samples(&mut measured.references)
-        )));
-    }
-    let without_reference = measured.plexes_without_reference();
-    if without_reference.is_empty() {
-        return Ok(());
-    }
-    if !drop_without_reference {
-        return Err(invalid_input(format!(
-            "Ratio quantification needs a reference sample with data in every plex; none in {without_reference}; --irs-missing-reference drop leaves these samples out"
-        )));
-    }
-    if !measured.has_ratio() {
-        return Err(invalid_input(format!(
-            "Ratio quantification has no sample to quantify: no plex has a sample and a reference sample with data; plexes without reference: {without_reference}"
-        )));
-    }
-    warn!(
-        plexes = %without_reference,
-        "Ratio left out the samples of plexes without a reference sample with data"
-    );
-    Ok(())
-}
-
-/// How many sample names an error message lists before it gives a count.
-const LISTED_SAMPLES: usize = 10;
-
-/// The sorted sample names in backticks, the first `LISTED_SAMPLES` of them.
-fn quoted_samples(samples: &mut [&str]) -> String {
-    samples.sort_unstable();
-    let mut names = samples
-        .iter()
-        .take(LISTED_SAMPLES)
-        .map(|sample| format!("`{sample}`"))
-        .collect::<Vec<_>>();
-    if samples.len() > LISTED_SAMPLES {
-        names.push(format!("and {} more", samples.len() - LISTED_SAMPLES));
-    }
-    names.join(", ")
 }
 
 fn parse_ratio_normalization(value: &str) -> Result<RatioNormalization> {

@@ -65,7 +65,10 @@ default distribution. The pure-Python implementation continues as `mokume-py`.
   the log2 values by them. `ratio` rejects imputation.
 - The Rust `ratio` fails when a plex has measured samples but no measured
   reference sample, and names the plex and its samples; those samples were
-  dropped from the matrix without a message before. SDRF rows without data are
+  dropped from the matrix without a message before. `--irs-missing-reference
+  drop` leaves them out with a warning instead. It also fails when every
+  measured sample is a reference sample, where it wrote an empty matrix before,
+  and names what selected the references. SDRF rows without data are
   not checked. A reference sample that is not a `source name` in the SDRF is an
   error; before, a misspelled name dropped samples without a message. A
   measured sample without a plex (an empty `--irs-plex-column` cell) is an

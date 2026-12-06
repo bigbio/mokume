@@ -446,7 +446,9 @@ mokume quantify features2proteins \
 - A plex is the set of samples that share their data files, so fractions of one
   SILAC experiment form one plex. Use `--irs-plex-column` when this does not
   hold. Every sample with data needs a plex, and every plex with data needs a
-  reference sample with data; SDRF rows without data are not checked.
+  reference sample with data; SDRF rows without data are not checked. Add
+  `--irs-missing-reference drop` to leave out the samples of a plex without a
+  reference, with a warning, instead of stopping the run.
 - `--ratio-normalization median` subtracts each sample's median peptide log2
   ratio, which removes the mixing error of the run (the same assumption as
   MaxQuant's normalized ratios: most proteins do not change).

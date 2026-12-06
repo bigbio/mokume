@@ -322,7 +322,7 @@ equals the median of all sample medians; unavailable for count methods"
         value_name = "MODE",
         value_parser = ["keep", "drop", "plex-median"],
         ignore_case = true,
-        help = "Proteins without a reference value in a plex: keep unscaled, drop, or use the plex median factor [default: keep]"
+        help = "Proteins without a reference value in a plex: keep unscaled, drop, or use the plex median factor [default: keep]; with ratio, drop leaves out a plex without a reference sample instead of failing"
     )]
     irs_missing_reference: Option<String>,
 

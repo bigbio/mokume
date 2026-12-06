@@ -177,6 +177,11 @@ pub(crate) struct RatioAggregation {
     pub(crate) records: Vec<RatioPsm>,
     pub(crate) sample_names: HashMap<SampleId, String>,
     pub(crate) reference_samples: HashSet<String>,
+    /// What selected the reference samples, for messages.
+    pub(crate) reference_source: String,
+    /// Leave out the samples of a plex without a measured reference sample
+    /// instead of failing.
+    pub(crate) drop_plexes_without_reference: bool,
     /// SDRF-driven `source name` -> plex id map, built once via
     /// `sample_to_plex` (Python's `detect_plexes_from_sdrf`). The reference and
     /// log2-ratio steps look plexes up here so per-plex grouping is keyed by the

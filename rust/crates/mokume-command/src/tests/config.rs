@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use clap::Parser;
-use mokume_core::{MokumeError, PreprocessingFilterConfig};
+use mokume_core::{IrsMissingReference, MokumeError, PreprocessingFilterConfig};
 
 use crate::{Cli, Commands, Features2ProteinsArgs, QuantifyCommands};
 
@@ -175,12 +175,15 @@ fn ratio_accepts_sdrf_reference_plex_column_and_median_normalization() {
         "MEDIAN",
         "--irs-plex-column",
         "factor value[plex]",
+        "--irs-missing-reference",
+        "DROP",
     ]);
     let config = match features_to_proteins_args(cli).into_config() {
         Ok(config) => config,
         Err(error) => panic!("expected a valid ratio config: {error}"),
     };
     assert!(!config.irs.enabled);
+    assert_eq!(config.irs.missing_reference, IrsMissingReference::Drop);
     assert_eq!(config.irs.sdrf_column.as_deref(), Some("comment[label]"));
     assert_eq!(
         config.irs.sdrf_values.as_deref(),

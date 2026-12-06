@@ -1,4 +1,5 @@
 use super::*;
+use crate::IrsMissingReference;
 use crate::aggregation::{
     AggregationMeasurement, RatioAggregation, RatioFractionMerge, RatioNormalization,
 };
@@ -18,6 +19,8 @@ mod cases {
             records: Vec::new(),
             sample_names: HashMap::new(),
             reference_samples: HashSet::from(["ref".to_owned()]),
+            reference_source: "the test".to_owned(),
+            drop_plexes_without_reference: false,
             sample_to_plex: REF_AND_CASE
                 .iter()
                 .map(|name| ((*name).to_owned(), "p1".to_owned()))
@@ -198,10 +201,102 @@ mod cases {
         };
         assert!(
             message.contains("reference sample with data in every plex")
-                && message.contains("(r2_H)"),
+                && message.contains("(r2_H)")
+                && message.contains("--irs-missing-reference drop"),
             "{message}"
         );
         assert!(!message.contains("r1_"), "{message}");
+        Ok(())
+    }
+
+    /// A ratio over `SILAC_SDRF` with reference `r1_L` that drops plexes
+    /// without a reference; run r2 has no reference.
+    fn silac_ratio_dropping_plexes() -> Result<RatioAggregation, Box<dyn std::error::Error>> {
+        let raw = SdrfRawTable::from_reader(SILAC_SDRF.as_bytes())?;
+        let typed = SdrfTable::from_reader(SILAC_SDRF.as_bytes())?;
+        let (_parquet_guard, parquet) = existing_dummy_path("ratio_drop_plex")?;
+        let mut config = base_config(parquet);
+        config.irs.reference_samples = Some(vec!["r1_L".to_owned()]);
+        config.irs.missing_reference = IrsMissingReference::Drop;
+        config.filtering.min_unique_peptides = 1;
+        Ok(RatioAggregation::from_config(
+            &config,
+            Some(&typed),
+            Some(&raw),
+        )?)
+    }
+
+    #[test]
+    fn ratio_drops_a_plex_without_reference_on_request() -> Result<(), Box<dyn std::error::Error>> {
+        let mut ratio = silac_ratio_dropping_plexes()?;
+        for (sample, name, intensity) in [(0, "r1_L", 100.0), (1, "r1_H", 400.0), (2, "r2_H", 9.0)]
+        {
+            push_psm(&mut ratio, (sample, name), (0, 0), intensity);
+        }
+        let r1_heavy = CellKey {
+            protein: ProteinId(0),
+            sample: SampleId(1),
+        };
+        assert_eq!(ratio.finalize()?, HashMap::from([(r1_heavy, 2.0)]));
+
+        // Dropping run r2 would leave no sample with a ratio.
+        let mut ratio = silac_ratio_dropping_plexes()?;
+        push_psm(&mut ratio, (0, "r1_L"), (0, 0), 100.0);
+        push_psm(&mut ratio, (2, "r2_H"), (0, 0), 9.0);
+        let message = match ratio.finalize() {
+            Ok(_) => return Err("a run without any ratio must be rejected".into()),
+            Err(error) => error.to_string(),
+        };
+        assert!(
+            message.contains("no sample to quantify") && message.contains("(r2_H)"),
+            "{message}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn ratio_rejects_data_of_reference_samples_only() -> Result<(), Box<dyn std::error::Error>> {
+        assert!(silac_ratio(&["r1_L", "r1_H"])?.finalize()?.is_empty());
+
+        let mut ratio = silac_ratio(&["r1_L", "r1_H"])?;
+        push_psm(&mut ratio, (0, "r1_L"), (0, 0), 100.0);
+        push_psm(&mut ratio, (1, "r1_H"), (0, 0), 400.0);
+        let message = match ratio.finalize() {
+            Ok(_) => return Err("data of reference samples only must be rejected".into()),
+            Err(error) => error.to_string(),
+        };
+        assert!(
+            message
+                .contains("reference sample (`r1_H`, `r1_L`), selected by --irs-reference-sample"),
+            "{message}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn ratio_names_the_default_pattern_that_selected_every_sample()
+    -> Result<(), Box<dyn std::error::Error>> {
+        // `ref` of the default pattern matches `prefrontal`.
+        let sdrf = concat!(
+            "source name\tcomment[data file]\tcomment[label]\tcharacteristics[organism part]\n",
+            "r1_L\tr1.raw\tSILAC light\tprefrontal cortex\n",
+            "r1_H\tr1.raw\tSILAC heavy\tprefrontal cortex\n",
+        );
+        let raw = SdrfRawTable::from_reader(sdrf.as_bytes())?;
+        let typed = SdrfTable::from_reader(sdrf.as_bytes())?;
+        let (_parquet_guard, parquet) = existing_dummy_path("ratio_default_pattern")?;
+        let config = base_config(parquet);
+        let mut ratio = RatioAggregation::from_config(&config, Some(&typed), Some(&raw))?;
+        push_psm(&mut ratio, (0, "r1_L"), (0, 0), 100.0);
+        push_psm(&mut ratio, (1, "r1_H"), (0, 0), 400.0);
+        let message = match ratio.finalize() {
+            Ok(_) => return Err("data of reference samples only must be rejected".into()),
+            Err(error) => error.to_string(),
+        };
+        assert!(
+            message.contains("selected by the default pattern `pool|powder|ref|reference|bridge`"),
+            "{message}"
+        );
         Ok(())
     }
 

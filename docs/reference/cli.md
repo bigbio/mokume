@@ -131,7 +131,7 @@ channels before aggregating.
 | `--irs-stat` | `median` | Plex reference statistic: median or mean |
 | `--irs-remove-reference` | off | Remove reference samples from output |
 | `--irs-plex-column` | auto | SDRF column naming each channel's plex, for IRS and ratio (default: channels sharing data files) |
-| `--irs-missing-reference` | `keep` | A protein with values but no reference value in a plex: `keep` (leave that plex unscaled), `drop` (remove those values), `plex-median` (scale by the plex's median IRS factor) |
+| `--irs-missing-reference` | `keep` | A protein with values but no reference value in a plex: `keep` (leave that plex unscaled), `drop` (remove those values), `plex-median` (scale by the plex's median IRS factor). With `--quant-method ratio` only `drop` is accepted: it leaves out the samples of a plex without a reference sample instead of failing |
 
 ### TMT reporter corrections
 
@@ -209,7 +209,9 @@ Ratio takes its reference samples from `--irs-reference-sample`,
 `characteristics[pooled sample]`, and its plexes from `--irs-plex-column`,
 without `--irs`. A reference sample must be a `source name` in the SDRF; every
 sample with data needs a plex, and every plex with data needs a reference sample
-with data.
+with data. `--irs-missing-reference drop` leaves out the samples of a plex
+without one, with a warning, instead of failing. The run also fails when every
+sample with data is a reference sample.
 
 ### Batch Correction
 

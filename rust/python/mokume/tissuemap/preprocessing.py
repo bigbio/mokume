@@ -121,23 +121,25 @@ def impute_log2_intensities(values: np.ndarray, method: str, **options) -> np.nd
 
     A sample with no observed value gives the imputer nothing to work from and
     is left out of it. Its cells, and any others the imputer leaves missing,
-    take the protein's mean over the imputed samples. So does every missing
-    cell when the kernel cannot run the method on these values, as for
-    ``impseq`` and ``seqknn`` without complete proteins.
+    take the protein's mean over the imputed samples (or zero when a protein
+    has no observed value in any sample). So does every missing cell when the
+    kernel cannot run the method on these values, as for ``impseq`` and
+    ``seqknn`` without complete proteins.
     """
     if not np.isnan(values).any():
         return values.astype(np.float32)
 
     observed = ~np.isnan(values).all(axis=1)
-    linear = np.exp2(values[observed].T, dtype=np.float64)
     imputed = np.full(values.shape, np.nan)
-    try:
-        filled = impute_matrix(linear.tolist(), method, **options)
-    except RuntimeError as exc:
-        logger.warning("%s imputation failed: %s", method, exc)
-        imputed[observed] = values[observed]
-    else:
-        imputed[observed] = np.log2(np.asarray(filled, dtype=float)).T
+    if observed.any():
+        linear = np.exp2(values[observed].T, dtype=np.float64)
+        try:
+            filled = impute_matrix(linear.tolist(), method, **options)
+        except RuntimeError as exc:
+            logger.warning("%s imputation failed: %s", method, exc)
+            imputed[observed] = values[observed]
+        else:
+            imputed[observed] = np.log2(np.asarray(filled, dtype=float)).T
     residual = np.isnan(imputed)
     if residual.any():
         logger.warning(
@@ -146,7 +148,11 @@ def impute_log2_intensities(values: np.ndarray, method: str, **options) -> np.nd
             int(residual.sum()),
             residual.size,
         )
-        imputed = np.where(
-            residual, np.nanmean(imputed, axis=0, keepdims=True), imputed
-        )
+        has_observed = ~np.isnan(imputed).all(axis=0)
+        protein_means = np.zeros((1, imputed.shape[1]), dtype=float)
+        if has_observed.any():
+            protein_means[0, has_observed] = np.nanmean(
+                imputed[:, has_observed], axis=0
+            )
+        imputed = np.where(residual, protein_means, imputed)
     return imputed.astype(np.float32)

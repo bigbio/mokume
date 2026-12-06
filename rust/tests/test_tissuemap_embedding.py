@@ -115,6 +115,28 @@ def test_embedding_takes_the_protein_mean_without_complete_proteins(method):
     np.testing.assert_allclose(result[missing], protein_mean[missing], rtol=1e-6)
 
 
+def test_embedding_keeps_all_missing_protein_or_matrix_finite():
+    """All-NaN protein columns and all-NaN matrices fall back to zero without NaN."""
+    matrix = np.array(
+        [
+            [1.0, np.nan, np.nan],
+            [np.nan, 2.0, np.nan],
+            [3.0, np.nan, np.nan],
+        ]
+    )
+
+    result = _impute_for_pca(matrix, "impseq", n_neighbors=2)
+    assert np.isfinite(result).all()
+    np.testing.assert_array_equal(result[:, 2], 0.0)
+    np.testing.assert_allclose(result[1, 0], 2.0, rtol=1e-6)
+    np.testing.assert_allclose(result[:, 1], 2.0, rtol=1e-6)
+
+    empty = np.full((3, 2), np.nan)
+    empty_result = _impute_for_pca(empty, "mindet", n_neighbors=2)
+    assert np.isfinite(empty_result).all()
+    np.testing.assert_array_equal(empty_result, 0.0)
+
+
 def test_pure_mad_pi_uses_observed_values_as_denominator():
     """Missing values are not counted as population-model outliers."""
     matrix = np.array([[0.0], [1.0], [2.0], [np.nan], [np.nan]])

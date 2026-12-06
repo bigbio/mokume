@@ -1,7 +1,5 @@
 # Publish the cross-platform `mokume` wheels (+ sdist) to PyPI when a GitHub
-# Release is published -- the Rust-wheel counterpart of the pure-Python
-# `python-publish.yml`, using the same release-only trigger and the same
-# `PYPI_API_TOKEN` secret.
+# Release is published, using the `PYPI_API_TOKEN` secret.
 #
 # `wheels.yml` builds the same wheels as artifacts on push / PR for CI; it does
 # not publish. A release-only workflow cannot reuse another workflow's run

@@ -11,7 +11,9 @@ updates:
           - "*"
 
   - package-ecosystem: "pip"
-    directory: "/python"
+    directories:
+      - "/rust"
+      - "/docs"
     target-branch: "dev"
     schedule:
       interval: "weekly"

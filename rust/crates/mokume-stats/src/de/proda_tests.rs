@@ -1,9 +1,7 @@
 // Deterministic golden tests for the proDA port. Included from `proda.rs`.
 //
-// Each test isolates a deterministic kernel (no RNG / no optimizer) and pins it
-// cell-exact to the Python `proda.py` value captured verbatim from
-// `conda run -n Bigbio python`. The optimizer-driven fixed point is covered by
-// the end-to-end parity tests in the golden-tests crate.
+// These tests use frozen reference values from the former Python proDA
+// implementation. The golden-tests crate covers the end-to-end fit.
 mod proda_unit_tests {
     use super::*;
 
@@ -15,7 +13,7 @@ mod proda_unit_tests {
         );
     }
 
-    // proda.py:36 _invprobit, all four flag combos across both zeta signs.
+    // All four flag combinations for both signs of zeta.
     #[test]
     fn invprobit_matches_python() {
         // (x, rho, zeta, log, oneminus, expected)
@@ -42,7 +40,7 @@ mod proda_unit_tests {
         }
     }
 
-    // proda.py:54 _trimmed_mean, including NaN filtering and trim=0.
+    // Trimmed mean with NaN filtering and trim=0.
     #[test]
     fn trimmed_mean_matches_python() {
         let nan = f64::NAN;
@@ -73,7 +71,7 @@ mod proda_unit_tests {
         Design::two_group(3, 3)
     }
 
-    // proda.py:489 _ols_per_protein: Pred / Pred_var / s2 / df cell-exact.
+    // Compare OLS predictions, variances, residual scale and degrees of freedom.
     #[test]
     fn ols_per_protein_matches_python() {
         let x = two_group_design();
@@ -104,7 +102,7 @@ mod proda_unit_tests {
         close(fit.df[0], 4.0, 1e-12);
     }
 
-    // proda.py:114 _location_prior on the OLS output of the matrix above.
+    // Estimate the location prior from the fixture's OLS fit.
     #[test]
     fn location_prior_matches_python() {
         let x = two_group_design();
@@ -119,8 +117,8 @@ mod proda_unit_tests {
         close(sigma20, 8.220833333333342, 1e-6);
     }
 
-    // proda.py:148 _variance_prior (Nelder-Mead on the F-logpdf objective).
-    // Optimizer-driven, so a 1e-3 relative match to Python is the target.
+    // Compare the fitted variance prior with the frozen values to 1e-3
+    // relative tolerance.
     #[test]
     fn variance_prior_matches_python() {
         let s2 = [0.04, 0.1, 0.02, 0.5, 0.3, 0.07, 0.15, 0.25];
@@ -196,7 +194,7 @@ mod proda_unit_tests {
         }
     }
 
-    // proda.py:410 _analytic_hess_bb at fixed beta / sigma2.
+    // Analytic coefficient Hessian at fixed beta and sigma2.
     #[test]
     fn analytic_hess_bb_matches_python() {
         let x = two_group_design();

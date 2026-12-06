@@ -1,19 +1,17 @@
 //! `peptides2protein` command: compute per-protein quantities from a
 //! peptide-level intensity matrix.
 //!
-//! This mirrors `mokume.commands.peptides2protein.peptides2protein` in the
-//! Python package. Two code paths exist:
+//! Quantification methods:
 //!
 //!   * piBAQ (`--quant-method pibaq`, the default) reuses the existing piBAQ core via
 //!     `mokume_pipeline::run_pibaq_from_peptides`. A FASTA is required to derive
-//!     theoretical peptide counts. The output is the Python long-format table
+//!     theoretical peptide counts. The long-format output columns are
 //!     `ProteinName, SampleID, Condition, NormIntensity, PiBAQ, FamilyId,
 //!     EvidenceLevel, FamilySize`.
 //!
 //!   * The deterministic generic methods `sum`, `top3`, and `topn` are computed
-//!     directly from the long-format rows, faithfully reproducing the Python
-//!     `AllPeptidesQuantification` / `TopNQuantification.quantify` group-bys
-//!     (raw per-row aggregation; no canonical/charge collapse). The output is
+//!     directly from the long-format rows, retaining separate peptidoforms and
+//!     charge states. The output is
 //!     `ProteinName, SampleID, Intensity` plus `Condition` (when the input has
 //!     it) and `IntensityNorm` (when `--normalize` is set).
 //!
@@ -25,7 +23,7 @@
 //! result, wired into `--tpa`, `--ruler`, and `--normalize` (see the
 //! [`pibaq_extras`] module):
 //!   * `--tpa`: Total Protein Approach -- `MolecularWeight` + `TPA` columns.
-//!   * `--normalize`: the Python `normalize_pibaq` PRIDE/ProteomicsDB transforms
+//!   * `--normalize`: the PRIDE/ProteomicsDB normalized piBAQ columns
 //!     (`PiBAQNorm`, `PiBAQLog`, `PiBAQPpb`).
 //!   * `--ruler`: the ProteomicRuler copy number / moles / weight /
 //!     concentration columns (requires `--tpa`).
@@ -35,9 +33,7 @@
 //! canonical protein -> theoretical peptide map into this Rust kernel; shared
 //! allocation, denominators, TPA, normalization, and output remain Rust-native.
 //!
-//! Input format: a comma-separated CSV (matching Python's `pd.read_csv`), a
-//! tab-separated `.tsv`, or a parquet file (matching Python's `is_parquet`
-//! magic-byte check + `pd.read_parquet`), with at minimum `ProteinName`,
+//! Input is CSV, TSV or parquet, with at minimum `ProteinName`,
 //! `SampleID`, and `NormIntensity`. The peptide column is `PeptideCanonical`
 //! (preferred) or `PeptideSequence`; it is required for piBAQ. `Condition` is
 //! optional. Parquet `SampleID` / `Condition` columns may be dictionary-encoded
@@ -59,17 +55,17 @@ use mokume_pipeline::{
 
 use crate::Peptides2ProteinArgs;
 
-/// Column header for the protein identifier (Python `PROTEIN_NAME`).
+/// Column header for the protein identifier.
 const PROTEIN_NAME: &str = "ProteinName";
-/// Column header for the sample identifier (Python `SAMPLE_ID`).
+/// Column header for the sample identifier.
 const SAMPLE_ID: &str = "SampleID";
-/// Column header for the normalized intensity (Python `NORM_INTENSITY`).
+/// Column header for the normalized intensity.
 const NORM_INTENSITY: &str = "NormIntensity";
-/// Optional condition column (Python `CONDITION`).
+/// Optional condition column.
 const CONDITION: &str = "Condition";
-/// Preferred peptide-sequence column (Python `PEPTIDE_CANONICAL`).
+/// Preferred peptide-sequence column.
 const PEPTIDE_CANONICAL: &str = "PeptideCanonical";
-/// Fallback peptide-sequence column (Python `PEPTIDE_SEQUENCE`).
+/// Fallback peptide-sequence column.
 const PEPTIDE_SEQUENCE: &str = "PeptideSequence";
 
 /// A parsed peptide-level input table, retaining the per-row values needed by
@@ -270,8 +266,7 @@ fn run_lfq(args: &Peptides2ProteinArgs, method: &str, output: &Path) -> Result<(
             .then_with(|| left.sample.cmp(&right.sample))
     });
 
-    // `--normalize` divides each protein's intensity by its sample total, exactly
-    // as the Python generic path does after `quantify`.
+    // `--normalize` divides each protein's intensity by its sample total.
     let norm = if args.normalize {
         let mut totals: HashMap<&str, f64> = HashMap::new();
         for row in &results {
@@ -291,7 +286,7 @@ fn run_lfq(args: &Peptides2ProteinArgs, method: &str, output: &Path) -> Result<(
     )
 }
 
-/// piBAQ path: reuse the existing piBAQ core; emit the Python long-format table
+/// Emit the piBAQ long-format table
 /// plus any requested extras (`--tpa`, `--normalize`, `--ruler`).
 ///
 /// The Python wheel supplies the complete theoretical-peptide map from its
@@ -430,8 +425,7 @@ fn run_pibaq(
     Ok(())
 }
 
-/// Generic deterministic path (`sum` / `top<N>`): faithful re-creation of the
-/// Python `quantify` group-bys.
+/// Aggregate peptide rows by protein and sample using `sum` or `top<N>`.
 fn run_generic(args: &Peptides2ProteinArgs, method: &str, output: &Path) -> Result<()> {
     // N is spelled in the method name (`top5`), so there is no separate option
     // to read it from. The caller only routes `sum` and validated `top<N>` here,
@@ -450,8 +444,7 @@ fn run_generic(args: &Peptides2ProteinArgs, method: &str, output: &Path) -> Resu
 
     let table = load_peptide_table_with(&args.peptides, false, args.weight_column.as_deref())?;
 
-    // Group raw rows by (protein, sample); Python does not collapse charges or
-    // peptidoforms here, so neither do we.
+    // Group raw rows by (protein, sample), retaining charges and peptidoforms.
     let mut groups: HashMap<(String, String), Vec<(f64, f64)>> = HashMap::new();
     let mut condition_by_sample: HashMap<String, String> = HashMap::new();
     for row in &table.rows {
@@ -481,8 +474,7 @@ fn run_generic(args: &Peptides2ProteinArgs, method: &str, output: &Path) -> Resu
             .then_with(|| left.sample.cmp(&right.sample))
     });
 
-    // `--normalize` divides each protein's intensity by its sample total, the
-    // generic-path transform in the Python command (the piBAQ path is deferred).
+    // `--normalize` divides each protein's intensity by its sample total.
     let norm = if args.normalize {
         let mut totals: HashMap<&str, f64> = HashMap::new();
         for row in &results {
@@ -504,8 +496,7 @@ fn run_generic(args: &Peptides2ProteinArgs, method: &str, output: &Path) -> Resu
 
 /// Aggregate one (protein, sample) group of `(weight, intensity)` rows: sum
 /// (when `topn` is `None`) or the mean of the `topn` most intense rows, taking
-/// higher-weight rows first. With equal weights this mirrors Python's
-/// `groupby.sum` and `sort_values(desc).head(n).mean`.
+/// higher-weight rows first.
 fn aggregate(mut rows: Vec<(f64, f64)>, topn: Option<usize>) -> f64 {
     match topn {
         None => rows.iter().map(|&(_, intensity)| intensity).sum(),
@@ -537,8 +528,7 @@ struct GenericRow {
 }
 
 /// Read a peptide-level table from CSV / `.tsv` / parquet, dispatching on the
-/// parquet magic bytes (`PAR1`) exactly like Python's `is_parquet`, so the same
-/// `--peptides` path resolves to the same loader regardless of file extension.
+/// parquet magic bytes (`PAR1`) regardless of file extension.
 fn load_peptide_table(path: &Path) -> Result<PeptideTable> {
     load_peptide_table_with(path, false, None)
 }
@@ -557,10 +547,8 @@ fn load_peptide_table_with(
     }
 }
 
-/// Detect a parquet file by its leading `PAR1` magic bytes, mirroring Python's
-/// `mokume.core.constants.is_parquet` (which reads the first four bytes). A file
-/// shorter than four bytes is treated as non-parquet, leaving the CSV/TSV path
-/// to surface any parse error.
+/// Detect a parquet file by its leading `PAR1` magic bytes. Files shorter than
+/// four bytes are passed to the CSV/TSV reader.
 fn looks_like_parquet(path: &Path) -> Result<bool> {
     let mut file = File::open(path).map_err(|source| MokumeError::Io {
         path: path.to_path_buf(),
@@ -578,9 +566,7 @@ fn looks_like_parquet(path: &Path) -> Result<bool> {
 }
 
 /// Load a peptide table from a parquet file, applying the same intensity filter
-/// (`dropna` + `> 0`) and `"Empty"` condition default as the CSV path so both
-/// inputs yield identical [`PeptideTable`]s. Mirrors Python's `pd.read_parquet`
-/// followed by the generic / piBAQ numeric coercion.
+/// and `"Empty"` condition default as the CSV path.
 fn load_peptide_table_parquet(
     path: &Path,
     preserve_species: bool,
@@ -622,9 +608,7 @@ fn load_peptide_table_parquet(
 }
 
 /// Read a peptide-level table from CSV (comma) or `.tsv` (tab). Rows with a
-/// missing or non-positive intensity are dropped, matching the Python
-/// `dropna` + `> 0` filter applied on the piBAQ path and the implicit numeric
-/// coercion on the generic path.
+/// missing or non-positive intensity are dropped.
 fn load_peptide_table_csv(
     path: &Path,
     preserve_species: bool,
@@ -809,9 +793,8 @@ fn csv_peptide_id(
     }
 }
 
-/// Write the piBAQ long-format output (tab-separated, matching Python). Columns
-/// are appended in the Python `peptides_to_protein` order: the base eight, then
-/// the TPA pair, then the normalize triple, then the ruler quartet.
+/// Write the tab-separated piBAQ output. The base columns are followed by
+/// the requested TPA, normalization, and proteomic ruler columns, in that order.
 fn write_pibaq_output(
     output: &Path,
     rows: &[pibaq_extras::PibaqExtraRow],
@@ -913,7 +896,7 @@ fn pibaq_output_fields(
     fields
 }
 
-/// Write the generic-method long-format output (tab-separated, matching Python).
+/// Write the generic output as a tab-separated long-format table.
 fn write_generic_output(
     output: &Path,
     rows: &[GenericRow],
@@ -1031,39 +1014,36 @@ fn csv_error(path: &Path, source: csv::Error) -> MokumeError {
 /// copy-number / moles / weight / concentration columns.
 ///
 /// Every transform is a deterministic function of the piBAQ `NormIntensity` /
-/// `PiBAQ` (and, for TPA/ruler, the `MolecularWeight`) the verified core already
-/// produced -- the allocation math is never re-touched. Each formula mirrors
-/// `mokume.quantification.pibaq` exactly so the output cells match the Python
-/// oracle to 1e-9.
+/// `PiBAQ` produced by aggregation. TPA and the proteomic ruler also use
+/// `MolecularWeight`.
 mod pibaq_extras {
     use std::collections::HashMap;
 
     use mokume_core::{MokumeError, Result};
     use serde::Deserialize;
 
-    /// `MolecularWeight` column header (Python `MOLECULARWEIGHT`).
+    /// `MolecularWeight` column header.
     pub(super) const MOLECULAR_WEIGHT: &str = "MolecularWeight";
-    /// `TPA` column header (Python `TPA`).
+    /// `TPA` column header.
     pub(super) const TPA: &str = "TPA";
-    /// Relative piBAQ column header (Python `PIBAQ_NORMALIZED`).
+    /// Relative piBAQ column header.
     pub(super) const PIBAQ_NORM: &str = "PiBAQNorm";
-    /// Log-shifted piBAQ column header (Python `PIBAQ_LOG`).
+    /// Log-shifted piBAQ column header.
     pub(super) const PIBAQ_LOG: &str = "PiBAQLog";
-    /// Parts-per-billion piBAQ column header (Python `PIBAQ_PPB`).
+    /// Parts-per-billion piBAQ column header.
     pub(super) const PIBAQ_PPB: &str = "PiBAQPpb";
-    /// Copy-number column header (Python `COPYNUMBER`).
+    /// Copy-number column header.
     pub(super) const COPY_NUMBER: &str = "CopyNumber";
-    /// Moles column header (Python `MOLES_NMOL`).
+    /// Moles column header.
     pub(super) const MOLES_NMOL: &str = "Moles[nmol]";
-    /// Weight column header (Python `WEIGHT_NG`).
+    /// Weight column header.
     pub(super) const WEIGHT_NG: &str = "Weight[ng]";
-    /// Concentration column header (Python `CONCENTRATION_NM`).
+    /// Concentration column header.
     pub(super) const CONCENTRATION_NM: &str = "Concentration[nM]";
 
-    /// Avogadro's number, the Python `AVAGADRO` constant (kept spelled as the
-    /// physical constant; the Python source has the historical misspelling).
+    /// Avogadro's number.
     const AVOGADRO: f64 = 6.02214129e23;
-    /// Average base-pair mass, the Python `AVERAGE_BASE_PAIR_MASS` constant.
+    /// Average base-pair mass.
     const AVERAGE_BASE_PAIR_MASS: f64 = 617.96;
     /// PRIDE parts-per-billion multiplier (`* 100_000_000`).
     const PIBAQ_PPB_FACTOR: f64 = 100_000_000.0;
@@ -1074,8 +1054,8 @@ mod pibaq_extras {
     /// Nanogram divisor (`/ 1e-9`) used when deriving the ruler volume.
     const WEIGHT_NG_TO_GRAMS: f64 = 1e-9;
 
-    /// Embedded copy of `mokume/data/organisms.json`, parsed at runtime to look
-    /// up genome size and histone entries for the proteomic ruler.
+    /// Organism registry embedded from `src/data/organisms.json`, parsed at runtime
+    /// to look up genome size and histone entries for the proteomic ruler.
     const ORGANISMS_JSON: &str = include_str!("data/organisms.json");
 
     /// One piBAQ output row, extended with the optional extra columns. The base
@@ -1104,8 +1084,7 @@ mod pibaq_extras {
 
     impl PibaqExtraRow {
         /// Lift the piBAQ core rows into extra-aware records, resolving each
-        /// sample's condition (defaulting to `Empty`, as the Python loader fills
-        /// a missing `Condition`).
+        /// sample's condition (defaulting to `Empty`).
         pub(super) fn lift(
             rows: Vec<mokume_pipeline::PibaqProteinRow>,
             condition_by_sample: &HashMap<String, String>,
@@ -1143,7 +1122,7 @@ mod pibaq_extras {
     /// `normalize_pibaq`: per (SampleID, Condition) group, divide each protein's
     /// piBAQ by the group's total piBAQ, then derive the ProteomicsDB log
     /// (`10 + log10(PiBAQNorm)` where positive, else 0) and the PRIDE parts-per-
-    /// billion (`PiBAQNorm * 1e8`). Mirrors `mokume.quantification.pibaq.normalize_pibaq`.
+    /// billion (`PiBAQNorm * 1e8`).
     pub(super) fn normalize_pibaq(rows: &mut [PibaqExtraRow]) {
         let mut totals: HashMap<(&str, &str), f64> = HashMap::new();
         for row in rows.iter() {
@@ -1182,9 +1161,7 @@ mod pibaq_extras {
         histone_entries: Vec<String>,
     }
 
-    /// Resolve an organism name case-insensitively, matching the Python
-    /// `OrganismDescription.get(name.upper())`. Returns an error for an unknown
-    /// organism, mirroring the Python `KeyError`.
+    /// Resolve an organism name case-insensitively. Unknown names return an error.
     pub(super) fn resolve_organism(name: &str) -> Result<Organism> {
         let registry: HashMap<String, Organism> =
             serde_json::from_str(ORGANISMS_JSON).map_err(|source| MokumeError::InvalidInput {
@@ -1194,8 +1171,7 @@ mod pibaq_extras {
         if let Some(organism) = registry.get(&key) {
             return Ok(organism.clone());
         }
-        // The registry is keyed by the uppercased `name` field in Python; the
-        // JSON keys already match, but fall back to a name scan for robustness.
+        // Check the uppercase registry key first, then the name field.
         registry
             .into_values()
             .find(|organism| organism.name.eq_ignore_ascii_case(name))
@@ -1204,10 +1180,9 @@ mod pibaq_extras {
             })
     }
 
-    /// Apply the proteomic ruler per Condition group, mirroring
-    /// `ConcentrationWeightByProteomicRuler.apply_by_condition`. For each
-    /// condition independently: histone intensity = max(sum of `NormIntensity`
-    /// over histone proteins, 1.0); then per protein
+    /// Apply the proteomic ruler per Condition group. Histone intensity is
+    /// the sum of `NormIntensity` over histone proteins, floored at 1.0.
+    /// Compute per-protein values as follows.
     /// `CopyNumber = NormIntensity / histone * dna_mass * AVOGADRO / MW`,
     /// `Moles[nmol] = CopyNumber * 1e9 / AVOGADRO`,
     /// `Weight[ng] = Moles[nmol] * MW`; finally the group volume
@@ -1293,11 +1268,10 @@ mod tests {
         Ok(())
     }
 
-    // Synthetic peptide matrix shared by the golden tests. Each
-    // (protein, sample, peptide) is unique so the Python generic group-bys and
-    // the Rust path coincide exactly. P3's `THIDPECK` is intentionally absent
-    // from the FASTA digest (the digest yields `ATHIDPECK`), exercising the
-    // FASTA-driven peptide filtering on the piBAQ path.
+    // Synthetic peptide matrix for the golden tests, with unique
+    // (protein, sample, peptide) triples. P3's `THIDPECK` is intentionally absent
+    // from the FASTA digest, which yields `ATHIDPECK`, to exercise piBAQ's
+    // FASTA-driven filtering.
     const PEPTIDES_CSV: &str = "ProteinName,PeptideCanonical,SampleID,Condition,NormIntensity\n\
 P1,PEPTIDEAK,S1,A,100.0\n\
 P1,APEPTIDECK,S1,A,300.0\n\
@@ -1515,10 +1489,8 @@ P3,THIDPECK,S1,A,900.0\n";
         Ok(())
     }
 
-    // Golden oracle (Python), captured with:
-    //   conda run -n Bigbio python -m mokume.mokume_cli peptides2protein \
-    //     --method sum -p peptides.csv -o out.tsv
-    // Columns: ProteinName SampleID Intensity Condition.
+    // Frozen long-format reference from the former Python peptides2protein
+    // command with sum quantification on PEPTIDES_CSV.
     #[test]
     fn peptides2protein_sum_matches_python_oracle() -> TestResult<()> {
         let (_tempdir, dir) = temp_dir("sum")?;
@@ -1577,7 +1549,7 @@ P3,THIDPECK,S1,A,900.0\n";
     }
 
     // The parquet and CSV loaders must produce byte-identical protein output for
-    // the same data (Python reads either via `pd.read_parquet`/`pd.read_csv`).
+    // the same data.
     #[test]
     fn peptides2protein_parquet_input_matches_csv_input() -> TestResult<()> {
         let (_tempdir, dir) = temp_dir("parquet-parity")?;
@@ -1725,8 +1697,7 @@ P3,THIDPECK,S1,A,900.0\n";
         Ok(())
     }
 
-    // `--high-anchor-threshold` only re-buckets the `EvidenceLevel` annotation
-    // (Python `_classify_evidence`); it must never change the `PiBAQ` values.
+    // `--high-anchor-threshold` only changes the `EvidenceLevel` annotation.
     // P1 has 3 anchors, P2 has 1 (min_anchors stays 1). Lowering the threshold to
     // 1 promotes P2 medium -> high; raising it to 4 demotes P1 high -> medium.
     #[test]
@@ -1798,7 +1769,8 @@ P3,THIDPECK,S1,A,900.0\n";
         Ok(())
     }
 
-    // Oracle (normalize_pibaq columns PiBAQNorm + PiBAQLog + PiBAQPpb appended):
+    // Frozen PiBAQNorm, PiBAQLog and PiBAQPpb values from the former Python
+    // normalization path. The corresponding CLI invocation uses -n:
     //   ... quantify peptides2protein --quant-method pibaq -f proteome.fasta -p peptides.csv \
     //       -n -o out.tsv
     // PiBAQNorm = PiBAQ / sum(PiBAQ per SampleID,Condition);
@@ -1840,7 +1812,8 @@ P3,THIDPECK,S1,A,900.0\n";
         Ok(())
     }
 
-    // Oracle (ProteomicRuler columns; ruler requires --tpa):
+    // Frozen proteomic ruler columns from the former Python pipeline. The
+    // corresponding CLI invocation enables both --tpa and --ruler:
     //   ... quantify peptides2protein --quant-method pibaq -f proteome.fasta -p peptides.csv \
     //       --tpa --ruler --organism human --ploidy 2 --cpc 200 -o out.tsv
     // P1/P2/P3 are not human histones, so histone_intensity = max(0, 1) = 1.
@@ -1868,8 +1841,7 @@ P3,THIDPECK,S1,A,900.0\n";
         Ok(())
     }
 
-    // The proteomic ruler requires --tpa (mirrors the Python guard); without it
-    // the command must fail with an InvalidInput, not silently skip the ruler.
+    // The proteomic ruler requires --tpa.
     #[test]
     fn peptides2protein_ruler_requires_tpa() -> TestResult<()> {
         let (_tempdir, dir) = temp_dir("rulernotpa")?;
@@ -1889,8 +1861,7 @@ P3,THIDPECK,S1,A,900.0\n";
         Ok(())
     }
 
-    // An unknown organism must fail (mirrors the Python KeyError), even when the
-    // ruler is not requested -- the organism is always resolved on the piBAQ path.
+    // Requesting the proteomic ruler with an unknown organism fails.
     #[test]
     fn peptides2protein_rejects_unknown_organism() -> TestResult<()> {
         let (_tempdir, dir) = temp_dir("badorg")?;

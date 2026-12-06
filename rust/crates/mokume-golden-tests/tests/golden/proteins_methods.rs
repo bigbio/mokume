@@ -55,6 +55,50 @@ fn features2proteins_min_unique_counts_canonical_peptides() -> Result<(), Box<dy
 }
 
 #[test]
+fn features2proteins_default_min_unique_keeps_one_peptide_proteins() -> Result<(), Box<dyn Error>> {
+    let (_tempdir, root) = temp_root()?;
+    create_dir_all(&root)?;
+    let parquet = root.join("default_min_unique.features.parquet");
+    let sdrf = root.join("default_min_unique.sdrf.tsv");
+    write_qpx_rows(
+        &parquet,
+        &[
+            QpxRow::new_with_charge("PEPTIDEAR", "run1.raw", 101.0, 2, &["P26"]),
+            QpxRow::new_with_charge("PEPTIDEAR", "run1.raw", 302.0, 3, &["P26"]),
+            QpxRow::new("PEPTIDEBR", "run1.raw", 203.0, &["P27"]),
+            QpxRow::new("PEPTIDECR", "run1.raw", 204.0, &["P27"]),
+        ],
+    )?;
+    write_synthetic_sdrf(&sdrf)?;
+
+    // The default (0) and 1 keep the one-peptide P26; an explicit 2 drops it.
+    for (min_unique, expected) in [
+        (
+            FilterConfig::default().min_unique_peptides,
+            &["P26", "P27"][..],
+        ),
+        (1, &["P26", "P27"][..]),
+        (2, &["P27"][..]),
+    ] {
+        let output = root.join(format!("default_min_unique.{min_unique}.csv"));
+        let mut config = default_sum_config(parquet.clone(), sdrf.clone(), output.clone());
+        config.filtering.min_unique_peptides = min_unique;
+        run_features_to_proteins(&config)?;
+        let table = read_csv(&output)?;
+        let mut names = table
+            .rows
+            .iter()
+            .filter_map(|row| row.first().cloned())
+            .collect::<Vec<_>>();
+        names.sort();
+        names.dedup();
+        assert_eq!(names, expected, "min_unique={min_unique}");
+    }
+    assert_eq!(FilterConfig::default().min_unique_peptides, 0);
+    Ok(())
+}
+
+#[test]
 fn features2proteins_extra_quant_methods_match_synthetic_oracles() -> Result<(), Box<dyn Error>> {
     let topn = run_synthetic_quantification(QuantMethod::TopN, 2)?;
     assert_numeric_cell_close(&topn, "P1", "sample-1", 175.0);
@@ -100,7 +144,8 @@ fn features2proteins_collapses_charges_into_canonical_before_rollup() -> Result<
 {
     // PEPTIDEK canonical = max(100, 80) [z2] + 40 [z3] = 140; ANOTHERK = 30.
     // Sum is unchanged by the collapse (associative); the other methods diverge
-    // from a per-(peptidoform, charge) rollup and must match the Python oracle.
+    // from a per-(peptidoform, charge) rollup. Expected values are frozen
+    // from the former Python pipeline.
     let sum = run_canonical_collapse_quantification(QuantMethod::Sum, 3)?;
     assert_numeric_cell_close(&sum, "P50", "sample-1", 170.0);
 
@@ -146,9 +191,9 @@ fn features2proteins_ratio_sdrf_pooled_multiplex_matches_python_oracle()
 -> Result<(), Box<dyn Error>> {
     // SDRF-driven ratio quantification across two plexes (p1, p2). The reference
     // channel in each plex is marked by `characteristics[pooled sample] = pooled`
-    // (Python's `detect_pooled_from_sdrf`), and the plex is derived from the
-    // `source name` prefix (`p1_1` -> plex `p1`). Reference samples are excluded
-    // from the output. Cell-exact Python oracle (1e-9):
+    // and the plex is derived from the `source name` prefix (`p1_1` -> `p1`).
+    // Reference samples are excluded. Frozen values from the former Python
+    // pipeline (tolerance 1e-9):
     //   ProteinName  p1_2  p1_3  p2_2  p2_3
     //            P1   1.5   0.5   1.0   0.5
     let table = run_ratio_multiplex_quantification()?;
@@ -174,9 +219,9 @@ fn features2proteins_ratio_sdrf_pooled_multiplex_matches_python_oracle()
 // reference intensity by plex (`source name` prefix: p1_1 -> p1), so each plex's
 // samples are normalised against THAT plex's pooled channel. This test pins the
 // per-plex oracle and proves it is genuinely different from a GLOBAL-reference
-// computation that pools p1_1 and p2_1 together (a single `plex1`). Both oracles
-// come from `mokume.quantification.ratio.RatioQuantification` on the identical
-// fixture, differing only in `sample_to_plex`:
+// computation that pools p1_1 and p2_1 together (a single `plex1`). Both
+// frozen references use the former Python pipeline on the same fixture
+// with different `sample_to_plex` maps:
 //   per-plex {p1_*:p1, p2_*:p2}  -> P1: p1_2=1.5      p1_3=0.5      p2_2=1.0      p2_3=0.5
 //   global   {all -> plex1}      -> P1: p1_2=-1.273447 p1_3=-2.273447 p2_2=1.887517 p2_3=1.387517
 // If the per-plex grouping regressed to a single global reference, the per-plex

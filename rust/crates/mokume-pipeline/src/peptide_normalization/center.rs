@@ -10,19 +10,9 @@ pub(crate) enum CenterStat {
     Mean,
 }
 
-/// Sample-level median/mean centering. Mirrors the Python pipeline's
-/// `NormalizationStage.apply_median_center` / `apply_mean_center`, which are
-/// `is_dataset_level` methods: `_apply_dataset_normalizer` pivots the
-/// peptide-level long table to the `(protein, canonical) x sample` wide matrix
-/// (`aggfunc="sum"`), `np.log2`s after replacing 0 with NaN, subtracts each
-/// column's median/mean (`median_center(axis=0)` / `x - x.mean(axis=0)`, both
-/// NaN-skipping), then `2 ** result`. So the center is computed over the SAME
-/// summed-canonical-peptide matrix the other dataset methods use, NOT over the
-/// raw per-feature intensities (which back GlobalMedian/ConditionMedian via the
-/// Python `get_median_map` SQL `MEDIAN(intensity)`). Because the center is a
-/// single per-sample log2 offset applied uniformly to every peptide, it commutes
-/// with the downstream sum-to-protein rollup; applying it here on the canonical
-/// cells reproduces Python cell-for-cell.
+/// Median or mean centering of summed canonical-peptide intensities.
+/// Each sample uses a single log2 offset, so the corresponding linear
+/// rescaling commutes with summing peptides into proteins.
 ///
 /// Algorithm:
 ///  1. Collapse each allowed cell's peptidoforms to canonical peptides by SUM via

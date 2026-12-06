@@ -62,9 +62,8 @@ fn run_features_to_proteins_inner(
     config: &FeatureToProteinsConfig,
     pibaq_digest: Option<PibaqDigest>,
 ) -> Result<()> {
-    // Fold `--de-contrast-file` into the contrast list up front (mirroring
-    // Python's CLI) so validation and the DE stage see one resolved list; the
-    // owned, expanded config then shadows the borrowed one for the rest of the run.
+    // Expand `--de-contrast-file` before validation so validation and DE use
+    // the same contrast list.
     let expanded;
     let config = if config.differential_expression.contrasts_file.is_some() {
         expanded = expand_de_contrasts_file(config)?;
@@ -137,8 +136,7 @@ fn aggregate_protein_features(
     let protein_fdr_allowed = protein_fdr_groups(config)?;
     // The protein pipeline has no custom contaminant patterns; an empty slice
     // makes the median pre-pass fall back to the default `is_contaminant` path.
-    // The median pre-pass keeps shared peptides only for piBAQ (Python
-    // `stages.py:325`: `keep_shared_peptides = method == "pibaq"`).
+    // The median pre-pass keeps shared peptides only for piBAQ.
     let mut tmt_processor = build_tmt_processor(config, sdrf, raw_sdrf, memory)?;
     let intensity_factors = collect_intensity_factors(
         config,
@@ -365,8 +363,8 @@ fn finish_protein_matrix(
     let drop_empty_samples = config.quantification == QuantMethod::Ratio;
     apply_protein_postprocessing(config, sdrf, raw_sdrf, drop_empty_samples, &mut matrix)?;
     memory.check("matrix post-processing")?;
-    // Python's dataset-level normalization pivots through sparse long form, so
-    // absent cells remain missing even for additive quantification methods.
+    // Dataset-level normalization leaves absent cells missing even for
+    // additive quantification methods.
     let missing_fill = missing_protein_value(config)?;
     matrix.write_csv(
         &config.output.protein_matrix,
@@ -458,8 +456,8 @@ fn missing_protein_value(config: &FeatureToProteinsConfig) -> Result<Option<f64>
     if dataset_sample_normalization_method(config)?.is_some() {
         return Ok(None);
     }
-    // Missing protein x sample cells follow Python's per-method convention: the
-    // additive methods write `0`, the average/ratio methods leave the cell empty.
+    // Additive methods fill missing protein/sample cells with `0`.
+    // Average and ratio methods leave those cells empty.
     Ok(match config.quantification {
         QuantMethod::Sum
         | QuantMethod::Intensity

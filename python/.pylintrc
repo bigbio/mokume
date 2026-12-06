@@ -1,4 +1,0 @@
-[MESSAGES CONTROL]
-disable=arguments-differ,
-        unexpected-keyword-arg,
-        no-value-for-parameter

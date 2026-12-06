@@ -58,59 +58,44 @@ pub(crate) struct FeatureToProteinState {
     /// Per-`(ProteinName, canonical sequence)` distinct-sample tracking for the
     /// `features2peptides` low-frequency filter. `None` disables tracking (the
     /// protein pipeline and `features2peptides` without
-    /// `--remove_low_frequency_peptides`).
+    /// `--remove-low-frequency-peptides`).
     pub(crate) low_frequency: Option<LowFrequencyTracker>,
-    /// Keep shared/non-unique peptide rows (Python `--keep-shared-peptides`).
+    /// Keep non-unique peptide rows (`--keep-shared-peptides`).
     /// `false` on the protein pipeline, where the per-aggregation unique policy
     /// (`keeps_shared_peptides`) governs instead; set by `features2peptides`.
     pub(crate) keep_shared_peptides: bool,
-    /// Opt-in `features2peptides` per-row preprocessing filters (Python
-    /// `--filter-config` / `--filter-*`). `None` keeps default load-time
-    /// filtering only; `Some` applies the per-row filters during ingest, before
-    /// the per-`(protein, sample)` unique-peptide gate (matching Python's
-    /// pipeline chain). Group-level filters are validated as unsupported upstream.
+    /// Opt-in `features2peptides` filters (`--filter-config` / `--filter-*`).
+    /// `None` keeps default load-time filtering. Per-row filters run during
+    /// ingest, before the per-`(protein, sample)` unique-peptide gate.
     pub(crate) peptide_filters: Option<PreprocessingFilterConfig>,
     /// Protein groups that pass an explicitly requested protein-group q-value
     /// cutoff. `None` means no protein FDR filter was requested; `Some` is
     /// populated by a source pre-pass so every row of a passing protein group is
-    /// retained, matching the Python group-minimum FDR contract.
+    /// retained.
     pub(crate) protein_fdr_allowed: Option<HashSet<String>>,
     /// `(sample, technical replicate)` runs dropped by the Run-QC group filters
-    /// (Python `run_qc.py`: total intensity, feature/protein counts and missing
-    /// rate). Computed in a pre-pass over the same initial-filtered features;
-    /// ingest skips only the rejected technical run, not its whole sample. Empty
-    /// when no Run-QC threshold is active. The normalization median is computed
-    /// before Run-QC, matching Python's `SQLFilterBuilder` ordering.
+    /// (total intensity, feature and protein counts, and missing rate).
+    /// Computed in a pre-pass. The normalization median is computed before
+    /// Run-QC.
     pub(crate) run_qc_excluded_runs: HashSet<RunQcKey>,
-    /// Pre-compiled `exclude_sequence_patterns` regexes (Python
-    /// `SequencePatternFilter`, peptide.py:415-418). Empty unless a
-    /// `features2peptides` filter pipeline supplies non-empty patterns; compiled
-    /// once so the per-row check never recompiles. This filter only drops rows in
-    /// the ingest pipeline (not in the `SQLFilterBuilder` median pre-pass), so it
-    /// does not shift the normalization median -- no two-pass handling is needed.
+    /// Precompiled `exclude_sequence_patterns` from the `features2peptides`
+    /// filter configuration. Applied during ingest, after the median pre-pass.
     pub(crate) excluded_sequence_regexes: Vec<Regex>,
-    /// Per-sample `(lower, upper)` intensity bounds for the QuantileFilter (Python
-    /// `intensity.py:293-297`): a feature is dropped when its raw intensity falls
-    /// outside `[lower, upper]` (double-closed). Empty unless `quantile_lower > 0`
-    /// or `quantile_upper < 1`. The bounds are computed in a pre-pass over the rows
-    /// that survive the per-protein `min_unique` gate (Python applies that gate
-    /// before the filter pipeline, peptide.py:278-281), so singleton-protein
-    /// intensities do not move the bounds. Like Run-QC, the quantile drop happens
-    /// after the median pre-pass, so it does not shift the normalization median.
+    /// Inclusive per-sample quantile bounds on raw intensity. Computed on rows
+    /// that pass the per-protein `min_unique` gate. Empty unless
+    /// `quantile_lower > 0` or `quantile_upper < 1`. Applied after the median
+    /// pre-pass.
     pub(crate) quantile_bounds: HashMap<String, (f64, f64)>,
     /// `(sample, ProteinName, PeptideCanonical)` triples dropped by the
-    /// CVThresholdFilter (Python `intensity.py:111-154`): within one sample, a
+    /// CV filter. Within one sample, a
     /// canonical whose raw intensities have a coefficient of variation (ddof = 1)
     /// strictly greater than `cv_threshold` is removed (a `NaN`/`None` CV --
     /// single measurement or non-positive mean -- passes). Computed in the same
-    /// pre-pass as the quantile bounds so the bounds see the post-CV survivors
-    /// (Python orders CV before Quantile, `intensity.py` factory). Empty unless
-    /// `cv_threshold` is set. Ingest skips these triples before the quantile drop.
+    /// pre-pass as the quantile bounds, which use the CV survivors. Empty unless
+    /// `cv_threshold` is set.
     pub(crate) cv_dropped: HashSet<(String, String, String)>,
-    /// When set, the ReplicateAgreementFilter degenerates to a whole-output wipe
-    /// (`min_replicate_agreement > 1`): Python's per-sample `nunique(SampleID)` is
-    /// always 1, so the `>= 2` threshold drops every row. Ingest rejects all
-    /// features so the output is header-only, matching Python.
+    /// A replicate agreement threshold above one rejects every feature because
+    /// each filter group contains only one sample.
     pub(crate) replicate_agreement_wipes_all: bool,
     /// Source rows seen so far, accepted or not. Numbers each feature's row, so
     /// the reporter channels of one row (one PSM) stay together.
@@ -228,24 +213,8 @@ impl IngestRecord {
 }
 
 /// Tracks, per `(ProteinName, canonical sequence)`, the distinct samples in
-/// which a peptide is observed, plus the total distinct sample count. This is
-/// the Rust equivalent of Python's `Feature.get_low_frequency_peptides`
-/// (feature.py:447): a peptide is "low frequency" when it is seen in fewer than
-/// `percentage * len(samples)` samples (`percentage` defaults to 0.2).
-///
-/// Two faithful approximations of the Python query on the deterministic
-/// no-SDRF export path:
-///   * the `(protein, sequence)` keys are the joined `ProteinName` and the
-///     canonical sequence, exactly the columns the removal later matches
-///     against (`peptide.py:373-378`). Python instead groups its count by the
-///     raw `anchor_protein` / first `pg_accessions` entry, so for multi-
-///     accession protein groups Python's removal silently no-ops (the single
-///     accession never equals the joined name) while this keeps the per-group
-///     count; the two agree for single-accession proteins.
-///   * the sample counts come from the fully filtered ingest stream
-///     (length/unique/intensity/decoy), whereas Python's total counts every
-///     sample with any positive-intensity feature. These agree whenever every
-///     sample contributes at least one accepted feature.
+/// which a peptide is observed, plus the total distinct sample count. Counts
+/// use the joined protein-group name and only features that pass ingest filters.
 #[derive(Debug, Default)]
 pub(crate) struct LowFrequencyTracker {
     peptide_samples: HashMap<(String, String), HashSet<SampleId>>,
@@ -263,12 +232,8 @@ impl LowFrequencyTracker {
             .insert(sample);
     }
 
-    /// The `(ProteinName, canonical sequence)` pairs to remove. Mirrors Python:
-    /// the filter is skipped entirely when there is at most one sample
-    /// (`peptide.py:372` gates on `len(sample_names) > 1`), and otherwise a
-    /// peptide is removed when its distinct-sample count is strictly below
-    /// `percentage * total` (`feature.py:507-510` drops rows with
-    /// `count >= percentage * len(samples)`, keeping the complement).
+    /// Drop protein/peptide pairs observed in fewer than 20% of samples.
+    /// Skip the filter when there is at most one sample.
     fn low_frequency_peptides(&self) -> HashSet<(String, String)> {
         if self.all_samples.len() <= 1 {
             return HashSet::new();

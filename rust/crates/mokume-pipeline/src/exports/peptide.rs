@@ -18,11 +18,8 @@ impl PeptideExport {
             .sdrf_record
             .and_then(|record| record.biological_replicate)
             .unwrap_or(1);
-        // On an SDRF miss Python's `_create_unnest_view` / `enrich_with_sdrf`
-        // fall the Condition column back to the `sa_fallback` (`run_file_name`
-        // for new QPX, the unnested `sample_accession` for legacy), which is
-        // exactly the value `sample_name()` already resolves to. This is
-        // `sample_condition` without allocating for every row.
+        // Without an SDRF condition, use the resolved sample name. Borrowing
+        // it here avoids allocating a condition string for every row.
         let condition = measurement
             .sdrf_record
             .and_then(|record| record.condition.as_deref())
@@ -72,8 +69,8 @@ impl PeptideExport {
         };
         // Record the first-appearance order of proteins per `(sample, canonical)`
         // for the `AssignToTop` tie-break. Only this mode needs it, so the other
-        // modes pay nothing here. Push is called in parquet row order, so the vec
-        // ends up in pandas `unique()` order (first occurrence wins).
+        // modes pay nothing here. Push records the first occurrence in
+        // parquet row order.
         if self.razor_handling == RazorHandling::AssignToTop {
             let order = self
                 .razor_order
@@ -97,8 +94,7 @@ impl PeptideExport {
 
     /// Filter and sort the row keys shared by both exports. Drops cells failing
     /// the unique-peptide gate and the `(ProteinName, PeptideCanonical)`
-    /// low-frequency set (Python `peptide.py:373-378`; empty when
-    /// `--remove_low_frequency_peptides` is off).
+    /// low-frequency set (empty when `--remove-low-frequency-peptides` is off).
     pub(crate) fn ordered_keys<'a>(
         &'a self,
         allowed_cells: &HashSet<CellKey>,
@@ -128,8 +124,8 @@ impl PeptideExport {
     }
 
     /// Yield rows for the CSV and parquet writers without keeping them, so both
-    /// serialisations are value-identical. Mirrors `sum_peptidoform_intensities`
-    /// (the per-cell sum) followed by the optional `--log2`.
+    /// serialisations use the same values. Sum each cell and apply `--log2`
+    /// when requested.
     pub(crate) fn exported_rows<'a>(
         &'a self,
         keys: &'a [&'a PeptideExportKey],
@@ -140,8 +136,8 @@ impl PeptideExport {
     ) -> impl Iterator<Item = (PeptideExportRow<'a>, f64)> + 'a {
         keys.iter().map(move |key| {
             // When a dataset-level sample normalization was applied, use the
-            // normalized canonical value (Python normalizes the peptide table
-            // before export) instead of the raw sum, summed in `PeptideId` order.
+            // normalized canonical value. Sum unnormalized ions in
+            // `PeptideId` order.
             let raw = dataset_normalized
                 .and_then(|values| values.get(&(key.protein, key.sample, key.canonical)))
                 .copied()
@@ -155,10 +151,8 @@ impl PeptideExport {
         })
     }
 
-    /// RazorPeptideFilter (Python protein.py:348-378), applied after the
-    /// `min_unique` gate as in the Python pipeline. A razor peptide is a
-    /// canonical mapping to more than one protein within a sample; `Remove`
-    /// drops all its rows. Python re-applies no `min_unique` gate afterwards.
+    /// Handle peptides mapping to more than one protein within a sample after
+    /// the `min_unique` gate. `Remove` drops all rows for these peptides.
     fn filter_razor(&self, keys: &mut Vec<&PeptideExportKey>, names: &PeptideExportNames<'_>) {
         if self.razor_handling == RazorHandling::Keep {
             return;
@@ -180,8 +174,7 @@ impl PeptideExport {
 
     /// `assign_to_top`: for a razor canonical, keep only the rows of the protein
     /// with the most unique peptides in the sample. Ties go to the protein that
-    /// arrived earliest in parquet row order, matching pandas `unique()` ordering
-    /// and `max`'s keep-first behaviour. Non-razor canonicals stay untouched.
+    /// arrived earliest in parquet row order. Non-razor canonicals are kept.
     fn assign_razor(
         &self,
         keys: &mut Vec<&PeptideExportKey>,

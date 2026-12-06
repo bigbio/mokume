@@ -148,9 +148,8 @@ pub(crate) struct PibaqAggregation {
     pub(crate) peptide_names: HashMap<PeptideId, String>,
     pub(crate) observations: HashMap<PeptideSampleKey, f64>,
     pub(crate) min_anchors: usize,
-    /// piBAQ "high anchor" threshold (Python `--high-anchor-threshold`). Only
-    /// affects the `EvidenceLevel` annotation column via [`classify_evidence`],
-    /// never the quantification values (Python `pibaq.py:732`).
+    /// piBAQ `--high-anchor-threshold` affects only the `EvidenceLevel`
+    /// annotation via [`classify_evidence`].
     pub(crate) high_anchor_threshold: usize,
     /// Per-canonical monoisotopic molecular weight, populated only when the
     /// caller requests TPA (`peptides2protein --tpa`). `None` leaves the piBAQ
@@ -183,9 +182,7 @@ pub(crate) struct RatioAggregation {
     /// instead of failing.
     pub(crate) drop_plexes_without_reference: bool,
     /// SDRF-driven `source name` -> plex id map, built once via
-    /// `sample_to_plex` (Python's `detect_plexes_from_sdrf`). The reference and
-    /// log2-ratio steps look plexes up here so per-plex grouping is keyed by the
-    /// authoritative SDRF map rather than re-parsing each sample name.
+    /// `sample_to_plex` for the reference and log2-ratio steps.
     pub(crate) sample_to_plex: HashMap<String, String>,
     pub(crate) fraction_merge: RatioFractionMerge,
     pub(crate) normalization: RatioNormalization,
@@ -243,14 +240,8 @@ pub(crate) struct IntensityFactors {
     pub(crate) irs_scale_by_run: HashMap<String, f64>,
 }
 
-/// Derive a peptide row's `TechReplicate` from its run name, matching Python's
-/// `apply_initial_filtering` (aggregation.py:211-223): a run name containing an
-/// underscore uses the integer after the last underscore; a plain integer run
-/// name uses that integer; otherwise Python's per-sample run-index fallback
-/// applies, which is `1` whenever each sample maps to a single run (the
-/// non-empty, no-SDRF path this port verifies against — the multi-run-per-sample
-/// case yields an empty matrix in Python because SDRF enrichment remaps the
-/// sample key, a quirk the existing golden tests already document).
+/// Derive `TechReplicate` from the integer after the last underscore or from a
+/// plain integer run name. Default to `1` if the run name yields no integer.
 pub(crate) fn tech_replicate_of(run_file_name: &str) -> i64 {
     if let Some((_, last)) = run_file_name.rsplit_once('_')
         && let Ok(value) = last.parse::<i64>()
@@ -275,11 +266,8 @@ impl IntensityFactors {
             })
             .copied()
             .map_or(intensity, |transform| transform.apply(intensity));
-        // IRS scaling slots between run- and sample-level normalization, the same
-        // position Python uses: `feature_normalization` (run) runs first
-        // (`peptide.py:324`), then IRS multiplies `NORM_INTENSITY`
-        // (`peptide.py:333-340`), then `peptide_normalized` (sample) runs later
-        // (`peptide.py:370`). Missing runs map to 1.0.
+        // Apply IRS after run-level normalization and before sample-level
+        // normalization. Runs without an IRS factor use 1.0.
         let irs_scale = self.irs_scale_by_run.get(run).copied().unwrap_or(1.0);
         run_intensity * irs_scale
     }

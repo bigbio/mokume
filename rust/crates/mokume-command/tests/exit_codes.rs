@@ -234,7 +234,7 @@ fn features2peptides_generates_filter_config() -> Result<(), Box<dyn std::error:
         "yaml config is missing the example name:\n{yaml}"
     );
     assert!(
-        yaml.contains("min_unique_peptides: 2"),
+        yaml.contains("min_unique_peptides: 0"),
         "yaml config is missing protein min_unique_peptides:\n{yaml}"
     );
     assert!(
@@ -248,7 +248,7 @@ fn features2peptides_generates_filter_config() -> Result<(), Box<dyn std::error:
         "json config is missing the example name:\n{json}"
     );
     assert!(
-        json.contains(r#""min_unique_peptides": 2"#),
+        json.contains(r#""min_unique_peptides": 0"#),
         "json config is missing protein min_unique_peptides:\n{json}"
     );
     assert!(

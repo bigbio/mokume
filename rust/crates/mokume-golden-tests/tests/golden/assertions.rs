@@ -54,11 +54,8 @@ pub(crate) fn assert_peptide_cell(
 }
 
 /// Assert the `Condition` cell of the peptide long table for a given
-/// (ProteinName, PeptideCanonical, SampleID). On a no-SDRF / SDRF-miss path
-/// Python's QPX view defaults `Condition` to the run/`sample_accession`
-/// fallback (`feature.py:_create_unnest_view`, `sa_default = run_file_name`),
-/// so the expected value is the SampleID. Asserting it here guards the Rust
-/// fallback against regressing to the old literal "Empty".
+/// (ProteinName, PeptideCanonical, SampleID). With no SDRF condition, the
+/// expected value is the resolved sample ID.
 pub(crate) fn assert_peptide_condition(
     table: &CsvTable,
     protein: &str,
@@ -152,7 +149,7 @@ pub(crate) fn read_csv(path: &Path) -> Result<CsvTable, Box<dyn Error>> {
 }
 
 /// Decoded peptide parquet matrix for golden-test assertions: column names and
-/// their Arrow dtype labels (compared against Python's WriteParquetTask schema),
+/// their Arrow dtype labels (checked against the frozen export schema),
 /// plus the protein/peptide/sample/intensity values used for cell comparisons.
 pub(crate) struct PeptideParquetTable {
     pub(crate) column_names: Vec<String>,
@@ -161,8 +158,7 @@ pub(crate) struct PeptideParquetTable {
 }
 
 /// Read one Utf8-or-Dictionary(Int8, Utf8) string cell from `array` at `row`,
-/// transparently decoding the pandas-Categorical dictionary columns that
-/// Python's WriteParquetTask emits for SampleID/Condition.
+/// including dictionary-encoded SampleID and Condition columns.
 pub(crate) fn parquet_string_cell(
     array: &dyn arrow::array::Array,
     row: usize,

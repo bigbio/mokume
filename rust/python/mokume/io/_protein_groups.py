@@ -80,11 +80,3 @@ def create_group_view(connection, source, target):
             ]
         )
     )
-
-
-def protein_peptide_counts(path):
-    """Count canonical sequences per matrix protein-group identity for DEqMS."""
-    rows = pd.read_parquet(path, columns=["pg_accessions", "sequence"])
-    return rows.groupby(protein_group_names(rows["pg_accessions"]))[
-        "sequence"
-    ].nunique()

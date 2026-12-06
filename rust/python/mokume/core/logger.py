@@ -2,7 +2,7 @@
 Logging utilities for the mokume package.
 
 This module provides functions for configuring logging, creating loggers,
-and decorators for logging function calls and execution times.
+and a decorator for logging execution times.
 """
 
 import logging
@@ -158,39 +158,6 @@ def log_execution_time(
                     f"Error in {func.__name__} after {execution_time}: {str(e)}"
                 )
                 raise
-
-        return wrapper
-
-    return decorator
-
-
-def log_function_call(
-    logger: Union[logging.Logger, logging.LoggerAdapter], level: int = logging.DEBUG
-):
-    """
-    Decorator to log function calls with arguments.
-
-    Parameters
-    ----------
-    logger : logging.Logger or logging.LoggerAdapter
-        The logger to use.
-    level : int
-        The log level to use.
-
-    Returns
-    -------
-    callable
-        A decorator that logs function calls with arguments.
-    """
-
-    def decorator(func):
-        def wrapper(*args, **kwargs):
-            args_str = ", ".join([str(arg) for arg in args])
-            kwargs_str = ", ".join([f"{k}={v}" for k, v in kwargs.items()])
-            all_args = ", ".join(filter(None, [args_str, kwargs_str]))
-
-            logger.log(level, f"Calling {func.__name__}({all_args})")
-            return func(*args, **kwargs)
 
         return wrapper
 

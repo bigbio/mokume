@@ -10,11 +10,11 @@ pub(crate) struct ProdaStat {
     pub p_value: f64,
 }
 
-/// proda.py:520 seed for the initial imputation (only seeds the EM trajectory).
+/// Seed for initial imputation, which supplies the starting values for EM.
 const DEFAULT_SEED: u64 = 42;
-/// proda.py:569 EM iteration cap.
+/// EM iteration cap.
 const EM_ITERS: usize = 20;
-/// proda.py:657 EM convergence threshold on the aggregate parameter change.
+/// EM convergence threshold on the aggregate parameter change.
 const EM_TOL: f64 = 1e-3;
 
 /// The current EM parameter state (priors + per-sample dropout curves).
@@ -27,8 +27,8 @@ struct EmState {
     zeta: Vec<f64>,
 }
 
-/// Predictions / variances / s2 / df extracted from one round of fits
-/// (proda.py:603 `_extract`).
+/// Predictions, variances, residual scales and degrees of freedom from
+/// one round of fits.
 struct Extracted {
     pred: Vec<Vec<f64>>,
     pred_var: Vec<Vec<f64>>,
@@ -36,7 +36,7 @@ struct Extracted {
     df: Vec<f64>,
 }
 
-/// proda.py:514 `run_proda`. `mat` is the protein x sample log2 matrix (group A
+/// `mat` is the protein-by-sample log2 matrix (group A
 /// columns first, then B) with NaN for missing; returns one [`ProdaStat`] per
 /// protein in input order.
 fn run_proda(mat: &[Vec<f64>], n_a: usize, n_b: usize) -> Vec<ProdaStat> {
@@ -53,9 +53,9 @@ fn run_proda(mat: &[Vec<f64>], n_a: usize, n_b: usize) -> Vec<ProdaStat> {
 /// Returns final fits plus the EM iteration count and final convergence error.
 /// Accepting the prepared initialization also permits official shared-draw tests.
 fn fit_model(mat: &[Vec<f64>], x: &Design, y_init: &[Vec<f64>]) -> (Vec<PdLmFit>, usize, f64) {
-    // proda.py:560 OLS init.
+    // Initialize the fits using OLS on imputed values.
     let ols = ols_per_protein(y_init, x);
-    // proda.py:562-564 prior init.
+    // Estimate initial priors and dropout curves.
     let (mu0, sigma20) = location_prior(&ols.pred, &ols.pred_var, None, None);
     let (rho, zeta) = fit_dropout_curves(mat, x, &ols.pred, &ols.pred_var);
     let (tau20, df0) = variance_prior(&ols.s2, &ols.df);
@@ -112,15 +112,15 @@ fn impute_initial(mat: &[Vec<f64>], n_samples: usize, seed: u64) -> Vec<Vec<f64>
     y
 }
 
-/// One EM iteration outcome (proda.py:569-658).
+/// Outcome of one EM iteration.
 struct EmStep {
     err: f64,
     fits_reg: Vec<PdLmFit>,
     next_state: EmState,
 }
 
-/// proda.py:569-658 — a single EM iteration: unregularized + regularized fits,
-/// re-estimate the priors / dropout curves, and compute the change `err`.
+/// Fit with and without priors, then re-estimate the priors and dropout
+/// curves and measure the change for this EM step.
 fn em_step(mat: &[Vec<f64>], x: &Design, state: &EmState) -> EmStep {
     let n_prot = mat.len();
     let priors = Priors {
@@ -203,7 +203,7 @@ fn extract(fits: &[PdLmFit], x: &Design) -> Extracted {
     }
 }
 
-/// proda.py:632-651 — the aggregate parameter-change error driving convergence.
+/// Aggregate parameter change used to test EM convergence.
 /// Each term is the squared difference of nan-mean-reduced parameter vectors;
 /// scalar parameters reduce to a plain squared difference.
 fn em_error(
@@ -232,7 +232,7 @@ fn em_error(
         + sq_diff(df0_term_new, df0_term_old)
 }
 
-/// proda.py:632-633 `where(abs(zeta) > 1e-100, 1/zeta, nan)`.
+/// Invert dropout scales with magnitude above `1e-100`. Others become NaN.
 fn zeta_to_inv(zeta: &[f64]) -> Vec<f64> {
     zeta.iter()
         .map(|z| if z.abs() > 1e-100 { 1.0 / z } else { f64::NAN })

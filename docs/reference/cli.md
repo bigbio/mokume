@@ -60,7 +60,7 @@ PSM-level QPX evidence and does not accept MSstats feature tables.
 | `--filter-protein-fdr` | none | Keep protein groups whose best QPX `pg_global_qvalue` is `<=` this value (e.g. `0.01`); requires QPX `--parquet` input with a populated `pg_global_qvalue`; not available for `spectral-count` |
 | `--transferred-features` | keep | `drop` removes QPX features without an identification in their own run before normalization and quantification; see the rules below |
 | `--transferred-weight` | off | Weight in (0, 1] of QPX features without an identification in their own run: MaxLFQ takes weighted pair medians and `top<N>` takes identified peptides first (MaxLFQ and `top<N>` only) |
-| `--min-unique` | 2 | Minimum unique peptides per protein/sample; piBAQ uses its method-specific value 0 and rejects this option |
+| `--min-unique` | 0 | Opt-in filter: keep a protein/sample cell only with at least N distinct peptides. 0 keeps every cell; a cell always has at least one peptide, so 1 keeps the same cells as 0. piBAQ rejects this option |
 | `--keep-contaminants` | off | Keep contaminants (a group is a contaminant only if all its accessions are); rows marked `is_decoy=true` are always removed |
 
 For `--transferred-features drop` and `--transferred-weight`,
@@ -225,8 +225,8 @@ sample with data is a reference sample.
 | `--batch-mean-only` | off | Only adjust batch means |
 | `--batch-ref` | none | Original sample-prefix or SDRF-column batch label |
 
-ComBat is a native Rust implementation, oracle-verified against inmoose
-(parametric ~1e-6, covariate / non-parametric / `ref_batch` / `mean_only`
+ComBat is a native Rust implementation, checked against Bioconductor sva 3.58.0
+(within 1e-9; covariate / non-parametric / `ref_batch` / `mean_only`
 paths included). Numeric covariates keep their values, while nominal covariates
 use k-1 one-hot indicators. It runs on proteins with no missing cells; the rest
 are kept uncorrected. Invalid batch layouts and an empty complete-protein subset
@@ -243,10 +243,6 @@ are errors rather than successful uncorrected outputs.
 | `--impute-n-neighbors` | 5 | Number of neighbours for KNN/SeqKNN |
 
 Imputation runs in log2 space (linear intensities are transformed before imputation and back to linear afterwards; `abd` values are already log2, and `ratio` quantification rejects imputation) so that censored-aware methods like MinProb/MinDet/QRILC behave correctly. The imputation step is applied after coverage filtering and before batch correction in the pipeline.
-
-`missforest` is intentionally absent from this Rust compute command because it
-wraps scikit-learn. Install `mokume[analysis]` and call the wheel's Python
-`mokume.impute` API when that method is required.
 
 ### Differential Expression
 
@@ -412,7 +408,7 @@ mokume quantify features2peptides [OPTIONS]
 | `--run` | none | QPX run.parquet sample mapping; conflicts with `--sdrf` |
 | `-o/--output` | required | Output peptide intensity file |
 | `--min-aa` | 7 | Minimum amino acid length |
-| `--min-unique` | 2 | Minimum unique peptides per protein |
+| `--min-unique` | 0 | Opt-in filter: minimum distinct peptides per protein/sample (0 = no filtering) |
 | `--keep-shared-peptides` | off | Keep shared/non-unique peptides and skip the unique-peptide gate |
 | `--remove-ids` | none | File with protein IDs to exclude |
 | `--remove-decoy-contaminants` | off | Remove decoys and contaminants |
@@ -552,7 +548,7 @@ mokume correct-batches [OPTIONS]
 | `--sep` | `\t` | Field separator |
 | `--export-anndata` | off | Export to AnnData h5ad |
 
-ComBat here is the native Rust implementation, oracle-verified against inmoose.
+ComBat here is the native Rust implementation, checked against Bioconductor sva 3.58.0.
 The combined protein × sample matrix must be complete and finite; structural
 gaps, blanks, `NaN`, and infinities fail instead of being silently filled with
 zero. Explicit numeric zero remains a valid observation. The `.h5ad` written by

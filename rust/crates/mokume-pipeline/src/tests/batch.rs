@@ -40,7 +40,7 @@ mod cases {
 
         // Without run_info, the pipeline never invokes `run` here (the caller
         // returns an error), but the helper still surfaces the `run_info`
-        // requirement for `run` -- mirroring Python's `ValueError`.
+        // requirement for run-based detection.
         let run = super::detect_batches_for_method(BatchDetectionMethod::RunName, &names, None);
         assert!(run.is_err());
 
@@ -194,7 +194,7 @@ mod cases {
             }
         }
 
-        // An absent column errors like Python's `_detect_explicit_batches(None)`.
+        // Explicit batch detection requires the named SDRF column.
         let (mut missing, ..) = two_row_batch_matrix(["X1", "X2", "X3", "X4"], &p1_row, &p2_row)?;
         assert!(
             missing

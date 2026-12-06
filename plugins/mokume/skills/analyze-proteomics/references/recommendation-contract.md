@@ -150,8 +150,8 @@ does not apply to `de_method="ensemble"`: eligible non-ROTS members and the
 combination layer use the requested correction, while ROTS and LimROTS members
 retain their native permutation FDR.
 Normalization supports `none`, `median`, `quantile`, `mean`, `rlr`, and
-`loess`. Imputation supports `none`, `minprob`, `mindet`, `knn`, `missforest`,
-`seqknn`, `qrilc`, `impseq`, `impseqrob`, `bpca`, and `gms`.
+`loess`. Imputation supports `none`, `minprob`, `mindet`, `knn`, `seqknn`, `qrilc`,
+`impseq`, `impseqrob`, `bpca`, and `gms`.
 
 For `de_method="ensemble"`, choose one returned ensemble preset and set
 `ensemble_k` no higher than its member count. For every other DE method,

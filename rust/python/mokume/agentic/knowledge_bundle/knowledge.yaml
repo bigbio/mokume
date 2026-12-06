@@ -2390,21 +2390,31 @@ evidence:
     pipeline:
       quantification: null
       normalization: none
-      imputation: missforest
+      imputation: seqknn
       de_method: deqms
       fdr_method: bh
       log2fc_threshold: 0.5
       ensemble: none
       ensemble_k: null
     metrics:
-      NMCC005: 0.765
-      PAUC001: 0.713
+      NMCC005: 0.764
+      PAUC001: 0.716
     limitations:
       - Published setting may not transfer to a different upstream engine.
       - The source extraction does not identify an equivalent Mokume quantification method.
-      - Not tested against maxlfq|hierarchical|none|none|deqms in this benchmark's LFQ-DDA setting
-        (18 studies) because missforest is not in the Grid. This published reference remains
-        eligible as a prior.
+      - OpDEA's top FragPipe DDA workflow imputes with missForest, which Mokume does not provide.
+        This record is the second-ranked workflow, the best-ranked one whose steps Mokume runs. In
+        ranks_FG_DDA/ranks_all_FragPipe_DDA.xlsx of OpDEA's benchmarking results (Zenodo
+        10.5281/zenodo.10953480), DEqMS|FragPipe|dlfq|SeqKNN|blank (spreadsheet row 7156) has
+        avg_rank_mean 103.2, mean_pauc001 0.715904 and mean_nmcc005 0.764113, against 66.6, 0.713290
+        and 0.765257 for DEqMS|FragPipe|dlfq|missForest|blank (row 6960).
+      - Not proven better than maxlfq|hierarchical|none|none|deqms in this benchmark's LFQ-DDA
+        setting (18 studies; maxlfq represents the upstream protein matrix; mean deficit gain
+        0.021735, studentized gain 1.02, exact one-sided sign-flip p 0.158501 at alpha 0.05; one
+        fixed hypothesis, no multiplicity correction; row opdea-fragpipe-dda of
+        `python -m mokumebench.opdea`, testing maxlfq|none|seqknn|none|deqms). Grid calls use adjusted p <= 0.05 and
+        |log2FC| >= log2(1.5), not OpDEA's log2FC 0.5. This published reference remains eligible as
+        a prior.
   - id: opdea-maxquant-dda
     source_id: opdea-2024
     kind: published_setting_reference

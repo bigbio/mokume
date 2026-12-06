@@ -31,8 +31,7 @@ pub fn run_features_to_peptides(config: &FeatureToPeptidesConfig) -> Result<()> 
     let parquet = required_parquet(&proteins_config.input)?;
     // When the opt-in filter pipeline is enabled, its protein block governs
     // contaminant removal and the per-`(protein, sample)` unique-peptide gate
-    // (Python wires both through the same config), replacing the default
-    // load-time settings.
+    // in place of the default load-time settings.
     if let Some(pipeline) = filter_pipeline {
         proteins_config.filtering.remove_contaminants =
             pipeline.protein.remove_contaminants || pipeline.protein.remove_decoys;
@@ -76,18 +75,15 @@ fn peptide_intensity_factors(
     filter_pipeline: Option<&PreprocessingFilterConfig>,
     named_score: Option<&NamedScoreFilterConfig>,
 ) -> Result<IntensityFactors> {
-    // The median pre-pass mirrors Python's `SQLFilterBuilder`, which removes
-    // contaminants on the **raw** `pg_accessions` before computing the median.
-    // Route the filter pipeline's custom patterns through (default list -> the
-    // existing `is_contaminant` fallback inside `matches_sql_contaminant`).
+    // The median pre-pass filters raw `pg_accessions` using the configured
+    // contaminant patterns or the defaults in `is_contaminant`.
     let median_contaminant_patterns: &[String] =
         filter_pipeline.map_or(&[], |pipeline| &pipeline.protein.contaminant_patterns);
     let mut intensity_factors = if config.skip_normalization {
         IntensityFactors::default()
     } else {
         // The peptide path forwards the user's `--keep-shared-peptides` flag so
-        // the median pre-pass includes non-unique rows when requested, matching
-        // Python `peptide.py:168/176` (`require_unique = not keep_shared`).
+        // the median pre-pass includes non-unique rows when requested.
         // `proteins_config` cannot carry this (it pins quantification to `Sum`).
         collect_intensity_factors(
             proteins_config,
@@ -132,10 +128,8 @@ fn prepare_peptide_export(
     named_score: Option<&NamedScoreFilterConfig>,
 ) -> Result<FeatureToProteinState> {
     let mut state = FeatureToProteinState::new(proteins_config, sdrf, None, None)?;
-    // `--keep-shared-peptides`: keep non-unique rows during ingest (Python skips
-    // the `unique == 1` filter) and skip the per-protein `min_unique` gate at
-    // export by forcing the effective threshold to 0 (Python skips the
-    // `groupby(PROTEIN_NAME).filter(... >= min_unique)` step).
+    // `--keep-shared-peptides` keeps non-unique rows during ingest and bypasses
+    // the default per-protein `min_unique` gate at export.
     state.keep_shared_peptides = config.keep_shared_peptides;
     // `--aggregation_level run`: re-create the peptide export so its keys carry
     // the run dimension. The protein-export path never requests run mode.
@@ -174,9 +168,8 @@ fn configure_peptide_group_filters(
 ) -> Result<()> {
     // Run-QC filters run inside each sample frame and group by technical
     // replicate. Decide which runs to drop in a pre-pass (the median is computed
-    // independently in `collect_intensity_factors`, so excluded runs still feed
-    // it -- matching Python, where `get_median_map` runs via `SQLFilterBuilder`
-    // ahead of the per-sample filter pipeline).
+    // independently in `collect_intensity_factors`, so excluded runs still
+    // contribute to it).
     let source = RunQcSource {
         filtering: proteins_config.filtering,
         keep_shared_peptides: state.keep_shared_peptides,
@@ -188,12 +181,8 @@ fn configure_peptide_group_filters(
         collect_run_qc_exclusions(parquet, sdrf, &pipeline.run_qc, &source, named_score)?;
     // CVThresholdFilter and QuantileFilter are group-level filters: both need the
     // whole sample's `min_unique`-gated intensities, which the streaming ingest
-    // cannot see one row at a time. Compute them together in a pre-pass (like
-    // Run-QC), over the rows Python's pipeline sees at `intensity.py:293` (post
-    // `min_unique` gate, pre feature-normalization). They share the pass so the
-    // quantile bounds see the post-CV survivors (Python orders CV before Quantile).
-    // Excluded Run-QC technical runs are skipped so they do not feed either
-    // decision.
+    // cannot see one row at a time. Compute them on the raw intensities after
+    // the `min_unique` and Run-QC gates. Quantile bounds use the CV survivors.
     let group_filters = collect_intensity_group_filters(
         parquet,
         sdrf,
@@ -204,10 +193,8 @@ fn configure_peptide_group_filters(
     )?;
     state.cv_dropped = group_filters.cv_dropped;
     state.quantile_bounds = group_filters.quantile_bounds;
-    // ReplicateAgreementFilter degeneracy: `min_replicate_agreement > 1` drops
-    // every row under Python's per-sample application (nunique(SampleID) == 1),
-    // so the whole output is header-only. Set the flag so ingest rejects all
-    // features (the warning is emitted in `validate_filter_pipeline_subset`).
+    // Each filter group contains a single sample. A replicate agreement
+    // threshold above one drops every feature and leaves a header-only export.
     state.replicate_agreement_wipes_all = pipeline.intensity.min_replicate_agreement > 1;
     Ok(())
 }
@@ -259,14 +246,9 @@ fn write_peptide_exports(
     proteins_config: &FeatureToProteinsConfig,
     filter_pipeline: Option<&PreprocessingFilterConfig>,
 ) -> Result<()> {
-    // `--keep-shared-peptides` skips the per-protein `min_unique` gate
-    // (peptide.py:278-281, guarded by `if not keep_shared_peptides`). But the
-    // filter pipeline's `MinPeptideFilter` (peptide.py:291-293 -> protein.py:134-146)
-    // runs UNCONDITIONALLY. `allowed_cells` expresses both gates through one
-    // threshold, so under keep_shared it may only drop to 0 when no filter pipeline
-    // supplies a MinPeptide gate; otherwise it must honour the pipeline's
-    // `min_unique_peptides` (the Run-QC / quantile pre-passes stay at 0 because they
-    // run ahead of MinPeptideFilter).
+    // `--keep-shared-peptides` bypasses the default `min_unique` gate. An enabled
+    // filter pipeline still applies its own `min_unique_peptides` at export,
+    // after the Run-QC and quantile pre-passes.
     let min_unique = if config.keep_shared_peptides {
         filter_pipeline.map_or(0, |pipeline| pipeline.protein.min_unique_peptides)
     } else {
@@ -279,18 +261,9 @@ fn write_peptide_exports(
             log2: config.log2,
             save_parquet: config.save_parquet,
         },
-        // The standalone `features2peptides` command (Python
-        // `mokume.normalization.peptide.peptide_normalization`) has NO post-loop
-        // dataset-level pass: its per-sample loop calls the placeholder
-        // `PeptideNormalizationMethod` fns (model/normalization.py:416-453),
-        // which return the frame unchanged, then writes each sample
-        // incrementally (peptide.py:407-410). The `_apply_dataset_normalization`
-        // pivot+normalize+melt (stages.py:604) lives in `LoadingStage`, which is
-        // consumed ONLY by `features_to_proteins.py:300` -- the protein command,
-        // not this one. So the dataset-level methods are a deterministic no-op
-        // here: the exported peptides carry only the run/factor normalization
-        // applied during ingest, byte-identical to `--sample-normalization none`
-        // (verified on PXD003539: quantile/mediancenter == sample=none).
+        // Standalone peptide export uses the run and sample factors applied
+        // during ingest. Dataset-level normalization belongs to the protein
+        // pipeline.
         None,
     )
 }

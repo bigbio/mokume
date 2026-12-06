@@ -28,7 +28,7 @@ peptide:
 # Protein-level filters
 protein:
   fdr_threshold: null           # Protein-group q-value cutoff (null = no filter)
-  min_unique_peptides: 2      # Minimum unique peptides per protein
+  min_unique_peptides: 0      # Minimum unique peptides per protein (0 = no filter)
   razor_peptide_handling: keep   # How to handle shared peptides: keep, remove, assign_to_top
   remove_contaminants: true      # Remove contaminant proteins
   remove_decoys: true            # Remove decoy proteins
@@ -67,7 +67,7 @@ pub(crate) const EXAMPLE_FILTER_CONFIG_JSON: &str = r#"{
   },
   "protein": {
     "fdr_threshold": null,
-    "min_unique_peptides": 2,
+    "min_unique_peptides": 0,
     "razor_peptide_handling": "keep",
     "remove_contaminants": true,
     "remove_decoys": true,

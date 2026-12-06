@@ -16,9 +16,8 @@ pub(crate) fn apply_tmm_to_peptide_cells(
 ) {
     // (1) Collapse each allowed cell's peptidoforms to canonical peptides by
     // SUM. Rows of the wide matrix are (protein, canonical); columns are
-    // samples. Keep every finite sum (including <= 0) so the matrix has the
-    // exact shape Python's pivot produces; `tmm_norm_factors` treats zero /
-    // non-finite as missing internally.
+    // samples. Keep finite sums, including non-positive values.
+    // `tmm_norm_factors` handles missing values during the fit.
     let mut summed_cells = HashMap::<CellKey, HashMap<PeptideId, f64>>::new();
     for (cell, peptides) in cells.iter() {
         if !allowed_cells.contains(cell) {
@@ -46,11 +45,8 @@ pub(crate) fn apply_tmm_to_peptide_cells(
     // sole place that collapses peptidoforms to canonical, which avoids a
     // double collapse (writing canonical ids back into the cell would let
     // `finalize`'s own `collapse_to_canonical` re-map them and merge distinct
-    // canonicals, corrupting median/`Median` outputs). The wide matrix built
-    // above (canonical-summed, matching Python's pivot) is only used to compute
-    // the factors, exactly reproducing Python's `TMMNormalizer` fit on the
-    // pivoted matrix; dividing every peptidoform by the same per-sample factor
-    // yields the same canonical-collapsed result Python's melt-back produces.
+    // canonicals, corrupting median outputs). Fit the factors on canonical
+    // sums and divide each original peptidoform by its sample's factor.
     let factors_by_name = tmm_norm_factors(&column_names, &matrix);
     let factors_by_sample: HashMap<SampleId, f64> = sample_ids
         .iter()
@@ -95,8 +91,7 @@ fn tmm_sample_columns(
     summed_cells: &HashMap<CellKey, HashMap<PeptideId, f64>>,
     samples: &StringIdRegistry<SampleId>,
 ) -> (Vec<SampleId>, Vec<String>) {
-    // (3) Column order: samples sorted by their string label, matching pandas'
-    // pivoted column ordering (drives the reference tie-break).
+    // (3) Sort samples by label for the reference-sample tie-break.
     let mut sample_ids: Vec<SampleId> = summed_cells
         .keys()
         .map(|cell| cell.sample)
@@ -143,9 +138,7 @@ fn tmm_matrix(
         .collect();
 
     // (4) Populate the column-major wide matrix. Missing (protein, canonical) x
-    // sample entries stay 0.0, which `tmm_norm_factors` treats as missing by
-    // filtering them out — the same outcome as Python, whose pivot fills gaps
-    // with NaN and `replace(0, NaN)` maps zeros to NaN before `skipna` drops them.
+    // sample entries stay 0.0, which `tmm_norm_factors` treats as missing.
     let mut matrix: Vec<Vec<f64>> = vec![vec![0.0; row_keys.len()]; sample_ids.len()];
     for (cell, peptides) in summed_cells {
         let Some(&column) = sample_column.get(&cell.sample) else {
@@ -167,7 +160,7 @@ fn tmm_matrix(
 /// A per-sample TMM factor is applied only when it is a genuine rescale: not the
 /// identity (1.0) and a positive, finite number. `finalize` divides every
 /// peptidoform by the factor, so the identity and any non-finite factor are
-/// skipped to leave the sample untouched (tmm.py:334-343).
+/// skipped so the sample stays unscaled.
 fn tmm_factor_applies(factor: f64) -> bool {
     factor != 1.0 && factor > 0.0 && factor.is_finite()
 }

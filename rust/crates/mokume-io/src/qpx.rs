@@ -854,8 +854,7 @@ fn optional_bool_value(array: &dyn Array, row: usize, column: &str) -> Result<Op
             downcast_array::<BooleanArray>(array, column).map(|values| Some(values.value(row)))
         }
         // QPX writers often store boolean flags (`unique`, `is_decoy`) as integer
-        // 0/1 columns; treat any non-zero integer as true, matching how pandas
-        // reads such a column as truthy.
+        // 0/1 columns. Treat any non-zero integer as true.
         _ => optional_i32_value(array, row, column).map(|value| value.map(|value| value != 0)),
     }
 }

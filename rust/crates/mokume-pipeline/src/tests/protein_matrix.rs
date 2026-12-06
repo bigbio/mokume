@@ -81,7 +81,7 @@ mod cases {
         };
 
         // Additive method (`Some(0.0)`): a missing cell in the observed sample S2 is
-        // `0`, but the all-empty sample S3 stays blank (Python never densifies it).
+        // `0`, while the all-empty sample S3 stays blank.
         let zero_directory = tempfile::Builder::new()
             .prefix("mokume-missing-zero-")
             .tempdir()?;

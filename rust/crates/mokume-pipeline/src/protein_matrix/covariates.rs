@@ -1,14 +1,12 @@
 use crate::protein_matrix::batch::factorize_batch_labels;
 use crate::{HashMap, HashSet, Result, SdrfRawTable, invalid_input};
 
-/// SDRF sample-name columns Python searches in priority order
-/// (`_find_sdrf_sample_column`), lowercased to match `load_sdrf`.
+/// Lowercased SDRF sample-name columns in lookup order.
 pub(crate) const SDRF_SAMPLE_COLUMNS: [&str; 4] =
     ["source name", "sample name", "source_name", "sample_name"];
 
-/// Match a requested covariate column against the lowercased SDRF headers,
-/// mirroring `_match_sdrf_column`: an exact lowercased match wins, otherwise the
-/// first header that is a substring of the request or contains it.
+/// Match the lowercased request exactly when possible. Otherwise use the
+/// first SDRF header with a substring match in either direction.
 pub(crate) fn match_sdrf_column(headers: &[String], requested: &str) -> Option<usize> {
     let lower = requested.to_ascii_lowercase();
     if let Some(index) = headers.iter().position(|header| *header == lower) {
@@ -19,12 +17,9 @@ pub(crate) fn match_sdrf_column(headers: &[String], requested: &str) -> Option<u
         .position(|header| header.contains(&lower) || lower.contains(header.as_str()))
 }
 
-/// Per-sample values of one covariate column in matrix-sample order, mirroring
-/// `_sample_covariate_values`: an exact `source name` hit first, else the first
-/// SDRF sample that is a substring of (or contains) the matrix sample name.
-/// Duplicate source names keep the last row (pandas `dict(zip(..))`). An
-/// unmatched matrix sample is rejected so a requested covariate never silently
-/// turns into an artificial `unknown` category.
+/// Match each matrix sample to an exact `source name` or the first SDRF
+/// sample with a substring match in either direction. Duplicate source
+/// names keep the last row. Unmatched matrix samples return an error.
 fn covariate_values_for_samples(
     raw: &SdrfRawTable,
     sample_col: usize,
@@ -134,12 +129,9 @@ pub(crate) fn encode_covariate(column: &str, values: &[String]) -> Result<Vec<Ve
         .collect())
 }
 
-/// Explicit batch-column values per matrix sample, mirroring
-/// `_get_batch_column_values`: map via `source name -> column` (last row wins on
-/// duplicate source names) and default missing samples to `"unknown"`. Returns
-/// `None` (Python's not-found branch) when the SDRF lacks the lowercased column
-/// or a `source name` column; the caller turns that into the same hard error
-/// Python's `_detect_explicit_batches(None)` raises.
+/// Map matrix samples to batch-column values by `source name`. Duplicate
+/// source names keep the last row and missing samples use `"unknown"`.
+/// Return `None` if either column is absent.
 pub(crate) fn batch_column_values_for_samples(
     raw: &SdrfRawTable,
     sample_names: &[&str],

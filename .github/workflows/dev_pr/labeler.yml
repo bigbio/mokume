@@ -1,7 +1,8 @@
 "python":
   - changed-files:
       - any-glob-to-any-file:
-          - python/**/*
+          - rust/python/**/*
+          - rust/tests/**/*
 
 "rust":
   - changed-files:

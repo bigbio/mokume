@@ -3,10 +3,8 @@
 
 The Rust ``features2proteins`` pipeline owns the numbers: it writes the protein
 intensity matrix (``--output``) and one differential-expression (DE) result CSV
-per contrast (``--de-output`` / the path the CLI synthesizes). This script is the
-thin "copy-py" glue that reproduces the standalone interactive HTML report the
-Python ``features_to_proteins`` path emits via ``mokume/pipeline/stages.py``
-``generate_interactive_report`` (lines 2087-2129), calling the same shared
+per contrast (``--de-output`` / the path the CLI synthesizes). This script builds
+the standalone interactive HTML report from those tables with the shared
 ``mokume.reports.interactive.generate_de_report``.
 
 Design (matches ``peptides2protein_qc.py`` / ``de_plots.py``: Rust writes
@@ -29,8 +27,7 @@ argv contract (runnable via ``mokume interactive-report``):
 
 Each ``--contrast`` flag carries one contrast: its output-file key, the two
 condition labels, and the path to the DE result CSV Rust wrote. The report is
-per-contrast. The output path mirrors ``stages.generate_interactive_report``:
-with ``--output`` and a single contrast the path is used verbatim; with
+per-contrast. With ``--output`` and a single contrast the path is used verbatim; with
 multiple contrasts the contrast key is inserted before the extension; without
 ``--output`` the report lands in ``./report_<key>.html``. ``--log2`` marks a matrix
 that already holds log2 values (ratio and abd output); others are log2-transformed.
@@ -75,7 +72,7 @@ def _parse_args(argv):
 
 
 def _resolve_output_html(output, key, n_contrasts):
-    """Mirror the output-path logic in ``stages.generate_interactive_report``."""
+    """Resolve the report path of one contrast (see the module docstring)."""
     from pathlib import Path
 
     if output:

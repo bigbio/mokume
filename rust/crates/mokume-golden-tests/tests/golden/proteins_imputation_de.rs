@@ -80,8 +80,8 @@ fn features2proteins_deterministic_imputation_methods_match_synthetic_oracles()
     assert_numeric_cell_close(&minprob, "P32", "sample-1", 2.0f64.powf(2.6070930014911515));
     assert_numeric_cell_close(&minprob, "P32", "sample-3", 2.0f64.powf(3.4811671996414963));
 
-    // mean/median/constant are Rust-only extras (no Python counterpart). In
-    // log2 space mean becomes the geometric mean and constant fills 2**0 = 1.
+    // A mean in log2 space is a geometric mean on the linear scale.
+    // The default constant fill converts from log2 zero to linear one.
     let mean = run_imputation_quantification("mean", |_| {})?;
     assert_numeric_cell_close(
         &mean,
@@ -118,8 +118,8 @@ fn features2proteins_deterministic_imputation_methods_match_synthetic_oracles()
     assert_numeric_cell_close(&zero, "P32", "sample-1", 1.0);
     assert_numeric_cell_close(&zero, "P32", "sample-3", 1.0);
 
-    // KNN (k=2) over nan-euclidean distances in log2 space matches the Python
-    // reference (sklearn KNNImputer on the log2 matrix, then 2**) cell-for-cell.
+    // Frozen scikit-learn KNNImputer reference using two neighbors and
+    // NaN-aware Euclidean distances in log2 space, then converted to linear.
     // Averaging two donors in log2 space is the geometric mean: e.g. P31@S2 =
     // 2**((log2 100 + log2 200)/2) = sqrt(100*200) = sqrt(20000).
     let knn = run_imputation_quantification("knn", |config| {
@@ -153,8 +153,8 @@ fn features2proteins_impseq_imputation_matches_synthetic_oracle() -> Result<(), 
     Ok(())
 }
 
-// GMS fills the lower mixture component's mean, as the pure-Python impute_gms
-// does. For this 3-observations-per-column matrix the lower component collapses
+// GMS fills the lower mixture component's mean. For this matrix with
+// three observations per column, the lower component collapses
 // onto the minimum observation, and every fill lies in [min_observed,
 // geometric_mean_observed].
 #[test]

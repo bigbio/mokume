@@ -25,11 +25,11 @@ the complete theoretical-peptide map to the Rust aggregation kernel.
 
     ```bash
     mokume quantify features2proteins \
-        -p python/tests/example/feature_wide.parquet \
+        -p rust/tests/example/feature_wide.parquet \
         -o proteins_pibaq.csv \
-        -s python/tests/example/PXD020192.sdrf.tsv \
+        -s rust/tests/example/PXD020192.sdrf.tsv \
         --quant-method pibaq \
-        --fasta python/tests/example/Homo-sapiens-uniprot-reviewed-contaminants-decoy-202210.fasta
+        --fasta rust/tests/example/Homo-sapiens-uniprot-reviewed-contaminants-decoy-202210.fasta
     ```
 
 === "Python (wheel)"
@@ -38,33 +38,12 @@ the complete theoretical-peptide map to the Rust aggregation kernel.
     import mokume
 
     mokume.features2proteins(
-        parquet="python/tests/example/feature_wide.parquet",
+        parquet="rust/tests/example/feature_wide.parquet",
         output="proteins_pibaq.csv",
-        sdrf="python/tests/example/PXD020192.sdrf.tsv",
+        sdrf="rust/tests/example/PXD020192.sdrf.tsv",
         quant_method="pibaq",
-        fasta="python/tests/example/Homo-sapiens-uniprot-reviewed-contaminants-decoy-202210.fasta",
+        fasta="rust/tests/example/Homo-sapiens-uniprot-reviewed-contaminants-decoy-202210.fasta",
     )
-    ```
-
-=== "Python (package)"
-
-    ```python
-    from mokume.pipeline.features_to_proteins import QuantificationPipeline
-    from mokume.pipeline.config import (
-        PipelineConfig,
-        InputConfig,
-        QuantificationConfig,
-    )
-
-    config = PipelineConfig(
-        input=InputConfig(
-            parquet="python/tests/example/feature_wide.parquet",
-            sdrf="python/tests/example/PXD020192.sdrf.tsv",
-            fasta_file="python/tests/example/Homo-sapiens-uniprot-reviewed-contaminants-decoy-202210.fasta",
-        ),
-        quantification=QuantificationConfig(method="pibaq"),
-    )
-    proteins = QuantificationPipeline(config).run()
     ```
 
 !!! note "Empty output on the tiny fixture is expected"
@@ -77,7 +56,7 @@ the complete theoretical-peptide map to the Rust aggregation kernel.
 ## Standalone piBAQ + TPA + ProteomicRuler
 
 `peptides2protein` takes a normalized peptide table
-(`python/tests/example/PXD017834-peptides.csv`) and the FASTA, and produces a
+(`rust/tests/example/PXD017834-peptides.csv`) and the FASTA, and produces a
 long-format table with every absolute-expression column. `--tpa` adds the Total
 Protein Approach; `--ruler` runs the ProteomicRuler; `--organism human` selects
 the histone reference used by the ruler.
@@ -88,8 +67,8 @@ the histone reference used by the ruler.
     mokume quantify peptides2protein \
         --quant-method pibaq \
         --tpa --ruler --organism human \
-        -f python/tests/example/Homo-sapiens-uniprot-reviewed-contaminants-decoy-202210.fasta \
-        -p python/tests/example/PXD017834-peptides.csv \
+        -f rust/tests/example/Homo-sapiens-uniprot-reviewed-contaminants-decoy-202210.fasta \
+        -p rust/tests/example/PXD017834-peptides.csv \
         -o proteins_pibaq_absolute.tsv
     ```
 
@@ -103,8 +82,8 @@ the histone reference used by the ruler.
         tpa=True,
         ruler=True,
         organism="human",
-        fasta="python/tests/example/Homo-sapiens-uniprot-reviewed-contaminants-decoy-202210.fasta",
-        peptides="python/tests/example/PXD017834-peptides.csv",
+        fasta="rust/tests/example/Homo-sapiens-uniprot-reviewed-contaminants-decoy-202210.fasta",
+        peptides="rust/tests/example/PXD017834-peptides.csv",
         output="proteins_pibaq_absolute.tsv",
     )
     ```
@@ -114,51 +93,47 @@ like:
 
 ```text
 ProteinName  SampleID            Condition     NormIntensity  PiBAQ    FamilyId  EvidenceLevel  FamilySize  MolecularWeight  TPA       CopyNumber   Moles[nmol]   Weight[ng]  Concentration[nM]
-A4D1B5       PXD017834-Sample-1  Blood Plasma  50.233559      1.357664 A4D1B5    high           1           97738.851166     0.000514  7.049979e+06 1.170677e-08  0.001144    0.266295
+A0A075B6I0   PXD017834-Sample-1  Blood Plasma  34.218126      8.554531 A0A075B6I0 medium        1           12806.123706     0.002672  1.063371e+10 0.000018     0.226127    116531.957623
 ```
 
-## Normalizing piBAQ in Python
+## Normalized piBAQ columns
 
-The package exposes the piBAQ normalization step directly. `normalize_pibaq` takes a
-DataFrame with `ProteinName`, `SampleID`, `Condition`, and `PiBAQ` columns and adds
-the PRIDE/ProteomicsDB-normalized columns.
+`--normalize` appends the PRIDE/ProteomicsDB-normalized piBAQ columns:
+`PiBAQNorm` is the per-sample fraction, `PiBAQLog` is `10 + log10(PiBAQNorm)`,
+and `PiBAQPpb` is `PiBAQNorm * 1e8`.
 
-=== "Python (package)"
+=== "CLI"
+
+    ```bash
+    mokume quantify peptides2protein \
+        --quant-method pibaq --normalize \
+        -f rust/tests/example/Homo-sapiens-uniprot-reviewed-contaminants-decoy-202210.fasta \
+        -p rust/tests/example/PXD017834-peptides.csv \
+        -o proteins_pibaq_normalized.tsv
+    ```
+
+=== "Python (wheel)"
 
     ```python
-    import pandas as pd
-    from mokume.quantification import normalize_pibaq
+    import mokume
 
-    df = pd.DataFrame(
-        {
-            "ProteinName": ["P1", "P2", "P3"],
-            "SampleID": ["s1", "s1", "s1"],
-            "Condition": ["ctrl", "ctrl", "ctrl"],
-            "PiBAQ": [10.0, 30.0, 60.0],
-        }
+    mokume.peptides2protein(
+        quant_method="pibaq",
+        normalize=True,
+        fasta="rust/tests/example/Homo-sapiens-uniprot-reviewed-contaminants-decoy-202210.fasta",
+        peptides="rust/tests/example/PXD017834-peptides.csv",
+        output="proteins_pibaq_normalized.tsv",
     )
-    result = normalize_pibaq(df)
-    print(result[["ProteinName", "PiBAQ", "PiBAQNorm", "PiBAQLog", "PiBAQPpb"]])
     ```
 
-    Output — `PiBAQNorm` is the per-sample fraction, `PiBAQLog` is
-    `10 + log10(PiBAQNorm)`, and `PiBAQPpb` is `PiBAQNorm * 1e8`:
-
-    ```text
-      ProteinName  PiBAQ  PiBAQNorm  PiBAQLog     PiBAQPpb
-    0          P1  10.0       0.1   9.0000  10000000.0
-    1          P2  30.0       0.3   9.4771  30000000.0
-    2          P3  60.0       0.6   9.7782  60000000.0
-    ```
-
-    The full end-to-end function `mokume.quantification.peptides_to_protein`
-    (FASTA + peptide table -> absolute table with an optional QC-report PDF) is
-    the machinery behind the `peptides2protein` command; drive it through the CLI
-    or wheel wrapper shown above rather than calling it directly.
+The end-to-end function `mokume.quantification.peptides_to_protein` (FASTA +
+peptide table -> absolute table with an optional QC-report PDF) is the machinery
+behind the `peptides2protein` command; drive it through the CLI or wheel wrapper
+shown above rather than calling it directly.
 
 ## Computed columns
 
-`peptides2protein --quant-method pibaq --tpa --ruler` produces these columns. The
+`peptides2protein --quant-method pibaq --normalize --tpa --ruler` produces these columns. The
 `EvidenceLevel` records the strength of member-resolving anchor evidence.
 `family_only` means that no family member reaches the minimum anchor threshold;
 shared signal is split equally rather than duplicated across the family.

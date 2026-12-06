@@ -48,13 +48,9 @@ pub(crate) fn collect_intensity_factors(
         normalization_proteins,
         contaminant_patterns,
     );
-    // `keep_shared_peptides` mirrors Python's `require_unique = not keep_shared`
-    // in `SQLFilterBuilder` (`peptide.py:168/176`, `stages.py:329`): when shared
-    // peptides are kept, the median pre-pass must include non-unique rows so the
-    // per-sample median (and the resulting sample/run factors) matches Python.
-    // The caller decides the value: the protein path keeps the legacy
-    // `quantification == Pibaq` rule (`stages.py:325`), while the peptide path
-    // forwards the `--keep-shared-peptides` flag from `FeatureToPeptidesConfig`,
+    // The median pre-pass includes non-unique rows when shared peptides are
+    // kept. Protein quantification keeps them for piBAQ. Peptide export uses
+    // `--keep-shared-peptides` from `FeatureToPeptidesConfig`,
     // which `peptide_export_config` cannot represent (it pins quantification to
     // `Sum`, so the old in-function `== Pibaq` derivation always read `false`).
     stream_prepass_features(&config.input, sdrf, memory, named_score, tmt, |feature| {
@@ -84,8 +80,7 @@ pub(crate) struct NormalizationFactorCollector<'a> {
     sample_method: Option<SampleNormalizationMethod>,
     sdrf: Option<SdrfLookupCache<'a>>,
     normalization_proteins: Option<HashSet<String>>,
-    /// Custom contaminant patterns for the median pre-pass (Python
-    /// `SQLFilterBuilder.contaminant_patterns`). Matched against the **raw**
+    /// Custom contaminant patterns for the median pre-pass. Match raw
     /// `pg_accessions` via [`matches_sql_contaminant`], which falls back to the
     /// default [`is_contaminant`] when this equals the default list.
     contaminant_patterns: &'a [String],
@@ -123,9 +118,8 @@ impl<'a> NormalizationFactorCollector<'a> {
         if !passes_feature_filter(&feature, filtering, keep_shared_peptides) {
             return Ok(());
         }
-        // Contaminant removal in the median pre-pass mirrors Python's
-        // `SQLFilterBuilder`: match the **raw** `pg_accessions` (not the parsed
-        // group), as a case-sensitive literal substring. Structured `is_decoy`
+        // The median pre-pass matches case-sensitive literal substrings in
+        // raw `pg_accessions`. Structured `is_decoy`
         // flags are handled independently by `passes_feature_filter`.
         if filtering.remove_contaminants
             && matches_sql_contaminant(&feature.protein_accessions, self.contaminant_patterns)

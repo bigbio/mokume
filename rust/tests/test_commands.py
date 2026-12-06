@@ -127,6 +127,28 @@ def test_tissuemap_help_uses_possible_values_label(monkeypatch, capsys):
     assert "choices:" not in output
 
 
+@pytest.mark.parametrize(
+    ("embedding", "message"),
+    [
+        ({"imputation_method": "impsec"}, "imputation_method must be one of"),
+        (
+            {"imputation_n_neighbors": 0},
+            "imputation_n_neighbors must be greater than zero",
+        ),
+    ],
+)
+def test_tissuemap_rejects_an_invalid_imputation_config(embedding, message, tmp_path):
+    """A config-file typo is reported before any dataset is imputed."""
+    config_module = pytest.importorskip("mokume.tissuemap.config")
+    command = importlib.import_module("mokume.commands.tissuemap")
+    config = config_module.TissueMapConfig(
+        input=config_module.InputConfig(scan_dir=tmp_path),
+        embedding=config_module.EmbeddingConfig(**embedding),
+    )
+
+    assert message in command._config_error(config)
+
+
 def test_console_dispatches_periphery_arguments(monkeypatch):
     """Periphery argv must reach its module without being parsed by Rust."""
     observed = {}
@@ -395,7 +417,7 @@ def test_tissuemap_config_values_are_not_overridden_by_parser_defaults(
     def capture_pipeline(config):
         """Return a no-op pipeline while retaining its resolved configuration."""
         captured["config"] = config
-        return SimpleNamespace(run=lambda: None)
+        return SimpleNamespace(run=lambda: True)
 
     monkeypatch.setitem(
         sys.modules,
@@ -410,6 +432,40 @@ def test_tissuemap_config_values_are_not_overridden_by_parser_defaults(
     assert config.n_jobs == 3
     assert config.input.scan_dir == scan_dir
     assert config.output.output_dir == output_dir
+
+
+@pytest.mark.parametrize(("succeeded", "status"), [(True, 0), (False, 1)])
+def test_tissuemap_exit_status_follows_the_pipeline(
+    tmp_path, monkeypatch, succeeded, status
+):
+    """A missing or failed dataset makes ``mokume tissuemap`` exit non-zero."""
+    monkeypatch.setitem(
+        sys.modules,
+        "mokume.tissuemap.pipeline",
+        SimpleNamespace(
+            TissueMapPipeline=lambda config: SimpleNamespace(run=lambda: succeeded)
+        ),
+    )
+    entrypoint = importlib.import_module("mokume.__main__")
+    monkeypatch.setattr(
+        entrypoint.sys, "argv", ["mokume", "tissuemap", "--input", str(tmp_path)]
+    )
+
+    with pytest.raises(SystemExit) as exc_info:
+        entrypoint.main()
+
+    assert exc_info.value.code == status
+
+
+def test_tissuemap_wrapper_is_callable_after_the_package_import(tmp_path):
+    """``mokume.tissuemap(...)`` keeps working once ``mokume.tissuemap`` is imported."""
+    mokume = importlib.import_module("mokume")
+    importlib.import_module("mokume.tissuemap.config")
+
+    mokume.tissuemap(generate_config=str(tmp_path / "first.yaml"))
+    mokume.tissuemap(generate_config=str(tmp_path / "second.yaml"))
+
+    assert (tmp_path / "second.yaml").is_file()
 
 
 @pytest.mark.parametrize(

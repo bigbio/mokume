@@ -48,4 +48,3 @@ dependencies:
   - pip:
       - scanpy
       - umap-learn
-      - combat

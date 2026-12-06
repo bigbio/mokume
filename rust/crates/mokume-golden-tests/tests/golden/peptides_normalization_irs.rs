@@ -43,7 +43,7 @@ fn features2peptides_disabled_filter_pipeline_is_inert() -> Result<(), Box<dyn E
             min_identified_proteins: 99,
             max_missing_rate: 0.0,
         },
-        ..PreprocessingFilterConfig::default()
+        ..gated_filter_pipeline()
     });
     run_features_to_peptides(&disabled)?;
 
@@ -92,8 +92,7 @@ fn features2peptides_skip_normalization_matches_python_oracle() -> Result<(), Bo
     assert_peptide_cell(&table, "P1", "PEPTIDEAK", "run1", 250.0)?;
     assert_peptide_cell(&table, "P1", "APEPTIDECK", "run2", 400.0)?;
     assert_peptide_cell(&table, "P1", "PEPTIDEAK", "run2", 300.0)?;
-    // Condition matches the Python oracle cell-for-cell: with no SDRF the QPX
-    // view defaults it to run_file_name (= SampleID), not the literal "Empty".
+    // Without an SDRF, Condition and SampleID both use the run file name.
     assert_peptide_condition(&table, "P1", "APEPTIDECK", "run1", "run1")?;
     assert_peptide_condition(&table, "P1", "PEPTIDEAK", "run1", "run1")?;
     assert_peptide_condition(&table, "P1", "APEPTIDECK", "run2", "run2")?;
@@ -108,11 +107,9 @@ fn features2peptides_skip_normalization_matches_python_oracle() -> Result<(), Bo
     Ok(())
 }
 
-// Channel IRS (TMT, global scope, --skip_normalization, no --sdrf). Verified
-// cell-for-cell against the Python CLI:
-//   mokume features2peptides -p tmt.parquet --keep-shared-peptides
-//     --skip_normalization --irs_channel TMT126 --irs_scope global
-//     --irs_stat {median,mean} -o py.csv
+// Frozen global-scope TMT IRS reference from the former Python pipeline.
+// Generated using reference channel TMT126 with shared peptides kept,
+// normalization skipped and no SDRF.
 // Runs M1_1 / M2_2 / M3_3 carry reference channel TMT126 (irs_value 200/100/400)
 // and sample channel TMT127 (the surviving peptidoform per cell, picked by max).
 //   median: global_center = median(200,100,400) = 200 ->
@@ -264,12 +261,9 @@ fn features2peptides_irs_keys_scales_by_run_identity() -> Result<(), Box<dyn Err
     Ok(())
 }
 
-// Channel IRS, non-global scopes (`by_mixture` / `two_stage`), median stat,
-// --skip_normalization, no --sdrf. Verified cell-for-cell against the Python
-// `peptide_normalization` path on the matching pyarrow fixture (scratchpad
-// oracle `run_e2e.py`). Four runs across two mixtures, two techreplicates each;
-// the run name is `<mixture>_<techrep>` so collect-side (`split_part(_,2)`) and
-// apply-side (last token) techreplicate agree:
+// Frozen `by_mixture` and `two_stage` IRS results from the former Python
+// pipeline on a matching Parquet fixture, with median scales, normalization
+// skipped and no SDRF. Four runs in two mixtures use `<mixture>_<techrep>`:
 //   mixA_1: TMT126 {100,300} -> irs_value median 200 ; sample TMT127 = 1000
 //   mixA_2: TMT126 {100,200} -> irs_value median 150 ; sample TMT127 = 2000
 //   mixB_3: TMT126 {400,600} -> irs_value median 500 ; sample TMT127 = 3000
@@ -383,17 +377,12 @@ fn features2peptides_tmt_irs_two_stage_median_matches_python_oracle() -> Result<
     Ok(())
 }
 
-// Channel IRS by_mixture WITH --sdrf: the mixture key is the first `_`-token of
-// the SDRF `source name` (Python `split_part(sdrf_sample_accession, '_', 1)`),
-// NOT the run name. All four runs share the run-name prefix `g`, so without an
-// SDRF they would collapse into a single mixture (by_mixture == global); the
-// SDRF source names regroup them into POOLX = {g_1, g_2} and POOLY = {g_3, g_4}.
-// Locked against the Python function-level oracle (`feature.enrich_with_sdrf`
-// then `get_irs_scaling_factors`, scratchpad `sdrf_mixture_fn.py`), which yields
-// the same per-mixture centers (POOLX 175, POOLY 310) as the no-SDRF fixture and
-// thus the same scale {1: 0.875, 2: 1.1667, 3: 0.62, 4: 2.5833}. The output
-// SampleID is the SDRF source name; the techreplicate still comes from the run
-// name (`g_1` -> 1, ...).
+// With SDRF mapping, `by_mixture` IRS uses the first underscore-delimited
+// token of `source name`. The four runs share the prefix `g` but map to
+// POOLX = {g_1, g_2} and POOLY = {g_3, g_4}.
+// The frozen reference from the former Python pipeline has centers 175 and
+// 310, with scale factors {1: 0.875, 2: 1.1667, 3: 0.62, 4: 2.5833}.
+// SampleID uses the SDRF source name. TechReplicate uses the run name.
 #[test]
 fn features2peptides_tmt_irs_by_mixture_uses_sdrf_source_name_mixture() -> Result<(), Box<dyn Error>>
 {

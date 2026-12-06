@@ -12,9 +12,6 @@ use serde::{Deserialize, Serialize};
 /// `FeatureToProteinsConfig::topn_peptides`. The bare `topn` spelling carries no
 /// N and therefore returns `None`. Matching is case-insensitive, and `top0` is
 /// rejected because N must be at least 1.
-///
-/// This mirrors the Python `_TOPN_METHOD_RE = re.compile(r"^top(\d+)$")` guard
-/// in `mokume.commands.features2proteins`.
 #[must_use]
 pub fn parse_topn_from_method_name(value: &str) -> Option<usize> {
     let lowered = value.trim().to_ascii_lowercase();

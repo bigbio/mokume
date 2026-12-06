@@ -1,4 +1,4 @@
-"""Migrated analysis features: imputation fallback and the QC /
+"""Migrated analysis features: matrix imputation and the QC /
 workflow-comparison HTML reports. Skipped unless the ``analysis`` extra
 (scipy + scikit-learn) is installed.
 """
@@ -28,11 +28,24 @@ def _conditions():
     return {f"S{k + 1}": ("A" if k < 3 else "B") for k in range(6)}
 
 
-def test_impute_fills_missing(tmp_path):
-    frame = _matrix()
-    frame.iloc[0, 0] = float("nan")
-    result = mokume.impute(frame, method="knn", output=str(tmp_path / "imputed.csv"))
-    assert not result.isna().any().any()
+@pytest.mark.parametrize("from_csv", [False, True])
+def test_impute_keeps_labels_and_fills_with_geometric_means(tmp_path, from_csv):
+    frame = pd.DataFrame(
+        [[1.0, 64.0], [16.0, 4.0], [float("nan"), float("nan")]],
+        index=pd.Index(["P3", "P1", "P2"], name="Protein"),
+        columns=["S2", "S1"],
+    )
+    source = tmp_path / "input.csv"
+    if from_csv:
+        frame.to_csv(source)
+    output = tmp_path / "imputed.csv"
+
+    result = mokume.impute(source if from_csv else frame, method="mean", output=output)
+
+    expected = frame.copy()
+    expected.loc["P2"] = [4.0, 16.0]
+    pd.testing.assert_frame_equal(result, expected)
+    pd.testing.assert_frame_equal(pd.read_csv(output, index_col=0), expected)
 
 
 def test_qc_report_writes_html(tmp_path):

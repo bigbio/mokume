@@ -1,13 +1,18 @@
 """Tests for the machine-readable native command contract."""
 
+import importlib
+import json
+
 import pytest
 
-from mokume import command_schema, validate_args
+_native = importlib.import_module("mokume._mokume")
+_command_schema = getattr(_native, "command_schema")
+_validate_args = getattr(_native, "validate_args")
 
 
 def test_native_command_schema_exposes_leaf_contract():
-    """The public schema exposes executable leaves and their flag metadata."""
-    schema = command_schema()
+    """The native schema exposes executable leaves and their flag metadata."""
+    schema = json.loads(_command_schema())
     commands = {tuple(command["path"]): command for command in schema}
 
     command = commands[("quantify", "features2proteins")]
@@ -24,7 +29,7 @@ def test_native_validate_args_never_dispatches(tmp_path):
     """Argument validation rejects invalid contracts without running commands."""
     output = tmp_path / "must-not-exist.csv"
     assert (
-        validate_args(
+        _validate_args(
             [
                 "quantify",
                 "features2proteins",
@@ -39,10 +44,10 @@ def test_native_validate_args_never_dispatches(tmp_path):
     assert not output.exists()
 
     with pytest.raises(RuntimeError, match="not-a-command"):
-        validate_args(["not-a-command"])
+        _validate_args(["not-a-command"])
 
     with pytest.raises(RuntimeError, match="--threads only applies"):
-        validate_args(
+        _validate_args(
             [
                 "quantify",
                 "peptides2protein",

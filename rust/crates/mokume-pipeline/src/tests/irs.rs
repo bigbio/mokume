@@ -3,9 +3,8 @@ use super::*;
 mod cases {
     use super::*;
 
-    // Locks the synthetic TMT oracle (also verified against Python's
-    // `get_irs_scaling_factors`): reference-channel `irs_value` per run = 200 / 100
-    // / 400 -> global_center = median(200,100,400) = 200 ->
+    // Frozen TMT reference from the former Python pipeline.
+    // Run IRS values are 200, 100 and 400, with a global median of 200.
     // scale = {M1_1: 1.0, M2_2: 2.0, M3_3: 0.5}.
     #[test]
     fn irs_global_scale_matches_synthetic_tmt_oracle_median() {
@@ -39,7 +38,7 @@ mod cases {
     #[test]
     fn irs_global_scale_drops_nonpositive_and_handles_empty() {
         // A run whose only intensities aggregate to a non-positive center is
-        // dropped (Python's `irs_value > 0` filter); empty input yields no scale.
+        // dropped. Empty input yields no scale.
         assert!(irs_global_scale_from_runs(Vec::new(), IrsStat::Median).is_empty());
         let per_run = vec![
             ("run1".to_owned(), vec![100.0_f64]),
@@ -105,7 +104,7 @@ mod cases {
         assert!(irs_by_mixture_scale_from_runs(Vec::new(), IrsStat::Median).is_empty());
         assert!(irs_two_stage_scale_from_runs(Vec::new(), IrsStat::Median).is_empty());
         // A run aggregating to a non-positive center is dropped before the
-        // mixture center is formed (Python's `irs_value > 0`).
+        // mixture center is formed.
         let runs = vec![
             ("run1".to_owned(), "m".to_owned(), vec![100.0]),
             ("run2".to_owned(), "m".to_owned(), vec![0.0, 0.0]),
@@ -147,8 +146,7 @@ mod cases {
     #[test]
     fn resolve_irs_autodetect_channel_breaks_ties_lexicographically()
     -> Result<(), Box<dyn std::error::Error>> {
-        // TMT127 and TMT131 each match once; pandas `mode().iloc[0]` returns the
-        // smallest of the tied labels -> TMT127.
+        // TMT127 and TMT131 each match once. Lexical order selects TMT127.
         let (_sdrf_guard, sdrf) = write_temp_sdrf(
             "tie",
             "source name\tcomment[label]\n\
@@ -164,7 +162,7 @@ mod cases {
     #[test]
     fn resolve_irs_autodetect_channel_returns_none_on_no_match()
     -> Result<(), Box<dyn std::error::Error>> {
-        // No source name matches the regex -> None (Python skips IRS).
+        // With no matching source name there is no autodetected channel.
         let (_sdrf_guard, sdrf) = write_temp_sdrf(
             "nomatch",
             "source name\tcomment[label]\n\

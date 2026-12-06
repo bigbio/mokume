@@ -21,8 +21,7 @@ pub(crate) fn resolve_batch_method(
 }
 
 /// `column` detection and covariate extraction re-read the raw SDRF columns
-/// (Python re-reads via `load_sdrf`); `validate_postprocessing_subset` already
-/// guarantees `--sdrf` is present when either is requested.
+/// after validation requires `--sdrf`.
 fn read_batch_sdrf(
     method: mokume_stats::batch::BatchDetectionMethod,
     config: &BatchCorrectionConfig,
@@ -50,8 +49,7 @@ fn batch_labels(
             let column = config.column.as_deref().unwrap_or_default();
             let raw =
                 raw.ok_or_else(|| invalid_input("batch column detection requires --sdrf option"))?;
-            // Python's `_detect_explicit_batches(None)` raises when the column
-            // is absent; mirror that hard failure rather than silently skipping.
+            // Explicit batch detection requires the requested column.
             batch_column_values_for_samples(raw, sample_names, column)
         }
         BatchDetectionMethod::RunName
@@ -236,20 +234,14 @@ fn row_rank(mut matrix: Vec<Vec<f64>>) -> usize {
     rank
 }
 impl ProteinMatrix {
-    /// ComBat batch correction over the protein x sample matrix, mirroring
-    /// Python's `apply_batch_correction` (stages.py:1701): detect batches, run
-    /// ComBat on the proteins with no missing cells, and write the corrected
-    /// values back in place. Proteins with any missing cell are kept uncorrected
-    /// (`_complete_batch_matrix`, stages.py:1666); fewer than two samples, fewer
-    /// than two batches, any batch under two samples, or no complete protein each
-    /// are rejected instead of producing a successful no-op. A cell counts as
-    /// present only when finite, so directlfq zeros stay (matching `isna`'s
-    /// 0-is-present) while NaN/missing rows drop out.
+    /// Apply ComBat to proteins with finite values in every sample. Zero is
+    /// a present value. Write corrected values back in place and leave
+    /// incomplete proteins unchanged. Correction requires at least two
+    /// batches, two samples per batch and one complete protein.
     ///
-    /// Batch detection follows `_detect_batch_indices`: `sample_prefix` from the
-    /// sample-name prefix, `column` from an explicit SDRF column (`source name ->
-    /// column`, missing samples `"unknown"`). `run` has no run-level mapping in
-    /// the protein-matrix flow, so it raises like Python's `run_info required`.
+    /// Detect batches from sample-name prefixes or an explicit SDRF column.
+    /// Samples absent from the SDRF map use `"unknown"`. Run-based detection
+    /// requires run information, which the protein matrix does not carry.
     /// Repeated `--batch-covariate` values are extracted from the SDRF (`extract_sdrf_covariates`)
     /// and fed to the covariate ComBat design to preserve their biological signal.
     pub(crate) fn apply_batch_correction(

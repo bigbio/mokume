@@ -1,30 +1,24 @@
 //! Batch-label detection.
 //!
-//! Port of `mokume.model.batch_correction.BatchDetectionMethod` and
-//! `mokume.postprocessing.batch_correction.detect_batches`
-//! (`batch_correction.py:116`). Produces 0-indexed batch labels for a list of
-//! samples under one of five detection methods, mirroring Python's
-//! `pd.factorize` first-occurrence encoding.
+//! Produces zero-based batch labels for a list of samples. Labels are assigned
+//! in order of first occurrence.
 //!
 //! The methods:
 //!   - `sample_prefix`: batch is the sample-name prefix (text before the first
 //!     `-`, else the `[A-Za-z]+[0-9]+` run immediately before `_`, else the whole
 //!     name);
 //!   - `run`: batch is the run name looked up in `run_info` (errors when
-//!     `run_info` is absent, matching Python's `ValueError`);
+//!     `run_info` is absent);
 //!   - `fraction` / `techreplicate`: batch is the fraction / tech-replicate id
 //!     looked up in `run_info`, defaulting missing samples to `"1"`; with no
-//!     `run_info` both fall back to `sample_prefix` (Python logs a warning and
-//!     recurses);
+//!     `run_info` both fall back to `sample_prefix`;
 //!   - `column`: batch is an explicit per-sample value (errors when the value
-//!     list is absent or length-mismatched, matching Python).
+//!     list is absent or its length differs from the sample count).
 
 use std::collections::HashMap;
 
-/// Batch-detection method, mirroring `BatchDetectionMethod`. The string forms
-/// match the Python enum *values* (`sample_prefix`/`run`/`fraction`/
-/// `techreplicate`/`column`), which [`BatchDetectionMethod::parse_name`]
-/// normalises case-insensitively with `-`/space mapped to `_`.
+/// Batch-detection method. The canonical names are `sample_prefix`, `run`,
+/// `fraction`, `techreplicate` and `column`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BatchDetectionMethod {
     SamplePrefix,
@@ -35,7 +29,7 @@ pub enum BatchDetectionMethod {
 }
 
 impl BatchDetectionMethod {
-    /// The canonical lowercase value, equal to the Python enum value.
+    /// The canonical lowercase value.
     pub fn as_value(self) -> &'static str {
         match self {
             BatchDetectionMethod::SamplePrefix => "sample_prefix",
@@ -46,12 +40,8 @@ impl BatchDetectionMethod {
         }
     }
 
-    /// Parse a method name, mirroring `BatchDetectionMethod.from_str`: lowercase,
-    /// then `-` and space become `_`, then match an enum value. Returns `None`
-    /// for unknown names (Python raises `ValueError`; the pipeline caller maps an
-    /// unknown name to `sample_prefix` with a warning, which it does on `None`).
-    /// Named `parse_name` rather than `from_str` to avoid shadowing the standard
-    /// `FromStr::from_str` trait method.
+    /// Lowercase the name and replace hyphens and spaces with underscores before
+    /// matching a canonical name. Returns `None` for unknown names.
     pub fn parse_name(name: &str) -> Option<Self> {
         let normalized = name.to_ascii_lowercase().replace(['-', ' '], "_");
         match normalized.as_str() {
@@ -65,8 +55,7 @@ impl BatchDetectionMethod {
     }
 }
 
-/// Error returned when a method's required input is missing or inconsistent,
-/// mirroring the `ValueError`s `detect_batches`/`_detect_explicit_batches` raise.
+/// Error returned when a method's required input is missing or inconsistent.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DetectBatchesError {
     /// `run` method requested without a `run_info` mapping.
@@ -77,8 +66,7 @@ pub enum DetectBatchesError {
     ColumnLengthMismatch { values: usize, samples: usize },
 }
 
-/// Extract the batch-like prefix of a sample id, mirroring `_sample_prefix`
-/// (`batch_correction.py:85`): the text before the first `-`, else the
+/// Extract the text before the first `-`, else the
 /// `[A-Za-z]+[0-9]+` run immediately followed by `_`, else the whole id.
 pub fn sample_prefix(sample_id: &str) -> &str {
     if let Some((prefix, _)) = sample_id.split_once('-') {
@@ -90,9 +78,8 @@ pub fn sample_prefix(sample_id: &str) -> &str {
     sample_id
 }
 
-/// Match Python's `^([a-zA-Z]+\d+)_` capture: one or more ASCII letters, then one
-/// or more ASCII digits, immediately followed by `_`. Returns the letters+digits
-/// run (without the trailing `_`) when it matches.
+/// Return the leading run of ASCII letters followed by ASCII digits when
+/// immediately followed by an underscore.
 fn leading_alpha_digit_prefix(name: &str) -> Option<&str> {
     let bytes = name.as_bytes();
     let mut end = 0;
@@ -112,7 +99,7 @@ fn leading_alpha_digit_prefix(name: &str) -> Option<&str> {
     (bytes.get(end) == Some(&b'_')).then(|| &name[..end])
 }
 
-/// `pd.factorize` first-occurrence, 0-indexed labels for `values`.
+/// Assign zero-based labels to `values` in first-occurrence order.
 pub fn factorize(values: &[String]) -> Vec<usize> {
     let mut labels: HashMap<&str, usize> = HashMap::new();
     let mut result = Vec::with_capacity(values.len());
@@ -123,12 +110,10 @@ pub fn factorize(values: &[String]) -> Vec<usize> {
     result
 }
 
-/// Detect 0-indexed batch labels for `sample_ids`, mirroring `detect_batches`
-/// (`batch_correction.py:116`). `run_info` maps a sample id to its run /
-/// fraction / tech-replicate value (the same map the Python `run_info` argument
-/// carries). `column_values` supplies the explicit per-sample batch values for
-/// the `column` method. Missing required inputs return [`DetectBatchesError`],
-/// matching Python's `ValueError`s.
+/// Detect zero-based batch labels for `sample_ids`. `run_info` maps a sample ID
+/// to its run, fraction or technical replicate. `column_values` supplies the
+/// explicit per-sample batch values for the `column` method. Missing required
+/// inputs return [`DetectBatchesError`].
 pub fn detect_batches(
     sample_ids: &[String],
     method: BatchDetectionMethod,
@@ -144,7 +129,7 @@ pub fn detect_batches(
         )),
         BatchDetectionMethod::RunName => {
             let run_info = run_info.ok_or(DetectBatchesError::RunInfoRequired)?;
-            // Python `run_info.get(s, s)`: default to the sample id itself.
+            // Default to the sample ID for an unmapped sample.
             let values = sample_ids
                 .iter()
                 .map(|id| run_info.get(id).cloned().unwrap_or_else(|| id.clone()))
@@ -153,7 +138,7 @@ pub fn detect_batches(
         }
         BatchDetectionMethod::Fraction | BatchDetectionMethod::TechReplicate => match run_info {
             None => {
-                // Python `_fallback_prefix_batches`: warn + recurse on prefix.
+                // Fall back to sample prefixes when run information is absent.
                 Ok(factorize(
                     &sample_ids
                         .iter()
@@ -162,7 +147,7 @@ pub fn detect_batches(
                 ))
             }
             Some(run_info) => {
-                // Python `run_info.get(s, "1")`: default missing samples to "1".
+                // Use "1" for an unmapped fraction or technical replicate.
                 let values = sample_ids
                     .iter()
                     .map(|id| run_info.get(id).cloned().unwrap_or_else(|| "1".to_owned()))
@@ -205,9 +190,8 @@ mod tests {
             BatchDetectionMethod::parse_name("TechReplicate"),
             Some(BatchDetectionMethod::TechReplicate)
         );
-        // The Python enum value is `techreplicate` (no separator), so a spaced or
-        // hyphenated form normalises to `tech_replicate` and does not match,
-        // matching Python's `from_str` raising `ValueError` on those inputs.
+        // A space or hyphen results in `tech_replicate`. The canonical name has
+        // no separator.
         assert_eq!(BatchDetectionMethod::parse_name("Tech Replicate"), None);
         assert_eq!(BatchDetectionMethod::parse_name("tech-replicate"), None);
         assert_eq!(BatchDetectionMethod::parse_name("unknown"), None);
@@ -215,7 +199,7 @@ mod tests {
 
     #[test]
     fn sample_prefix_matches_python() {
-        // Python `_sample_prefix` oracle.
+        // Expected prefixes captured from the former Python implementation.
         assert_eq!(sample_prefix("PXD001-S1"), "PXD001");
         assert_eq!(sample_prefix("a-b-c"), "a");
         assert_eq!(sample_prefix("PXD001_S1"), "PXD001");

@@ -9,9 +9,8 @@ use crate::{
 /// One piBAQ output cell: the allocated numerator (`norm_intensity`, the
 /// per-(protein, sample) shared-aware intensity that the piBAQ allocator sums)
 /// and the piBAQ value (numerator divided by the owned theoretical peptide
-/// count). Keeping both lets `peptides2protein` reproduce the Python
-/// `peptides_to_protein` long-format `NormIntensity` + `PiBAQ` columns while
-/// `features2proteins` projects out only the piBAQ value.
+/// count). `peptides2protein` reports both as `NormIntensity` and `PiBAQ`.
+/// `features2proteins` uses the piBAQ value.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct PibaqCell {
     pub(crate) norm_intensity: f64,

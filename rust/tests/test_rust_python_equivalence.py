@@ -1,36 +1,22 @@
 """Frozen compatibility and official TMM regressions for ``features2proteins``.
 
-The compiled Rust kernel (``mokume._mokume``) and the pure-Python pipeline are
-two implementations of the same protein-quantification contract. They share the
-import name ``mokume`` and are mutually exclusive in a single interpreter, and CI
-installs them in separate jobs with different dependency sets (the wheel job has
-``_mokume`` but not ``duckdb``; the pure-Python job has ``duckdb`` but not
-``_mokume``). Running both live in one process is therefore impossible.
-
-Instead we compare the Rust kernel's output against *frozen compatibility
-goldens* checked in beside the fixture. The goldens were produced by the
+The Rust kernel's output is compared against *frozen compatibility goldens*
+checked in beside the fixture. The goldens were produced by the former
 pure-Python ``QuantificationPipeline(...).run()`` (float64); they pin accepted
 behavior for these covered paths without making Python authoritative. The Rust
 kernel now preserves the input precision, while these compatibility tests retain
 their original ``rtol=1e-6`` and ``atol=1e-2`` thresholds.
 
-Regenerate the goldens only after an intentional shared-contract change that is
-meant to update both implementations, not after an isolated pure-Python change::
-
-    cd python && python -c "\
-from mokume.pipeline.config import PipelineConfig, InputConfig, NormalizationConfig, \
-QuantificationConfig; \
-from mokume.pipeline.features_to_proteins import QuantificationPipeline; \
-QuantificationPipeline(PipelineConfig(\
-input=InputConfig(parquet='../rust/tests/example/feature_wide.parquet'), \
-normalization=NormalizationConfig(sample_method='globalmedian'), \
-quantification=QuantificationConfig(method='sum'))).run().to_csv(\
-'../rust/tests/example/feature_wide_sum_python.csv', index=False)"
+The pure-Python pipeline is removed, so these goldens can no longer be
+regenerated and change only with an intentional contract change checked against
+an independent oracle. Commit cafb14d has the generating code
+(``python/mokume/pipeline``).
 
 TMM uses independent edgeR 4.8.2 oracles in ``fixtures/tmm_edger_4_8_2``.
 ``provenance.json`` records input SHA256, the canonical-peptide input contract,
 official parameters and full-precision factors. The original Parquet intensities
-are collapsed by canonical peptide after the default protein/sample filtering;
+are collapsed by canonical peptide after the protein/sample filtering at
+``--min-unique 2``;
 ``edgeR::calcNormFactors(method="TMM")`` fits sample factors on this linear-scale
 matrix, with absent entries zero-filled only for fitting. Protein sum/median is
 then computed after division by the centered composition factors. This is not
@@ -71,7 +57,11 @@ def _rust_features2proteins(
     parquet: Path = FEATURE_PARQUET,
     sample_normalization: Optional[str] = None,
 ) -> pd.DataFrame:
-    """Quantify via the compiled Rust kernel (in-process)."""
+    """Quantify via the compiled Rust kernel (in-process).
+
+    The goldens were frozen with the unique-peptide filter at 2, so it is
+    passed explicitly (the default is 0, no filtering).
+    """
     if not hasattr(mokume, "_mokume"):
         pytest.skip("mokume._mokume (Rust kernel) not available in this interpreter")
     args = [
@@ -81,6 +71,8 @@ def _rust_features2proteins(
         str(parquet),
         "--quant-method",
         method,
+        "--min-unique",
+        "2",
         "--output",
         str(out_path),
     ]

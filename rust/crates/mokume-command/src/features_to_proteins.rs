@@ -71,7 +71,8 @@ abd, intensity, peptide-count, spectral-count, top<N> (e.g. top3)]"
     #[arg(
         long = "min-unique",
         value_name = "N",
-        help = "Minimum distinct peptides per protein/sample (default: 2; piBAQ: 0)"
+        help = "Opt-in filter: keep a protein/sample cell only with at least N distinct \
+peptides (default: 0, no filtering; 1 keeps the same cells as 0)"
     )]
     min_unique: Option<usize>,
 

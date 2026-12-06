@@ -30,7 +30,6 @@ IMPUTATION_METHODS: tuple[str, ...] = (
     "minprob",
     "mindet",
     "knn",
-    "missforest",
     "seqknn",
     "qrilc",
     "impseq",

@@ -1,30 +1,18 @@
-//! Pure filter primitives for the `features2peptides` preprocessing filter
-//! pipeline (`--filter-config` / `--filter-*`), ported from
-//! `mokume/preprocessing/filters/`. Each function reproduces one Python filter's
-//! per-row or per-group decision exactly; the orchestration that groups rows and
-//! threads these through the per-sample flow lives in the `features2peptides`
-//! wiring. Keeping the decisions here as small pure functions makes every
-//! cross-language edge (the missed-cleavage C-terminal rule, `pd.std` ddof=1,
-//! case-insensitive modification matching) directly oracle-testable.
+//! Row and group filter primitives for `features2peptides`
+//! (`--filter-config` / `--filter-*`).
 
 use regex::Regex;
 
-/// Canonical amino-acid length after stripping modification annotations,
-/// mirroring `PeptideLengthFilter`'s `get_aa_length`
-/// (`preprocessing/filters/peptide.py`): drop every `[...]` group, then every
-/// `(...)` group, then count the remaining characters. The two passes run in the
-/// same order as Python's sequential `re.sub` so nested/adjacent annotations
-/// reduce identically.
+/// Count the characters left after removing modification annotations. Strip
+/// `[...]` groups first, then `(...)` groups.
 pub fn canonical_aa_length(sequence: &str) -> usize {
     let without_brackets = strip_delimited(sequence, '[', ']');
     let without_parens = strip_delimited(&without_brackets, '(', ')');
     without_parens.chars().count()
 }
 
-/// Remove each minimal `open..close` span (inclusive) from `text`, matching
-/// Python's non-greedy `re.sub(r"\[.*?\]", "", s)`: on an unmatched `open` with
-/// no later `close`, the remainder is kept verbatim (Python's regex would not
-/// match, so nothing is removed).
+/// Remove each shortest `open..close` span (inclusive) from `text`. Preserve
+/// an unmatched opening delimiter and subsequent text.
 fn strip_delimited(text: &str, open: char, close: char) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars().peekable();
@@ -33,8 +21,8 @@ fn strip_delimited(text: &str, open: char, close: char) -> String {
             out.push(ch);
             continue;
         }
-        // Look for a matching close; buffer the span so an unmatched open is
-        // restored verbatim (Python's non-greedy match would not fire).
+        // Buffer the span so the text can be restored if no closing
+        // delimiter is found.
         let mut span = String::new();
         span.push(ch);
         let mut closed = false;
@@ -52,10 +40,8 @@ fn strip_delimited(text: &str, open: char, close: char) -> String {
     out
 }
 
-/// Trypsin missed-cleavage count, mirroring `MissedCleavageFilter`'s
-/// `count_missed_cleavages` (`preprocessing/filters/peptide.py`): uppercase the
-/// sequence, drop the C-terminal residue (a terminal K/R is the expected cut, not
-/// a miss), then count `K`/`R` residues that are followed by a residue other than
+/// Trypsin missed-cleavage count. Uppercase the sequence, skip the C-terminal
+/// residue, then count `K`/`R` residues that are followed by a residue other than
 /// `P`. A trailing K/R with no following residue is never counted.
 pub fn trypsin_missed_cleavages(sequence: &str) -> usize {
     let upper = sequence.to_ascii_uppercase();
@@ -112,25 +98,18 @@ pub fn peptide_has_excluded_modification(
     })
 }
 
-/// Whether a canonical peptide sequence matches any exclusion pattern, mirroring
-/// `SequencePatternFilter` (`preprocessing/filters/peptide.py:415-418`): Python
-/// drops rows where `str.contains("|".join(patterns), regex=True)` is true, i.e.
-/// any pattern is found anywhere in the canonical sequence. Each pattern is a real
-/// (un-escaped, case-sensitive) regex; OR-ing the per-pattern searches is
-/// equivalent to Python's single alternation regex. An empty pattern set never
-/// excludes (Python builds no filter).
+/// Search the canonical peptide sequence for any case-sensitive exclusion
+/// regex. An empty pattern set never excludes a sequence.
 pub fn sequence_matches_excluded(canonical: &str, patterns: &[Regex]) -> bool {
     patterns.iter().any(|pattern| pattern.is_match(canonical))
 }
 
-/// Whether a charge passes the allowed-charge-state filter, mirroring
-/// `ChargeStateFilter`'s `isin` (`preprocessing/filters/peptide.py`).
+/// Whether the charge is in the allowed set.
 pub fn charge_is_allowed(charge: i32, allowed: &[i32]) -> bool {
     allowed.contains(&charge)
 }
 
-/// The effective minimum intensity threshold the intensity filter applies,
-/// mirroring `create_intensity_filters` (`preprocessing/filters/factory.py`):
+/// Effective minimum intensity threshold.
 /// `remove_zero_intensity` forces a positive floor of `1e-10` even when
 /// `min_intensity` is `0`, so zero-intensity rows are always removed.
 pub fn effective_min_intensity(min_intensity: f64, remove_zero_intensity: bool) -> f64 {
@@ -138,11 +117,9 @@ pub fn effective_min_intensity(min_intensity: f64, remove_zero_intensity: bool) 
     min_intensity.max(floor)
 }
 
-/// Coefficient of variation for a replicate group, mirroring
-/// `CVThresholdFilter`'s `calc_cv` (`preprocessing/filters/intensity.py`):
-/// `pandas` sample standard deviation (ddof = 1) over the mean, or `None` when the
-/// group has fewer than two values or a non-positive mean. `None` means the group
-/// passes any threshold (Python keeps `NaN` CVs).
+/// Coefficient of variation for a replicate group (sample standard deviation
+/// divided by the mean). Groups with fewer than two values or a non-positive
+/// mean return `None` and pass the filter.
 pub fn coefficient_of_variation(values: &[f64]) -> Option<f64> {
     if values.len() < 2 {
         return None;
@@ -152,7 +129,7 @@ pub fn coefficient_of_variation(values: &[f64]) -> Option<f64> {
     if mean <= 0.0 {
         return None;
     }
-    // Sample standard deviation (ddof = 1), matching `pandas.Series.std`.
+    // Sample standard deviation (ddof = 1).
     let variance = values
         .iter()
         .map(|value| {
@@ -164,10 +141,7 @@ pub fn coefficient_of_variation(values: &[f64]) -> Option<f64> {
     Some(variance.sqrt() / mean)
 }
 
-/// Missing-value rate for a run/sample group, mirroring `MissingRateFilter`'s
-/// `missing_rate` (`preprocessing/filters/run_qc.py`): the fraction of values that
-/// are `NaN` or exactly `0`. An empty group yields `NaN` (Python's mean of an
-/// empty series), so callers treat empty groups as failing any finite threshold.
+/// Fraction of values that are `NaN` or `0`. An empty group yields `NaN`.
 pub fn missing_rate(values: &[f64]) -> f64 {
     if values.is_empty() {
         return f64::NAN;
@@ -183,8 +157,8 @@ pub fn missing_rate(values: &[f64]) -> f64 {
 mod tests {
     use super::*;
 
-    // Oracle values captured from the Python primitives (`/tmp/mokume-filter-oracle/gen.py`,
-    // run in the Bigbio conda env): re/pandas reproduce these exactly.
+    // Frozen expectations from the former Python filters, evaluated with
+    // Python's re and pandas.
 
     #[test]
     fn canonical_aa_length_strips_modifications_like_python() {
@@ -193,8 +167,7 @@ mod tests {
         assert_eq!(canonical_aa_length("AC(ox)DEFR"), 6);
         assert_eq!(canonical_aa_length("M(Oxidation)KKR"), 4);
         assert_eq!(canonical_aa_length(""), 0);
-        // Unmatched delimiter: Python's non-greedy regex does not match, so the
-        // remainder (including the stray bracket) is kept.
+        // An unmatched opening delimiter is preserved with the remaining text.
         assert_eq!(canonical_aa_length("PEP[TIDE"), "PEP[TIDE".chars().count());
     }
 
@@ -284,7 +257,7 @@ mod tests {
 
     #[test]
     fn sequence_pattern_exclusion_matches_python_regex_contains() {
-        // Anchored start (Python `re`/`str.contains` search semantics).
+        // The anchored pattern matches only at the start.
         let starts_ac = compile(&["^AC"]);
         assert!(sequence_matches_excluded("ACDEFK", &starts_ac));
         assert!(!sequence_matches_excluded("DACEFK", &starts_ac));
@@ -293,20 +266,19 @@ mod tests {
         assert!(sequence_matches_excluded("PEPTIDEK", &ends_kr));
         assert!(sequence_matches_excluded("PEPTIDER", &ends_kr));
         assert!(!sequence_matches_excluded("PEPTIDEA", &ends_kr));
-        // Wildcard middle (`P.G` = P, any one char, G — verified via Python
-        // `re.search`: "APAGK"/"PQG" match, "APGK"(adjacent)/"APPK"/"PAAG" do not).
+        // `P.G` requires exactly one character between P and G.
         let p_any_g = compile(&["P.G"]);
         assert!(sequence_matches_excluded("APAGK", &p_any_g));
         assert!(sequence_matches_excluded("PQG", &p_any_g));
         assert!(!sequence_matches_excluded("APGK", &p_any_g));
         assert!(!sequence_matches_excluded("APPK", &p_any_g));
         assert!(!sequence_matches_excluded("PAAG", &p_any_g));
-        // Multiple patterns: OR of the alternation, equal to Python's joined regex.
+        // A match against either pattern is sufficient.
         let any_of = compile(&["^AC", "K$"]);
         assert!(sequence_matches_excluded("ACDEF", &any_of));
         assert!(sequence_matches_excluded("PEPTIDEK", &any_of));
         assert!(!sequence_matches_excluded("DEFGH", &any_of));
-        // Case-sensitive (Python passes no `case=False`).
+        // Matching is case-sensitive.
         let upper_ac = compile(&["AC"]);
         assert!(sequence_matches_excluded("ACDEF", &upper_ac));
         assert!(!sequence_matches_excluded("acdef", &upper_ac));
@@ -339,7 +311,7 @@ mod tests {
             panic!("cv should be Some");
         };
         assert!((cv2 - 0.8485281374238569).abs() < 1e-12);
-        // Single value or non-positive mean -> None (Python NaN -> passes).
+        // Groups with a single value or non-positive mean pass.
         assert_eq!(coefficient_of_variation(&[100.0]), None);
         assert_eq!(coefficient_of_variation(&[0.0, 0.0]), None);
     }

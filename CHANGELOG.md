@@ -2,11 +2,17 @@
 
 ## 0.2.0 (unreleased)
 
-The Rust-backed `mokume` wheel replaces the pure-Python 0.1.0 release as the
-default distribution. The pure-Python implementation continues as `mokume-py`.
+The Rust-backed `mokume` wheel replaces the pure-Python 0.1.0 release. The
+Rust kernel computes the steps of the 0.1.0 Python computation API, which is
+removed (see Removed).
 
 ### Changed
 
+- The unique-peptide filter (`--min-unique` in `features2proteins` and
+  `features2peptides`, `min_unique_peptides` in filter configs and the Python
+  API) defaults to 0, no filtering; it was 2. Proteins with one peptide in a
+  sample are now reported unless the filter is requested. Pass `--min-unique 2`
+  (or `min_unique_peptides: 2`) for the previous behaviour.
 - `--tmt-impurity` rejects inputs whose matching QPX provenance declares
   `isotope_corrected=true`, preventing a second isotope-impurity correction.
 - Spectral counts retain rank-one PSMs when rank is supplied and count each
@@ -16,53 +22,57 @@ default distribution. The pure-Python implementation continues as `mokume-py`.
   requested score, including transferred rows when their origin is available.
   A null field of a struct `additional_scores` counts as lacking the score,
   as the QPX fixed struct layout writes it, instead of failing the run.
-- `--quant-method maxlfq` and `MaxLFQQuantification` run the MaxLFQ solver
-  (Cox et al., 2014, Eq. 3): a least-squares fit to the median log ratios of the
-  peptide species that each sample pair shares. In 0.1.0 they ran DirectLFQ when
-  it was installed and otherwise a DirectLFQ-style trace alignment with median
-  aggregation, so results differ between 0.1.0 and 0.2.0 under the same name.
+- `--quant-method maxlfq` runs the MaxLFQ solver (Cox et al., 2014, Eq. 3): a
+  least-squares fit to the median log ratios of the peptide species that each
+  sample pair shares. In 0.1.0 `maxlfq` ran DirectLFQ when it was installed and
+  otherwise a DirectLFQ-style trace alignment with median aggregation, so results
+  differ between 0.1.0 and 0.2.0 under the same name.
 - `features2proteins` defaults the sample normalization of MaxLFQ, `top<N>`,
-  `sum` and `median` to `hierarchical`, in the Rust CLI and in mokume-py. The
-  Rust CLI keeps `global-median` when `--normalization-proteins` is given. The
+  `sum` and `median` to `hierarchical`. It keeps `global-median` when
+  `--normalization-proteins` is given. The
   global median follows each run's detection depth and match-between-runs
   transfers; pass `--sample-normalization global-median` to keep it. With the
   new default, `sum` reports a protein that has no peptide in a sample as
   missing instead of 0.
-- mokume-py's `NormalizationConfig` leaves both methods unset by default, and
-  `PipelineConfig` fills them with the same defaults per quantification method,
-  so DirectLFQ, ratio and `peptide_count` no longer need an explicit `none`.
-- mokume-py's MaxLFQ marks samples without a supported pair ratio as missing
-  (NaN) instead of zero. Protein tables already left these samples out.
 - `ratio` applies `--min-unique` per (protein, sample) and counts the peptides
-  with a positive intensity in the sample and in its plex reference, in the Rust
-  kernel and in mokume-py; it counted every peptide of the protein before. The
-  Rust DEqMS peptide counts of `ratio` count the same peptides.
-- mokume-py uses the `ratio` and `abd` protein values as the log2 values they
-  are: differential expression, imputation, the coverage and sample-correlation
-  filters, the PCA and heatmap plots, the interactive report and the AnnData
-  `_log2` layer no longer take their log2 again, and zero and negative values
-  count as measurements. `abd` IRS computes its factors on 2^value and shifts
-  the log2 values by them, and `ratio` rejects imputation. mokume-py's `ratio`
-  averages fractions over positive intensities only, and `run_pipeline` now
-  runs `ratio` and the `abd` aliases, which it failed to construct before.
+  with a positive intensity in the sample and in its plex reference; it counted
+  every peptide of the protein before. The DEqMS peptide counts of `ratio`
+  count the same peptides.
 - `mokume plot de`, `mokume plot pca` and `mokume interactive-report` take
   `--log2` for a protein matrix that already holds log2 values, as `ratio` and
   `abd` write it; they took the log2 of such a matrix again.
+- `mokume tissuemap` exits with status 1 instead of 0 when it finds no dataset
+  or a dataset fails, and logs which datasets failed. It still processes the
+  remaining datasets; a dataset skipped for too few samples or proteins does not
+  count as failed. `mokume.tissuemap(...)` raises `RuntimeError` in these cases.
+- `mokume.tissuemap(...)` can be called again in the same process. The first call
+  imported the `mokume.tissuemap` package, which replaced the function, so a
+  second call such as a run after `generate_config` failed with `TypeError`.
 - `--filter-score` reads the typed `peptide_qvalue`, `precursor_qvalue` and
   `global_qvalue` columns whenever the file has them, also when some rows are
   null; a null value fails the filter. QPX files without these columns still use
-  `additional_scores`. mokume-py keeps rows with a null `is_decoy` as targets,
-  like the Rust kernel.
+  `additional_scores`.
 - Protein groups are identified by their member set, so the same accessions in
   another stored order form one group, named by the smallest observed order.
-  mokume-py's low-frequency peptide filter, DEqMS peptide counts, ratio
-  quantification and TissueMap use the group instead of `anchor_protein`;
-  TissueMap keeps `anchor_protein` as an annotation column.
-- The Rust `features2proteins` uses the `ratio` and `abd` values as the log2
-  values they are in differential expression and imputation, instead of taking
-  their log2 again, and keeps zero and negative values as measurements, also in
-  the coverage filter. `abd` IRS computes its factors on 2^value and shifts
-  the log2 values by them. `ratio` rejects imputation.
+  TissueMap uses the group instead of `anchor_protein` and keeps
+  `anchor_protein` as an annotation column.
+- `features2proteins` uses the `ratio` and `abd` values as the log2 values they
+  are in differential expression and imputation, instead of taking their log2
+  again, and keeps zero and negative values as measurements, also in the
+  coverage filter. `abd` IRS computes its factors on 2^value and shifts the
+  log2 values by them. `ratio` rejects imputation.
+- TissueMap batch correction runs the kernel's ComBat instead of pyCombat on a
+  matrix whose missing cells were filled with the protein median. Each
+  protein's batch effects are estimated from its observed cells, as sva 3.58.0
+  does for missing values, so a protein absent from a whole batch is corrected
+  in the batches that observe it; corrected values differ from pyCombat. A
+  protein whose priors are undefined keeps its measured values.
+- TissueMap fills the PCA input cells that imputation leaves missing, such as
+  those of a sample with no observed value among the embedding proteins, with
+  the protein mean, and `mokume tissuemap --impute-method` accepts every kernel
+  imputation method. When the kernel cannot run the method on a dataset, as
+  `impseq` and `seqknn` cannot without complete proteins, every missing cell
+  takes the protein mean instead of the sample median.
 
 ### Added
 
@@ -76,7 +86,7 @@ default distribution. The pure-Python implementation continues as `mokume-py`.
 
 - `features2proteins --transferred-weight` and `peptides2protein
   --weight-column` weigh measurements in MaxLFQ pair medians and in `top<N>`
-  selection (Rust kernel only).
+  selection.
 - `features2proteins --run` and `features2peptides --run` take the samples
   from a QPX run view (`run.samples`, matched by exact run and label) instead
   of an SDRF; each sample is its own condition.
@@ -86,8 +96,15 @@ default distribution. The pure-Python implementation continues as `mokume-py`.
 - Unused 0.1.0 helpers: `get_log_file_path`, `handle_nonstandard_aa`,
   `SummarizationMethod.pandas_agg_func` and the `GLOBALMEDIAN` and
   `CONDITIONMEDIAN` constants.
-- Unused 0.1.0 code in mokume-py: the `mokume.summarization` module,
-  `FilterAction`, `FilterPipeline.add_filter`, `Feature.csv2parquet`,
-  `Feature.iter_conditions`, `Feature.get_report_condition_from_database`,
-  `total_intensity_normalize`, `get_available_methods` and the
-  `Combiner.samples_number` and `Combiner.batch_index` attributes.
+- The 0.1.0 Python computation API: the `mokume.quantification` method classes
+  (`TopNQuantification`, `MaxLFQQuantification`, ...), the
+  `mokume.normalization` feature, peptide and protein normalizers,
+  `mokume.imputation` (`impute_missing_values`), `mokume.model`, `mokume.data`,
+  `mokume.preprocessing`, `mokume.postprocessing`, `mokume.summarization`,
+  `mokume.core.write_queue` and the `mokume_cli` entry point. The Rust kernel
+  computes these steps; reach it through the `mokume` command, keyword wrappers
+  such as `mokume.features2proteins(...)`, or the matrix-level
+  `normalize_matrix`, `impute_matrix` and `differential_expression` calls.
+  `mokume.impute` runs the Rust imputers on a wide protein-matrix CSV or
+  DataFrame on the log2 scale, where nonpositive intensities count as missing.
+  `missforest` imputation has no Rust counterpart and is removed.

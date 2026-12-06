@@ -202,11 +202,8 @@ mod cases {
         );
     }
 
-    // Lock the monoisotopic molecular weight against the pyOpenMS
-    // `AASequence.fromString(seq).getMonoWeight()` values that the Python piBAQ
-    // TPA path reads via `digest_fasta_full(..., compute_mw=True)`. Captured
-    // with `conda run -n Bigbio python -c "from pyopenms import AASequence;
-    // print(AASequence.fromString(SEQ).getMonoWeight())"`.
+    // Frozen pyOpenMS weights generated with
+    // `AASequence.fromString(seq).getMonoWeight()` for the TPA calculation.
     #[test]
     fn protein_mono_weight_matches_pyopenms() {
         let cases = [

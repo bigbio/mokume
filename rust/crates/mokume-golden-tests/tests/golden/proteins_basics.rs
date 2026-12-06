@@ -137,12 +137,9 @@ fn features2proteins_exports_python_compatible_peptide_intermediates() -> Result
     Ok(())
 }
 
-// `--export-peptides` with a dataset-level sample normalization must carry that
-// normalization into the exported peptides (Python applies it in
-// `load_for_mokume` before writing the CSV). Real-data parity against Python is
-// verified to machine epsilon on PXD003539 (quantile / mediancenter); this
-// guards the wiring with quantile's defining property: when the per-sample ranks
-// agree, quantile normalization equalizes the two samples' values.
+// `--export-peptides` applies dataset-level sample normalization before
+// export. Here the samples have matching peptide ranks, so quantile
+// normalization equalizes their values.
 #[test]
 fn features2proteins_export_peptides_applies_dataset_normalization() -> Result<(), Box<dyn Error>> {
     let (_tempdir, root) = temp_root()?;
@@ -172,8 +169,7 @@ fn features2proteins_export_peptides_applies_dataset_normalization() -> Result<(
     run_features_to_proteins(&config)?;
 
     let table = read_csv(&peptides)?;
-    // Dataset-level normalization pivots+melts in Python (stages.py:961-1047),
-    // dropping BioReplicate/Condition, so the export is exactly four columns.
+    // The normalized export omits BioReplicate and Condition.
     assert_eq!(
         table.headers,
         vec![

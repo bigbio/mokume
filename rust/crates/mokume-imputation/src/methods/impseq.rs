@@ -98,8 +98,7 @@ fn impseq_conditional_normal(
 
     let mut moments = Moments::new(&complete_rows, n_cols);
 
-    // Incomplete rows ordered by ascending missing-count, ties by row index
-    // (stable), matching the Python `incomplete_idx[np.argsort(n_miss)]`.
+    // Order incomplete rows by ascending missing count, with ties by row index.
     let mut order = complete_mask
         .iter()
         .enumerate()

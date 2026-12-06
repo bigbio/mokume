@@ -25,6 +25,12 @@ ma_plots = pytest.importorskip("mokume.plotting.ma")
 de_diagnostics = pytest.importorskip("mokume.commands._de_diagnostics")
 distributions = pytest.importorskip("mokume.plotting.distributions")
 style = pytest.importorskip("mokume.plotting.style")
+plot_common = pytest.importorskip("mokume.plotting._common")
+de_plots = pytest.importorskip("mokume.plotting.differential_expression")
+qc_report = pytest.importorskip("mokume.reports.qc_report")
+FigureCanvasAgg = pytest.importorskip("matplotlib.backends.backend_agg").FigureCanvasAgg
+Figure = pytest.importorskip("matplotlib.figure").Figure
+Text = pytest.importorskip("matplotlib.text").Text
 
 DATA = os.path.join(os.path.dirname(__file__), "data")
 
@@ -256,6 +262,10 @@ def test_interactive_report_log2_flag_keeps_matrix_values(tmp_path):
         contents.split("const intensityData = ", 1)[1]
     )
     assert intensities == {"P1": {"A1": -2.0, "B1": 0.0}}
+    traces, _ = json.JSONDecoder().raw_decode(
+        contents.split("Plotly.newPlot('ma-plot', ", 1)[1]
+    )
+    assert [value for trace in traces for value in trace["x"]] == [-1.0]
 
 
 @pytest.mark.parametrize("log2", [False, True])
@@ -373,3 +383,331 @@ def test_distribution_order_and_large_condition_palette():
     _, colors, palette = distributions.distribution_groups(frame, "SampleID")
     assert tuple(palette.values()) == style.category_colors(7)
     assert len(set(colors.values())) == 7
+
+
+def test_category_label_leaders_stay_off_other_labels():
+    """Omittable labels must not send a leader through another label."""
+    rng = np.random.default_rng(0)
+    centers = rng.uniform(-6, 6, (40, 2))
+    cloud = np.vstack(
+        [center + rng.normal(scale=0.2, size=(5, 2)) for center in centers]
+    )
+    fig, ax = plt.subplots(figsize=(6.4, 4.5))
+    ax.scatter(*cloud.T, s=12)
+    ax.set(xlim=(-8, 8), ylim=(-8, 8))
+    anchors = {f"Category name {i}": xy for i, xy in enumerate(centers)}
+    plot_common.place_labels(ax, {}, optional=anchors, fit="near")
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+    boxes = [Text.get_window_extent(text, renderer) for text in ax.texts]
+    assert any(text.arrow_patch.get_visible() for text in ax.texts)
+    for text, box in zip(ax.texts, boxes):
+        if not text.arrow_patch.get_visible():
+            continue
+        start = ax.transData.transform(text.xy)
+        path = np.linspace(start, (box.min + box.max) / 2, 200)
+        others = [other for other in boxes if other is not box]
+        assert not any(other.count_contains(path) for other in others)
+    plt.close(fig)
+
+
+@pytest.mark.parametrize("condition_count", [40, 120])
+def test_pca_supports_many_conditions_and_category_labels(tmp_path, condition_count):
+    """Category labels that do not fit are omitted; the legend keeps every category."""
+    rng = np.random.default_rng(42)
+    samples = [f"S{i}" for i in range(condition_count * 2)]
+    frame = pd.DataFrame(
+        np.exp2(rng.normal(20, 1, (40, len(samples)))), columns=samples
+    )
+    frame.insert(0, "ProteinName", [f"P{i}" for i in range(40)])
+    conditions = {sample: f"C{i // 2:02}" for i, sample in enumerate(samples)}
+    output = tmp_path / "pca.png"
+
+    fig = de_plots.plot_pca_conditions(frame, conditions, output_file=output)
+
+    assert output.is_file()
+    assert len(fig.legends[0].get_texts()) == condition_count
+    assert {text.get_text() for text in fig.axes[0].texts} <= set(conditions.values())
+    # Saving closes the figure, and closing can detach its Agg canvas.
+    canvas = FigureCanvasAgg(fig)
+    canvas.draw()
+    renderer = canvas.get_renderer()
+    boxes = [Text.get_window_extent(text, renderer) for text in fig.axes[0].texts]
+    assert boxes
+    assert not any(a.overlaps(b) for i, a in enumerate(boxes) for b in boxes[i + 1 :])
+    axes_size = fig.axes[0].get_window_extent().size / fig.dpi
+    np.testing.assert_allclose(axes_size, [6.4, 4.5])
+    plt.close(fig)
+
+
+def test_volcano_supports_fifteen_highlighted_proteins(tmp_path):
+    """Highlight labels do not depend on a figure-level category legend."""
+    rng = np.random.default_rng(42)
+    frame = pd.DataFrame(
+        {
+            "ProteinName": [f"P{i:04}" for i in range(500)],
+            "log2FC": rng.normal(size=500),
+            "pvalue": rng.uniform(0.001, 1, 500),
+            "adj_pvalue": 1.0,
+            "significance": "Unchanged",
+        }
+    )
+    output = tmp_path / "volcano.png"
+
+    fig = de_plots.plot_volcano(
+        frame,
+        highlight_genes=frame["ProteinName"].iloc[:15].tolist(),
+        output_file=output,
+    )
+
+    assert output.is_file()
+    assert len(fig.axes[0].texts) == 15
+    plt.close(fig)
+
+
+@pytest.mark.parametrize("annotated", [False, True])
+def test_qc_peptide_diagnostics_support_more_than_six_conditions(tmp_path, annotated):
+    """Peptide boxes and report scripts must use cycling category styles."""
+    rng = np.random.default_rng(42)
+    samples = [f"S{i}" for i in range(16)]
+    frame = pd.DataFrame(np.exp2(rng.normal(20, 1, (12, 16))), columns=samples)
+    frame.insert(0, "ProteinName", [f"P{i}" for i in range(12)])
+    if annotated:
+        frame.insert(1, "Gene", [f"gene{i}" for i in range(12)])
+    conditions = {sample: f"C{i // 2}" for i, sample in enumerate(samples)}
+    peptides = pd.DataFrame(
+        {
+            "ProteinName": "P0",
+            "PeptideCanonical": "PEPTIDE",
+            "SampleID": samples,
+            "NormIntensity": np.arange(16) + 100,
+        }
+    )
+    output = tmp_path / "qc.html"
+
+    qc_report.generate_qc_report(
+        frame,
+        conditions,
+        output_html=output,
+        peptides=peptides,
+        unnormalized_peptides=peptides,
+    )
+
+    report = output.read_text(encoding="utf-8")
+    assert "normalization-plot" in report
+    assert "const condColors = {" in report
+    assert "styleIndices" not in report
+    assert "shapeByPlex" not in report
+
+
+def test_volcano_highlights_full_uniprot_id_literally(tmp_path):
+    """UniProt separators must not expand one highlight to every database row."""
+    frame = pd.DataFrame(
+        {
+            "ProteinName": ["sp|P02768|ALBU_HUMAN", "sp|OTHER|OTHER_HUMAN"],
+            "log2FC": [2.0, -1.0],
+            "pvalue": [0.001, 0.2],
+            "adj_pvalue": [0.002, 0.2],
+            "significance": ["UP", "Unchanged"],
+        }
+    )
+    figure = de_plots.plot_volcano(
+        frame,
+        highlight_genes=["sp|P02768|ALBU_HUMAN"],
+        output_file=tmp_path / "volcano.png",
+    )
+    assert [text.get_text() for text in figure.axes[0].texts] == [
+        "sp|P02768|ALBU_HUMAN"
+    ]
+    plt.close(figure)
+
+
+@pytest.mark.parametrize("violin", [False, True])
+@pytest.mark.parametrize("empty", [False, True])
+def test_box_plot_skips_samples_without_valid_values(violin, empty):
+    """Empty samples and empty tables retain valid box and violin figures."""
+    frame = pd.DataFrame(
+        {
+            "SampleID": pd.Categorical(
+                ["a", "a", "b", "b", "c", "c"], categories=["a", "b", "c", "unused"]
+            ),
+            "value": [1.0, 2.0, 0.0, np.nan, np.inf, -np.inf],
+        }
+    )
+    if empty:
+        frame = frame.iloc[:0]
+    figure = distributions.plot_box_plot(
+        frame, "value", "SampleID", violin=violin, log2=True
+    )
+    assert [tick.get_text() for tick in figure.axes[0].get_xticklabels()] == (
+        [] if empty else ["a"]
+    )
+    plt.close(figure)
+
+
+def test_ma_retains_unassigned_proteins_and_neutral_draw_order(tmp_path):
+    """Incomplete mappings retain proteins; duplicated mapping keys fail clearly."""
+    de = pd.DataFrame(
+        {
+            "ProteinName": ["P1", "P2"],
+            "log2FC": [1, 0],
+            "significance": ["UP", "Unchanged"],
+        }
+    )
+    path = tmp_path / "groups.tsv"
+    path.write_text("ProteinName\tgroup\nP1\tspike\n", encoding="utf-8")
+    labels, names = ma_plots._group_labels(de, ma_plots.read_protein_groups(path))
+    assert labels.tolist() == ["spike", "Unassigned"]
+    assert names == ["spike"]
+    assert ma_plots._group_labels(de, None)[1] == ["Unchanged", "UP"]
+    matrix = pd.DataFrame(
+        {"ProteinName": ["P1", "P2"], "Gene": ["a", "b"], "s1": [4, 8], "s2": [8, 16]}
+    )
+    ma_plots.plot_ma(
+        de,
+        matrix,
+        {"s1": "A", "s2": "B"},
+        tmp_path / "ma.png",
+        {
+            "conditions": ["A", "B"],
+            "groups": ma_plots.read_protein_groups(path),
+            "log2fc": 0.5,
+            "title": "MA",
+        },
+    )
+    assert (tmp_path / "ma.png").is_file()
+    path.write_text("ProteinName\tgroup\nP1\ta\nP1\tb\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="unique ProteinName"):
+        ma_plots.read_protein_groups(path)
+
+
+def test_category_palette_extends_with_unique_stable_prefixes():
+    """The six seeds remain fixed while larger palettes extend deterministically."""
+    assert style.category_colors(6) == style.CONDITION_COLORS
+    colors = style.category_colors(40)
+    assert len(colors) == len(set(colors)) == 40
+    assert colors[:6] == style.CONDITION_COLORS
+    assert colors[:20] == style.category_colors(20)
+
+
+@pytest.mark.parametrize("category_count", [20, 400])
+def test_bottom_legend_stays_below_the_axis_title(category_count):
+    """A legend's height grows the canvas without pushing it into the axis title."""
+    fig, ax = plt.subplots(figsize=(3.5, 3))
+    ax.set_xlabel("PC1")
+    for index in range(category_count):
+        ax.plot([], [], "o", label=f"Category {index}")
+
+    plot_common.bottom_legend(ax)
+
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+    legend = fig.legends[0].get_window_extent(renderer)
+    assert legend.y1 < ax.xaxis.label.get_window_extent(renderer).y0
+    assert legend.y0 >= 0
+    plt.close(fig)
+
+
+@pytest.mark.parametrize(
+    ("sample_count", "condition_count", "line_count"),
+    [(12, 3, 2), (60, 3, 2), (60, 20, 0)],
+)
+def test_profile_thins_out_many_samples(
+    tmp_path, monkeypatch, sample_count, condition_count, line_count
+):
+    """Many samples get dots without lines, many conditions no separators."""
+    samples = [f"S{index}" for index in range(sample_count)]
+    proteins = (
+        pd.DataFrame(np.full((1, sample_count), 1024.0), columns=samples, index=["P1"])
+        .rename_axis("ProteinName")
+        .reset_index()
+    )
+    peptides = pd.DataFrame(
+        {
+            "ProteinName": "P1",
+            "PeptideCanonical": "PEPTIDE",
+            "SampleID": samples,
+            "NormIntensity": 512.0,
+        }
+    )
+    conditions = {
+        sample: f"C{index % condition_count}" for index, sample in enumerate(samples)
+    }
+    plotted = []
+    monkeypatch.setattr(
+        plt.Figure, "savefig", lambda fig, *_, **__: plotted.append(fig)
+    )
+
+    profiles.plot_profile(
+        proteins, peptides, conditions, "P1", tmp_path / "profile.png"
+    )
+
+    ax = plotted[0].axes[0]
+    separators = [line for line in ax.get_lines() if len(set(line.get_xdata())) == 1]
+    data = [line for line in ax.get_lines() if line not in separators]
+    assert len(separators) == line_count
+    assert all((line.get_linestyle() == "None") == (sample_count > 40) for line in data)
+
+
+def test_protein_plots_use_log2_values(tmp_path, monkeypatch):
+    sns = pytest.importorskip("seaborn")
+    from sklearn.decomposition import PCA
+
+    values = pd.DataFrame(
+        {"A1": [-2.0, -3.0], "A2": [0.0, -2.0], "B1": [-3.0, 0.0]},
+        index=pd.Index(["P1", "P2"], name="ProteinName"),
+    )
+    results = pd.DataFrame(
+        {
+            "ProteinName": values.index,
+            "adj_pvalue": [0.01, 0.02],
+            "log2FC": [-2.0, 2.0],
+        }
+    )
+    sdrf = tmp_path / "samples.tsv"
+    pd.DataFrame(
+        {"source name": values.columns, "factor value[condition]": ["A", "A", "B"]}
+    ).to_csv(sdrf, sep="\t", index=False)
+
+    clustermap = sns.clustermap
+    pca_fit = PCA.fit_transform
+    recorded = {}
+
+    def record_heatmap(data, **kwargs):
+        recorded["heatmap"] = data
+        return clustermap(data, **kwargs)
+
+    def record_pca(pca, data):
+        recorded["pca"] = data
+        return pca_fit(pca, data)
+
+    monkeypatch.setattr(sns, "clustermap", record_heatmap)
+    monkeypatch.setattr(PCA, "fit_transform", record_pca)
+    matrix = tmp_path / "proteins.csv"
+    values.reset_index().to_csv(matrix, index=False)
+    contrast = tmp_path / "results.csv"
+    results.to_csv(contrast, index=False)
+    command = importlib.import_module("mokume.commands.de_plots")
+    inputs = ["-p", str(matrix), "-s", str(sdrf), "--log2"]
+    assert (
+        command.main(
+            [
+                *inputs,
+                "-o",
+                str(tmp_path),
+                "--heatmap",
+                "--contrast",
+                "A-B",
+                "A",
+                "B",
+                str(contrast),
+            ]
+        )
+        == 0
+    )
+    assert command.main([*inputs, "-o", str(tmp_path / "pca.png")], mode="pca") == 0
+    expected_heatmap = values.sub(values.mean(axis=1), axis=0).div(
+        values.std(axis=1), axis=0
+    )
+    pd.testing.assert_frame_equal(recorded["heatmap"], expected_heatmap)
+    pd.testing.assert_frame_equal(recorded["pca"], values.T)

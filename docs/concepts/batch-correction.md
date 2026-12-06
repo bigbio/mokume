@@ -11,7 +11,14 @@ Common sources include:
 - Different reagent lots
 - Multi-site studies with different labs
 
-mokume uses the **ComBat algorithm** to remove batch effects while preserving biological signal. ComBat is a native Rust implementation, oracle-verified against [inmoose](https://github.com/epigenelabs/inmoose) (~1e-6 / 1e-9). It needs no third-party Python dependency.
+mokume uses the **ComBat algorithm** to remove batch effects while preserving biological signal. ComBat is a native Rust implementation of Bioconductor [sva](https://bioconductor.org/packages/sva/) 3.58.0 `ComBat`, checked against its output to within 1e-9. It needs no third-party Python dependency.
+
+Without covariates or a reference batch the kernel also accepts missing values,
+as sva does: each protein's batch effects are estimated from its observed cells
+and missing cells stay missing. Beyond sva, a batch in which a protein is not
+observed is left out of that protein's grand mean and priors, so the protein is
+still corrected in the batches that observe it. TissueMap uses this path; the
+integrated pipeline corrects complete protein rows only (see below).
 
 ## Key Concepts
 

@@ -18,7 +18,6 @@ import pandas as pd
 from pandas.errors import PerformanceWarning
 import scanpy as sc
 
-from mokume.imputation.censored import impute_mindet
 from mokume.plotting._common import static_style, style_axes
 from mokume.plotting.style import (
     GRID_COLOR,
@@ -26,6 +25,7 @@ from mokume.plotting.style import (
     SEQUENTIAL_COLORS,
     TEXT_COLOR,
 )
+from mokume.tissuemap.preprocessing import impute_log2_intensities
 
 logger = logging.getLogger(__name__)
 
@@ -70,12 +70,9 @@ def compute_markers(adata: ad.AnnData, min_group_size: int = 2) -> ad.AnnData:
     else:
         adata_sub = adata
 
-    # Scanpy cannot rank matrices containing NaN. Use the same scale-aware,
-    # per-sample MNAR assumption as the default TissueMap embedding rather than
-    # treating missing log2 intensities as the arbitrary numeric value zero.
+    # Fill missing values per sample with MinDet before ranking.
     x_backup = adata_sub.X.copy()
-    protein_by_sample = pd.DataFrame(np.asarray(adata_sub.X).T)
-    adata_sub.X = impute_mindet(protein_by_sample).T.to_numpy(dtype=np.float32)
+    adata_sub.X = impute_log2_intensities(np.asarray(adata_sub.X), "mindet")
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)

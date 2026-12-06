@@ -60,7 +60,7 @@ pub fn lowess_fit(x: &[f64], y: &[f64], frac: f64, iterations: usize) -> Vec<f64
 
 /// The first point of each run of tied x values, with its window start.
 ///
-/// Upstream slides the window start while x[i] exceeds the window midpoint.
+/// Upstream slides the window start while `x[i]` exceeds the window midpoint.
 /// The midpoints never decrease, so a binary search finds the same start for
 /// each point, and the points can then be fitted independently.
 fn window_starts(x: &[f64], window: usize) -> Vec<(usize, usize)> {

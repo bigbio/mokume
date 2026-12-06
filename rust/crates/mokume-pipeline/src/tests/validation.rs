@@ -19,11 +19,9 @@ mod cases {
 
     #[test]
     fn resolves_auto_de_method() -> Result<(), Box<dyn std::error::Error>> {
-        // `auto` follows Python's quantification-based default: directlfq
-        // quantification selects `deqms`, every other quantification selects
+        // DirectLFQ selects `deqms`. Other quantification methods select
         // `limrots` unless the matrix has missing values, which LimROTS rejects.
-        // It validates (both targets are ported) and is resolved to the concrete
-        // method just before the DE stage runs.
+        // Resolve the concrete method just before the DE stage runs.
         let (_parquet_guard, parquet) = existing_dummy_path("de_method_auto")?;
         let mut config = base_config(parquet);
         config.input.sdrf = Some(PathBuf::from("sdrf.tsv"));
@@ -45,7 +43,7 @@ mod cases {
 
     #[test]
     fn expands_de_contrasts_file_appending_to_inline() -> Result<(), Box<dyn std::error::Error>> {
-        // Mirror Python (features2proteins.py:768): a TSV with group1/group2
+        // A TSV with group1/group2
         // columns appends "<g1> vs <g2>" after the repeated --de-contrast entries,
         // empty rows are skipped, and contrasts_file is cleared so downstream sees
         // one resolved list.

@@ -261,8 +261,7 @@ where
 /// Run `features2proteins`: the Rust pipeline is pure-compute. It writes the
 /// protein-matrix CSV and, when `--de-output` is set, one differential-expression
 /// result CSV per contrast. Plotting, the interactive HTML report, and the other
-/// visualization periphery now live in the Python wheel
-/// (`python/mokume/commands/`) and are no longer invoked from here.
+/// visualization commands are implemented in `rust/python/mokume/commands/`.
 fn dispatch_features_to_proteins(
     config: FeatureToProteinsConfig,
     pibaq_digest: Option<PibaqDigest>,

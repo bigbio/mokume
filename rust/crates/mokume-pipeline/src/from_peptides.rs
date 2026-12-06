@@ -1,12 +1,12 @@
 use crate::accessions::register_id;
-use crate::aggregation::{PibaqAggregation, ProteinFamily};
+use crate::aggregation::PibaqAggregation;
 use crate::pibaq::fasta::load_fasta_mw;
 use crate::{
     BTreeSet, BatchCorrectionConfig, DifferentialExpressionConfig, DirectLfqConfig, DirectLfqIon,
     FeatureToProteinsConfig, FilterConfig, HashMap, HashSet, ImputationConfig, InputConfig,
     IrsConfig, MaxLfqConfig, NormalizationConfig, OutputConfig, OutputFormat, PathBuf, PeptideId,
-    PibaqConfig, PibaqFamilyRows, PibaqSharedMode, ProteinId, QuantMethod, RatioConfig, Result,
-    RuntimeConfig, SampleId, StringIdRegistry, TmtConfig, direct_lfq_aligned, threading,
+    PibaqConfig, PibaqSharedMode, ProteinId, QuantMethod, RatioConfig, Result, RuntimeConfig,
+    SampleId, StringIdRegistry, TmtConfig, direct_lfq_aligned, threading,
 };
 
 /// One observed peptide measurement feeding [`run_lfq_from_peptides`]. Unlike the
@@ -33,10 +33,7 @@ pub struct LfqProteinIntensity {
     pub protein: String,
     /// Sample identifier.
     pub sample: String,
-    /// Linear protein intensity for this sample, always `> 0` (the zero/missing
-    /// entries DirectLFQ would emit are dropped to mirror Python's
-    /// `DirectLFQQuantification._parse_wide_output`, which keeps only
-    /// `Intensity > 0`).
+    /// Linear protein intensity for this sample, always `> 0`.
     pub intensity: f64,
 }
 
@@ -45,7 +42,7 @@ pub struct LfqProteinIntensity {
 /// ions), used by `quantify peptides2protein --quant-method directlfq`.
 /// `num_samples_quadratic` is DirectLFQ's global-stage knob (the
 /// directlfq default is 50). `None` retains the configured global pool. Only
-/// intensities `> 0` are returned, matching Python's `_parse_wide_output`.
+/// intensities `> 0` are returned.
 pub fn run_lfq_from_peptides_with_threads(
     observations: &[LfqPeptideObservation],
     min_nonan: usize,
@@ -167,9 +164,7 @@ fn rank_directlfq_observation_ions(
     }
 }
 
-/// FASTA-digest parameters for [`run_pibaq_from_peptides`], mirroring the piBAQ
-/// knobs the `peptides2protein` CLI exposes. The high-anchor threshold is fixed
-/// at 3 by the existing Rust piBAQ core, so it is not configurable here.
+/// FASTA-digest and piBAQ parameters for [`run_pibaq_from_peptides`].
 #[derive(Debug, Clone)]
 pub struct PibaqFromPeptidesParams {
     /// Protein database used to compute theoretical peptide counts.
@@ -182,14 +177,13 @@ pub struct PibaqFromPeptidesParams {
     pub min_shared: usize,
     /// Anchor threshold; if no member reaches it, shared signal is split equally.
     pub min_anchors: usize,
-    /// piBAQ "high anchor" threshold (Python `--high-anchor-threshold`). Only
-    /// affects the `EvidenceLevel` annotation, not the piBAQ values.
+    /// piBAQ `--high-anchor-threshold` affects only `EvidenceLevel`.
     pub high_anchor_threshold: usize,
     /// Optional YAML overrides for protein-family grouping.
     pub families_yaml: Option<PathBuf>,
     /// Digestion enzyme name registered in the runtime pyOpenMS catalog.
     pub enzyme: String,
-    /// Compute the TPA `MolecularWeight` + `TPA` columns (Python `--tpa`). When
+    /// Compute the `MolecularWeight` and `TPA` columns (`--tpa`). When
     /// `true`, every returned row carries `Some` molecular-weight and TPA
     /// values; when `false` those fields are `None` and the piBAQ path is
     /// unchanged.
@@ -226,8 +220,7 @@ pub struct PeptideObservation {
     pub intensity: f64,
 }
 
-/// One row of the piBAQ long-format result, matching the columns the Python
-/// `peptides_to_protein` writes (minus the optional TPA/ruler extras).
+/// One row of the piBAQ long-format result.
 #[derive(Debug, Clone)]
 pub struct PibaqProteinRow {
     /// Protein (family member) accession.
@@ -245,10 +238,10 @@ pub struct PibaqProteinRow {
     /// Number of members in the protein family.
     pub family_size: usize,
     /// TPA molecular weight (`Some` only when [`PibaqFromPeptidesParams::tpa`] is
-    /// set); the Python `MolecularWeight` column.
+    /// set).
     pub molecular_weight: Option<f64>,
     /// TPA value `NormIntensity / MolecularWeight` (`Some` only when
-    /// [`PibaqFromPeptidesParams::tpa`] is set); the Python `TPA` column.
+    /// [`PibaqFromPeptidesParams::tpa`] is set).
     pub tpa: Option<f64>,
 }
 
@@ -265,54 +258,17 @@ pub fn run_pibaq_from_peptides(
         aggregation.mw_map = Some(load_fasta_mw(&params.fasta)?);
     }
 
-    finalize_pibaq_observations(observations, aggregation, true)
-}
-
-/// Compute piBAQ from caller-provided theoretical mappings and protein families.
-///
-/// This is the in-memory counterpart of [`run_pibaq_from_peptides`]. It lets the
-/// Python compatibility API retain its DataFrame/group-column contract while
-/// sharing the same Rust allocation, denominator, evidence, and TPA core used by
-/// the file-oriented command.
-pub fn run_pibaq_from_mapping(
-    observations: &[PeptideObservation],
-    accession_peptides: HashMap<String, HashSet<String>>,
-    peptide_accessions: HashMap<String, HashSet<String>>,
-    families: Vec<(String, Vec<String>)>,
-    min_anchors: usize,
-    high_anchor_threshold: usize,
-    mw_map: Option<HashMap<String, f64>>,
-) -> Result<Vec<PibaqProteinRow>> {
-    let aggregation = PibaqAggregation {
-        accession_peptides,
-        peptide_accessions,
-        families: families
-            .into_iter()
-            .map(|(family_id, members)| ProteinFamily { family_id, members })
-            .collect(),
-        peptide_names: HashMap::new(),
-        observations: HashMap::new(),
-        min_anchors,
-        high_anchor_threshold,
-        mw_map,
-        digest_max_aa: None,
-        contaminant_twins: HashMap::new(),
-        shared_mode: PibaqSharedMode::Proportional,
-        family_rows: PibaqFamilyRows::None,
-        evidence_output: None,
-    };
-    finalize_pibaq_observations(observations, aggregation, false)
+    finalize_pibaq_observations(observations, aggregation)
 }
 
 fn finalize_pibaq_observations(
     observations: &[PeptideObservation],
     mut aggregation: PibaqAggregation,
-    positive_only: bool,
 ) -> Result<Vec<PibaqProteinRow>> {
     let mut samples = StringIdRegistry::<SampleId>::new();
     let mut peptides = StringIdRegistry::<PeptideId>::new();
     for observation in observations {
-        if !observation.intensity.is_finite() || (positive_only && observation.intensity <= 0.0) {
+        if !observation.intensity.is_finite() || observation.intensity <= 0.0 {
             continue;
         }
         let sample = register_id(&mut samples, &observation.sample, "sample")?;

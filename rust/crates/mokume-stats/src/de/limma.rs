@@ -1,33 +1,28 @@
 //! limma moderated t-test for two-group differential expression.
 //!
-//! This is a from-scratch port of mokume's `analysis/limma.py` (the
-//! empirical-Bayes moderated t-test, itself a Python reimplementation of R's
-//! limma) for the common case: a single two-condition contrast on a
-//! fully-observed (imputed) log2 protein x sample matrix. The pipeline arranges
-//! the matrix columns as group A followed by group B; [`run_limma`] returns one
-//! [`LimmaStats`] per testable protein.
+//! Follows Bioconductor limma for a single contrast on a log2 protein-by-sample
+//! matrix. Columns are ordered by group A then group B. [`run_limma`] returns
+//! one [`LimmaStats`] per testable protein.
 //!
 //! Steps mirror the reference operation-by-operation: cell-means least squares
 //! (`lmFit`), the `[1, -1]` contrast (`contrasts.fit`), empirical-Bayes
 //! variance moderation (`squeezeVar` via the legacy equal-df `fitFDist`), and
 //! the moderated t / two-sided p-value (`eBayes`). `AveExpr` is the per-protein
 //! row mean of the pre-contrast expression over finite cells (limma's
-//! `Amean = rowMeans(y)`), matching the Python reference; the `B == 0` quirk of
-//! the Python implementation is reproduced.
+//! `Amean = rowMeans(y)`).
 //!
 //! Missing values are supported per protein: [`GroupFit`] sums and counts only
 //! the finite cells of each group, so the per-protein residual df and unscaled
-//! standard error track the finite-sample OLS that mokume's `_lm_fit_with_na`
-//! performs (the cell-means design makes the OLS coefficients the group means
-//! and `sqrt(diag((X'X)^-1))` the `[1/sqrt(n_a), 1/sqrt(n_b)]` errors). When the
+//! standard error follow finite-sample OLS. The cell-means design gives the
+//! group means as coefficients and `[1/sqrt(n_a), 1/sqrt(n_b)]` as unscaled
+//! standard errors. When the
 //! residual df is the same for every tested protein (no missing values, or
 //! balanced missingness), `squeezeVar` uses the legacy equal-df `fitFDist`,
-//! which is oracle-verified and bit-identical to before. When missing values
-//! make the residual df vary across proteins, `squeezeVar` switches to the
-//! unequal-df1 maximum-likelihood `fitFDist` (`fitFDistUnequalDF1`), a faithful
-//! port of mokume's `_fit_f_dist_unequal_df1`: it maximises the marginal F
-//! likelihood over a reparameterised prior df using a bounded Brent minimizer
-//! that reproduces SciPy's `minimize_scalar(method="bounded")` step for step.
+//! as covered by the frozen reference below. When missing values make the
+//! residual df vary across proteins, `squeezeVar` switches to maximum-likelihood
+//! `fitFDistUnequalDF1`. It maximises the marginal F likelihood over a
+//! reparameterised prior df using the bounded Brent minimizer from SciPy's
+//! `minimize_scalar(method="bounded")`.
 
 use super::special::{tetragamma, trigamma};
 use super::student_t::student_t_sf;
@@ -219,8 +214,8 @@ impl GroupFit {
         };
         // contrasts.fit for [1, -1]: stdev_unscaled = sqrt(1/n_a + 1/n_b).
         let stdev_unscaled = (1.0 / count_a as f64 + 1.0 / count_b as f64).sqrt();
-        // AveExpr = row mean of the pre-contrast expression over finite cells
-        // (limma's `Amean = rowMeans(y)`), matching `np.nanmean(mat, axis=1)`.
+        // AveExpr is the row mean of the pre-contrast expression over finite
+        // cells, following limma's Amean.
         let ave_expr = (sum_a + sum_b) / (count_a + count_b) as f64;
         Some(Self {
             log2_fold_change: mean_a - mean_b,
@@ -304,13 +299,13 @@ fn finite_sum_count(values: &[f64]) -> (f64, usize) {
 }
 
 /// `squeezeVar`: empirical-Bayes posterior variances. Returns
-/// `(var_post, s2_prior, df_prior)`. Mirrors mokume's `_squeeze_var`: when more
+/// `(var_post, s2_prior, df_prior)`. When more
 /// than one residual df is present, variances at `df == 0` are zeroed, then the
 /// non-zero residual df decide the `fitFDist` branch. If every positive residual
 /// df is equal (the balanced two-group, no-missing case), the legacy equal-df
-/// `fitFDist` is used (oracle-verified, unchanged). Otherwise the unequal-df1
-/// maximum-likelihood `fitFDist` is used. Falls back to the `n < 3` shortcut of
-/// the reference.
+/// `fitFDist` is used. Otherwise the unequal-df1 maximum-likelihood `fitFDist`
+/// is used. With fewer than three variances, returns them as-is, with their
+/// median as the prior scale and zero prior degrees of freedom.
 pub(super) fn squeeze_var(variances: &[f64], df_residual: &[f64]) -> (Vec<f64>, f64, f64) {
     let n = variances.len();
     if n < 3 {
@@ -319,14 +314,14 @@ pub(super) fn squeeze_var(variances: &[f64], df_residual: &[f64]) -> (Vec<f64>, 
         return (variances.to_vec(), prior, 0.0);
     }
 
-    // Match `if len(df) > 1: var = np.where(df == 0, 0.0, var)`.
+    // Set variances with no residual degrees of freedom to zero.
     let variances = variances
         .iter()
         .zip(df_residual)
         .map(|(var, df)| if *df == 0.0 { 0.0 } else { *var })
         .collect::<Vec<_>>();
 
-    // `dfp = df[df > 0]; legacy = dfp.min() == dfp.max()`.
+    // Select the equal-df branch using only the positive residual df.
     let positive_df = df_residual
         .iter()
         .copied()
@@ -694,8 +689,8 @@ mod tests {
         );
     }
 
-    // Oracle from `conda run -n Bigbio python` on mokume's limma (6 proteins,
-    // 3 vs 3, log2 input). Expected statistics from the porting spec.
+    // Frozen statistics from the former Python limma implementation on the
+    // six-protein, 3-vs-3 log2 fixture.
     #[test]
     fn matches_mokume_limma_oracle() {
         let rows: Vec<Vec<f64>> = vec![
@@ -738,8 +733,8 @@ mod tests {
         }
     }
 
-    // Oracle from `conda run -n Bigbio python` on mokume's limma with NaN cells
-    // (8 proteins, 3 vs 3, log2 input). NaNs are scattered so the per-protein
+    // Frozen reference from the former Python limma implementation (eight
+    // proteins, 3 vs 3, log2 input). NaNs are scattered so the per-protein
     // residual df varies (df in {2, 3, 4}); this drives `squeezeVar` through the
     // unequal-df1 maximum likelihood `fitFDist` (bounded Brent optimiser) instead
     // of the legacy equal-df path. Per-protein log2FC / t / pvalue are checked

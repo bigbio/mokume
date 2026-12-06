@@ -31,7 +31,7 @@ The DirectLFQ knobs (``--threads`` / ``--directlfq-min-nonan``) are not forwarde
 reaches this command. TopN needs no knob at all -- its N is spelled in the
 method name (``top5``).
 
-Exit-code convention (see python/README.md):
+Exit-code convention:
     0   success
     1   a runtime/import failure (e.g. mokume not installed, bad enzyme)
     2   bad arguments (argparse)

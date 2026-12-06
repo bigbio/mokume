@@ -3,10 +3,7 @@ use mokume_core::{ProteinId, SampleId};
 
 use crate::support::{fill_missing_by_sample, finite_sample_values};
 
-/// Number of Gaussian components fitted per sample, matching the Python
-/// `impute_gms` default (`n_components = 2`). The method models each sample's
-/// observed log2 abundances as a two-component mixture and treats the
-/// lower-mean component as the missing-not-at-random (MNAR) tail.
+/// Number of Gaussian components fitted to each sample's observed abundances.
 const N_COMPONENTS: usize = 2;
 
 /// Regularization added to every component variance, mirroring scikit-learn's
@@ -23,32 +20,22 @@ const EM_MAX_ITER: usize = 100;
 
 /// GMS (Gaussian Mixture Sampling) imputation.
 ///
-/// Faithful port of `mokume.imputation.gms.impute_gms`. For each sample
-/// (column) the observed log2 values are modeled with a two-component Gaussian
-/// mixture; the lower-mean component approximates the MNAR distribution and its
-/// center `mu` is used to fill that sample's missing cells.
+/// For each sample (column), fit a two-component Gaussian mixture to the
+/// observed log2 values. Fill missing cells with the mean of the lower
+/// component, which approximates the missing-not-at-random distribution.
+/// Median-split initialization makes the EM fit and the fills deterministic.
 ///
-/// Determinism note: the fill is the center `mu` of the lower component (the
-/// expected value of a draw from it) rather than a random draw; the pure-Python
-/// `impute_gms` fills the same center. The mixture is fitted with a
-/// deterministic median-split initialization plus EM, so the same matrix always
-/// yields the same fills.
-///
-/// Fit fidelity (verified against scikit-learn `GaussianMixture(n_components=2,
-/// random_state=42)`): on real-scale columns (tens to hundreds of observations,
-/// uni- or bi-modal) this EM converges to the same lower-component `mu` as
-/// scikit-learn -- e.g. 40- and 60-point columns matched to 1e-10 and a
-/// 200-point column to 2.9e-5. On very small columns (3 observations, 2 present /
-/// 1 missing) scikit-learn's random k-means++ seeding and this median split can
-/// settle on different two-point splits, so `mu` collapses onto the minimum
-/// observation here while scikit-learn's lands higher; that small-sample band is
-/// what the golden `..._matches_stochastic_oracle_property` test pins.
+/// Fits were compared with scikit-learn's two-component GaussianMixture
+/// using `random_state=42`. The lower means agreed within 1e-10 on the
+/// 40- and 60-point examples and within 2.9e-5 on the 200-point example.
+/// On small columns, k-means++ seeding and a
+/// median split can converge to different fits. The three-observation
+/// golden fixture pins the lower mean to the smallest observation.
 ///
 /// Fallback: when a sample has fewer than `N_COMPONENTS + 1` observed values
 /// (too few to fit the mixture) the cell is filled with the mean of that
-/// sample's observed values. This branch is deterministic and matches Python
-/// exactly (`numpy.nanmean(observed)`). Values are in log2 space throughout, so
-/// this mean is the geometric mean once the pipeline applies `2**`.
+/// sample's observed log2 values. On the linear scale this is the geometric
+/// mean.
 ///
 /// Returns fills only for cells that are missing under `value_at`.
 pub(crate) fn gms_imputed_values<F>(
@@ -71,15 +58,12 @@ where
 
 /// Compute the fill value for a single sample from its observed log2 values.
 ///
-/// Mirrors the per-column branch in `impute_gms`: too few observations fall back
-/// to the mean; otherwise the lower-mean component of a two-component Gaussian
-/// mixture provides the center used as the deterministic fill.
+/// With too few observations to fit the mixture, use the observed mean.
 fn sample_fill(observed: &[f64]) -> Option<f64> {
     if observed.is_empty() {
         return None;
     }
     if observed.len() < N_COMPONENTS + 1 {
-        // Fallback path: identical to Python's `np.nanmean(observed)`.
         return mean_finite(observed).filter(|value| value.is_finite());
     }
     let (mu, _sigma) = lower_component(observed)?;
@@ -191,9 +175,8 @@ fn lower_component(observed: &[f64]) -> Option<(f64, f64)> {
 
     let lower = if means[0] <= means[1] { 0 } else { 1 };
     let mut sigma = variances[lower].max(0.0).sqrt();
-    // Mirror Python's sigma floor: a collapsed component is widened to 0.1 so a
-    // downstream draw would not be degenerate. The deterministic fill uses only
-    // `mu`, but the value is reported for parity and potential property checks.
+    // Report a standard deviation of 0.1 for a collapsed component.
+    // The deterministic fill uses only its mean.
     if sigma < 1e-10 {
         sigma = 0.1;
     }

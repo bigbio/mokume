@@ -139,8 +139,7 @@ pub(crate) fn detect_reference_samples(
     Ok(sorted_unique(samples.into_iter()))
 }
 
-/// Detect reference samples for ratio quantification, mirroring Python's
-/// `LoadingStage.load_for_ratio` priority:
+/// Detect reference samples for ratio quantification in priority order:
 ///   1. repeated `--irs-reference-sample`,
 ///   2. an explicitly changed reference regex,
 ///   3. `characteristics[pooled sample]` autodetection,
@@ -163,7 +162,7 @@ fn resolve_ratio_reference_samples(
     detect_reference_samples(raw, DEFAULT_REFERENCE_REGEX)
 }
 
-/// Reproduce Python's `detect_pooled_from_sdrf`: a sample is a reference channel
+/// An SDRF sample is a reference channel
 /// when its `characteristics[pooled sample]` value is `pooled` or begins with
 /// `SN=` (a pooled-member list). Returns an empty vector when the column is
 /// absent or no sample qualifies, so callers fall through to other detectors.

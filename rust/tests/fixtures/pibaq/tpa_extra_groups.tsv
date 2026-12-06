@@ -1,0 +1,5 @@
+ProteinName	SampleID	Condition	Fraction	NormIntensity	PiBAQ	FamilyId	EvidenceLevel	FamilySize	MolecularWeight	TPA
+A	S1	C1	F1	200	100	B	medium	2	50	4
+A	S1	C1	F2	500	250	B	medium	2	50	10
+B	S1	C1	F1	600	300	B	medium	2	25	24
+B	S1	C1	F2	500	250	B	medium	2	25	20

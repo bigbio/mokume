@@ -58,10 +58,8 @@ impl FeatureToProteinState {
         intensity_factors: Option<&IntensityFactors>,
         deferred: Option<&mut Vec<IngestRecord>>,
     ) -> Result<()> {
-        // ReplicateAgreementFilter degeneracy (Python `intensity.py:194-242` under
-        // the per-sample pipeline): `min_replicate_agreement > 1` drops every row
-        // because the per-sample `nunique(SampleID)` is always 1. No feature is
-        // ingested, so the output is header-only, matching Python.
+        // A replicate agreement threshold above one drops every feature
+        // because the filter runs on one sample at a time.
         if self.replicate_agreement_wipes_all {
             return Ok(());
         }
@@ -109,10 +107,9 @@ impl FeatureToProteinState {
         // The CV pre-pass keys groups by the name before the twin and
         // contaminant-member rewrites below.
         let cv_group = (!self.cv_dropped.is_empty()).then(|| protein_group.clone());
-        // Ingest-time contaminant removal mirrors Python's `ContaminantFilter`:
-        // match the parsed `protein_group` (uppercased, literal substring) against
-        // the filter pipeline's patterns. With no pipeline (or the default list)
-        // this falls back to `is_contaminant`, preserving the default parity.
+        // Screen the parsed protein-group name with the configured contaminant
+        // patterns using case-insensitive substring matching. Use the standard
+        // `is_contaminant` rule when the defaults are in effect.
         let contaminant_patterns: &[String] = self
             .peptide_filters
             .as_ref()
@@ -141,8 +138,7 @@ impl FeatureToProteinState {
             return None;
         }
         // Opt-in per-row preprocessing filters run after the load-time filters
-        // and before the per-`(protein, sample)` unique-peptide gate, matching
-        // Python's pipeline chain (intensity/peptide filters before MinPeptide).
+        // and before the per-`(protein, sample)` unique-peptide gate.
         if !self.passes_peptide_filter_pipeline(feature) {
             return None;
         }
@@ -157,9 +153,7 @@ impl FeatureToProteinState {
         sample_name: &str,
         cv_group: Option<String>,
     ) -> bool {
-        // Python applies Run-QC within a per-sample frame but groups its rows by
-        // `TechReplicate`. The pre-pass therefore rejects individual technical
-        // runs; other runs from the same sample must remain available.
+        // Run-QC rejects individual technical replicates within each sample.
         if !self.run_qc_excluded_runs.is_empty()
             && self.run_qc_excluded_runs.contains(&run_qc_key(
                 feature,
@@ -169,27 +163,18 @@ impl FeatureToProteinState {
         {
             return false;
         }
-        // CVThresholdFilter (Python `intensity.py:127-141`): drop every row of a
-        // `(sample, ProteinName, PeptideCanonical)` whose within-sample CV exceeds
-        // `cv_threshold`. The dropped set is precomputed over the raw,
-        // `min_unique`-gated intensities; Python runs CV *before* the quantile and
-        // before the per-row peptide filters (length/charge/modification/missed
-        // cleavage), so the CV input includes rows those later filters would drop
-        // -- the pre-pass mirrors that by buffering the same load-gated rows. Empty
-        // unless `cv_threshold` is set.
+        // Drop cells whose raw intensities exceed the within-sample CV cutoff.
+        // The pre-pass applies the `min_unique` gate and computes CV before
+        // quantile and per-row peptide filters.
         if cv_group.is_some_and(|group| {
             self.cv_dropped
                 .contains(&(sample_name.to_owned(), group, feature.sequence.clone()))
         }) {
             return false;
         }
-        // QuantileFilter (Python `intensity.py:296-297`): drop rows whose raw
-        // intensity is outside the per-sample `[lower, upper]` bounds (double-closed
-        // `>= && <=`). The bounds are precomputed over the `min_unique`-gated set;
-        // computing in f64 matches pandas, which upcasts the f32 column to f64 for
-        // `quantile` and the comparison. The export-time `min_unique` gate then
-        // re-counts canonicals on the survivors, reproducing the post-quantile
-        // MinPeptideFilter.
+        // Drop raw intensities outside the inclusive sample quantile bounds.
+        // The bounds use the `min_unique`-gated rows. The export gate counts
+        // canonical peptides again after filtering.
         if let Some(&(lower, upper)) = self.quantile_bounds.get(sample_name)
             && !(feature.intensity >= lower && feature.intensity <= upper)
         {
@@ -323,18 +308,14 @@ impl FeatureToProteinState {
     }
 
     /// Apply the opt-in `features2peptides` per-row preprocessing filters
-    /// (Python pipeline's per-feature filters: intensity floor, peptide length,
-    /// charge state, excluded modifications, missed cleavages). Returns `true`
-    /// when no pipeline is configured or the feature survives every filter. The
-    /// group-level filters (CV, run QC) are rejected upstream in
-    /// `validate_features_to_peptides_config`, so only per-row filters reach here.
+    /// for intensity, length, charge, modifications and missed cleavages.
+    /// Returns `true` when all active filters pass.
     fn passes_peptide_filter_pipeline(&self, feature: &QpxFeatureRecord) -> bool {
         let Some(config) = &self.peptide_filters else {
             return true;
         };
         // MinIntensityFilter: `remove_zero_intensity` forces a 1e-10 floor even
-        // when `min_intensity` is 0. Compared against the raw intensity, matching
-        // Python's filter on `NORM_INTENSITY` before feature normalization.
+        // when `min_intensity` is 0. Compare with the raw intensity.
         let min_intensity = filters::effective_min_intensity(
             config.intensity.min_intensity,
             config.intensity.remove_zero_intensity,
@@ -375,9 +356,7 @@ impl FeatureToProteinState {
         {
             return false;
         }
-        // SequencePatternFilter (peptide.py:415-418): drop canonical sequences
-        // matching any user regex. Patterns are pre-compiled in
-        // `excluded_sequence_regexes`; empty unless the pipeline sets them.
+        // Drop canonical sequences matching any compiled exclusion pattern.
         !filters::sequence_matches_excluded(&feature.sequence, &self.excluded_sequence_regexes)
     }
 }

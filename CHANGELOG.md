@@ -71,6 +71,9 @@ removed (see Removed).
   misspelled name dropped samples without a message. A measured sample without
   a plex (no `--irs-plex-column` value in any of its rows) is an error instead
   of being divided by a reference guessed from its name.
+- SDRF label cells such as `AC=MS:1002623;nt=TMT127N` match their channel by
+  the `NT=` name with the marker in any case, as `--irs-sdrf-value` does; a
+  lower-case `nt=` label did not match its channel before.
 - `--irs-sdrf-value` matches an ontology cell such as
   `NT=SILAC light;AC=PRIDE:0000326` on its `NT=` name, for IRS and `ratio`.
   When no requested value matches a row, the error lists the column's values.

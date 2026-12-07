@@ -668,7 +668,7 @@
   <span class="md-ellipsis">
     
   
-    Rust Wheel
+    CLI & Python Interfaces
   
 
     
@@ -1793,7 +1793,7 @@
   <span class="md-ellipsis">
     
   
-    Python API (wheel)
+    Python API
   
 
     
@@ -1901,7 +1901,7 @@ DE methods — <code>limma</code>, <code>deqms</code>, <code>proda</code>, <code
 <code>auto</code> (pick a method from the data shape) — reachable from three surfaces:</p>
 <ul>
 <li>the kernel's <code>mokume quantify features2proteins</code> DE flags (single-sourced Rust);</li>
-<li>the wheel's matrix-level <code>mokume.differential_expression</code> call, which runs the
+<li>the matrix-level <code>mokume.differential_expression</code> Python call, which runs the
   same Rust methods on an in-memory protein matrix;</li>
 <li>the Mokume Plugin, which binds traceable evidence and evaluates bounded
   preprocessing + DE candidates through the Rust kernel.</li>
@@ -1910,7 +1910,7 @@ DE methods — <code>limma</code>, <code>deqms</code>, <code>proda</code>, <code
 <p>The kernel quantifies, then runs DE per contrast and writes one CSV per contrast
 (named from <code>--de-output</code>). A contrast is written <code>GroupA vs GroupB</code> (or
 <code>GroupA-GroupB</code>); the group names must be <strong>conditions that appear in your SDRF</strong>.</p>
-<div class="tabbed-set tabbed-alternate" data-tabs="1:2"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio" /><input id="__tabbed_1_2" name="__tabbed_1" type="radio" /><div class="tabbed-labels"><label for="__tabbed_1_1">CLI</label><label for="__tabbed_1_2">Python (wheel)</label></div>
+<div class="tabbed-set tabbed-alternate" data-tabs="1:2"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio" /><input id="__tabbed_1_2" name="__tabbed_1" type="radio" /><div class="tabbed-labels"><label for="__tabbed_1_1">CLI</label><label for="__tabbed_1_2">Python</label></div>
 <div class="tabbed-content">
 <div class="tabbed-block">
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="c1"># One inline contrast, limma, one result CSV per contrast</span>
@@ -1987,7 +1987,7 @@ for the full column reference.</p>
 protein matrix, so you control the sample-to-condition mapping. The matrix holds
 linear intensities, one row per protein; the first <code>n_a</code> columns are group A
 and the next <code>n_b</code> columns are group B. This runs fully against the fixture.</p>
-<div class="tabbed-set tabbed-alternate" data-tabs="2:1"><input checked="checked" id="__tabbed_2_1" name="__tabbed_2" type="radio" /><div class="tabbed-labels"><label for="__tabbed_2_1">Python (wheel)</label></div>
+<div class="tabbed-set tabbed-alternate" data-tabs="2:1"><input checked="checked" id="__tabbed_2_1" name="__tabbed_2" type="radio" /><div class="tabbed-labels"><label for="__tabbed_2_1">Python</label></div>
 <div class="tabbed-content">
 <div class="tabbed-block">
 <div class="language-python highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">mokume</span>

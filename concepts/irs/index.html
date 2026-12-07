@@ -668,7 +668,7 @@
   <span class="md-ellipsis">
     
   
-    Rust Wheel
+    CLI & Python Interfaces
   
 
     
@@ -1060,10 +1060,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#python-wheel" class="md-nav__link">
+  <a href="#python" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Python (wheel)
+        Python
       
     </span>
   </a>
@@ -1865,7 +1865,7 @@
   <span class="md-ellipsis">
     
   
-    Python API (wheel)
+    Python API
   
 
     
@@ -2079,7 +2079,7 @@ is found while the data files split the channels into several groups.</p>
 </span><span id="__span-0-14"><a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a><span class="w">    </span>-p<span class="w"> </span>data.parquet<span class="w"> </span>-o<span class="w"> </span>proteins.csv<span class="w"> </span>-s<span class="w"> </span>experiment.sdrf.tsv<span class="w"> </span><span class="se">\</span>
 </span><span id="__span-0-15"><a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a><span class="w">    </span>--irs<span class="w"> </span>--irs-reference-regex<span class="w"> </span><span class="s2">"pool|bridge|control"</span>
 </span></code></pre></div>
-<h3 id="python-wheel">Python (wheel)<a class="headerlink" href="#python-wheel" title="Anchor link to this section">&para;</a></h3>
+<h3 id="python">Python<a class="headerlink" href="#python" title="Anchor link to this section">&para;</a></h3>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">mokume</span>
 </span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>
 </span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="c1"># Auto-detect references and plexes from the SDRF</span>
@@ -2101,8 +2101,8 @@ is found while the data files split the channels into several groups.</p>
 </span><span id="__span-1-19"><a id="__codelineno-1-19" name="__codelineno-1-19" href="#__codelineno-1-19"></a>    <span class="n">irs_reference_sample</span><span class="o">=</span><span class="p">[</span><span class="s2">"p1_11"</span><span class="p">,</span> <span class="s2">"p2_11"</span><span class="p">],</span>
 </span><span id="__span-1-20"><a id="__codelineno-1-20" name="__codelineno-1-20" href="#__codelineno-1-20"></a><span class="p">)</span>
 </span></code></pre></div>
-<p>Reference and plex detection happen inside the kernel from the SDRF — the wheel
-never recomputes them.</p>
+<p>Reference and plex detection happen inside the Rust kernel from the SDRF — the
+Python wrapper passes the flags through without recomputing them.</p>
 <div class="admonition note">
 <p class="admonition-title">Channel-based IRS</p>
 <p>The SDRF-driven multi-plex IRS described here runs in <code>features2proteins</code>.

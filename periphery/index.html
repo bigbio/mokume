@@ -668,7 +668,7 @@
   <span class="md-ellipsis">
     
   
-    Rust Wheel
+    CLI & Python Interfaces
   
 
     
@@ -1713,7 +1713,7 @@
   <span class="md-ellipsis">
     
   
-    Python API (wheel)
+    Python API
   
 
     
@@ -1816,14 +1816,12 @@
 
 
 <h1 id="python-periphery">Python Periphery<a class="headerlink" href="#python-periphery" title="Anchor link to this section">&para;</a></h1>
-<p>The periphery is the Python half of the toolkit: plotting, tissue maps,
-interactive reports, the piBAQ QC report, and the QC / comparison reports.
-It lives in
-<code>rust/python/mokume/commands/</code> (plus <code>rust/python/mokume/reports/</code>,
-<code>rust/python/mokume/plotting/</code> and <code>rust/python/mokume/tissuemap/</code>) and is
-reached <strong>only</strong> through the
-<code>pip install mokume</code> wheel. The Rust compute extension does not import this
-periphery.</p>
+<p>The periphery is the Python presentation and atlas layer of the toolkit:
+plotting, tissue maps, interactive reports, the piBAQ QC report, and the QC /
+comparison reports. It lives in <code>rust/python/mokume/commands/</code> (plus
+<code>rust/python/mokume/reports/</code>, <code>rust/python/mokume/plotting/</code> and
+<code>rust/python/mokume/tissuemap/</code>). The Rust compute extension does not import
+this periphery.</p>
 <h2 id="reporting-reads-kernel-output">Reporting reads kernel output<a class="headerlink" href="#reporting-reads-kernel-output" title="Anchor link to this section">&para;</a></h2>
 <p>Plotting, QC, and reporting commands consume tables the <strong>kernel</strong> wrote without
 re-running kernel-supported computation. TissueMap instead derives its
@@ -1887,7 +1885,7 @@ libraries. Install just the extra for the command you run.</p>
 pyOpenMS-backed FASTA digestion is part of the base piBAQ capability.</p>
 <h2 id="cli-and-python-entry-points">CLI and Python entry points<a class="headerlink" href="#cli-and-python-entry-points" title="Anchor link to this section">&para;</a></h2>
 <p>The public plotting, report, and TissueMap workflows are available directly
-from the wheel console command:</p>
+from the <code>mokume</code> console command:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>mokume<span class="w"> </span>plot<span class="w"> </span>tsne<span class="w"> </span>--input<span class="w"> </span>./proteins<span class="w"> </span>--pattern<span class="w"> </span>proteins.tsv<span class="w"> </span>--output<span class="w"> </span>tsne.pdf
 </span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>mokume<span class="w"> </span>tissuemap<span class="w"> </span>--input<span class="w"> </span>./data<span class="w"> </span>--outdir<span class="w"> </span>./out
 </span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>mokume<span class="w"> </span>plot<span class="w"> </span>de<span class="w"> </span>--help

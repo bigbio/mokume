@@ -29,7 +29,7 @@
     
     
       
-        <title>Python API (wheel) - mokume</title>
+        <title>Python API - mokume</title>
       
     
     
@@ -181,7 +181,7 @@
         <div class="md-header__topic" data-md-component="header-topic">
           <span class="md-ellipsis">
             
-              Python API (wheel)
+              Python API
             
           </span>
         </div>
@@ -668,7 +668,7 @@
   <span class="md-ellipsis">
     
   
-    Rust Wheel
+    CLI & Python Interfaces
   
 
     
@@ -1722,7 +1722,7 @@
   <span class="md-ellipsis">
     
   
-    Python API (wheel)
+    Python API
   
 
     
@@ -1740,7 +1740,7 @@
   <span class="md-ellipsis">
     
   
-    Python API (wheel)
+    Python API
   
 
     
@@ -1974,12 +1974,12 @@
 
 
 <h1 id="python-api">Python API<a class="headerlink" href="#python-api" title="Anchor link to this section">&para;</a></h1>
-<p><code>pip install mokume</code> gives you a thin Python wheel over the Rust compute
+<p><code>pip install mokume</code> provides a Python API over the compiled Rust compute
 kernel, in the PyO3/maturin layout used by projects such as polars and
-pydantic-core (Python imports a compiled Rust extension). Its
-kernel-supported compute runs in-process through the <code>mokume._mokume</code> extension;
-plotting and reporting read the kernel's tables, and TissueMap derives
-downstream atlas outputs from QPX data.</p>
+pydantic-core (Python imports the compiled <code>mokume._mokume</code> extension). All
+compute stages run in-process in Rust; plotting and reporting read the kernel's
+tables, and TissueMap derives downstream atlas outputs from QPX data (calling
+the Rust kernel for ComBat and imputation).</p>
 <p>The package has two layers:</p>
 <ul>
 <li><strong>Compute wrappers</strong> — full commands such as <code>mokume.features2proteins(...)</code>

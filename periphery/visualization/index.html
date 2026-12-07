@@ -668,7 +668,7 @@
   <span class="md-ellipsis">
     
   
-    Rust Wheel
+    CLI & Python Interfaces
   
 
     
@@ -1848,7 +1848,7 @@
   <span class="md-ellipsis">
     
   
-    Python API (wheel)
+    Python API
   
 
     
@@ -1951,7 +1951,7 @@
 
 
 <h1 id="visualization-reports">Visualization &amp; Reports<a class="headerlink" href="#visualization-reports" title="Anchor link to this section">&para;</a></h1>
-<p>mokume's plotting and reporting live in the Python periphery of the wheel: static
+<p>mokume's plotting and reporting live in the Python periphery: static
 plots (matplotlib/seaborn) and interactive HTML reports (plotly) for quality
 control and differential expression analysis. The Rust kernel is pure compute —
 it writes the protein matrix and the per-contrast DE result CSVs, and the
@@ -1960,8 +1960,8 @@ plots always match the cells in the kernel output (the periphery never
 recomputes the numbers).</p>
 <div class="admonition note">
 <p class="admonition-title">Analysis extra</p>
-<p>Plotting and reports are exposed by the wheel's unified CLI but remain
-implemented in its Python periphery. Install the shared analysis extra:
+<p>Plotting and reports are exposed by the unified <code>mokume</code> CLI and implemented
+in the Python periphery. Install the shared analysis extra:
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"mokume[analysis]"</span><span class="w">  </span><span class="c1"># plots, reports, QC, and workflow comparison</span>
 </span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"mokume[all]"</span><span class="w">       </span><span class="c1"># every optional capability</span>
 </span></code></pre></div></p>
@@ -2199,8 +2199,8 @@ a <code>protein_matrix</code> CSV path (plus optional <code>de_results</code>, <
 </ul>
 <h2 id="t-sne-visualization-command">t-SNE Visualization Command<a class="headerlink" href="#t-sne-visualization-command" title="Anchor link to this section">&para;</a></h2>
 <p>A standalone periphery command for t-SNE visualization from a folder of protein
-files (<code>analysis</code> extra). It is exposed by the wheel CLI while remaining outside
-the Rust compute kernel:</p>
+files (<code>analysis</code> extra). It is exposed by the <code>mokume</code> CLI while remaining
+outside the Rust compute kernel:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>mokume<span class="w"> </span>plot<span class="w"> </span>tsne<span class="w"> </span><span class="se">\</span>
 </span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="w">    </span>--input<span class="w"> </span>protein_folder/<span class="w"> </span><span class="se">\</span>
 </span><span id="__span-9-3"><a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="w">    </span>--pattern<span class="w"> </span>proteins.tsv<span class="w"> </span><span class="se">\</span>

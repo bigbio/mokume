@@ -668,7 +668,7 @@
   <span class="md-ellipsis">
     
   
-    Rust Wheel
+    CLI & Python Interfaces
   
 
     
@@ -1954,7 +1954,7 @@
   <span class="md-ellipsis">
     
   
-    Python API (wheel)
+    Python API
   
 
     
@@ -2063,10 +2063,10 @@ absent below the detection limit (<strong>MNAR</strong> — missing not at rando
 detection was stochastic / instrument-dependent (<strong>MAR</strong> / <strong>MCAR</strong>).
 Different downstream analyses (PCA, batch correction, DE) tolerate
 missingness very differently, so imputation is often required.</p>
-<p>mokume runs imputation in the native Rust kernel <strong>after</strong> coverage
-filtering and <strong>before</strong> batch correction in the <code>features2proteins</code>
-pipeline (selecting <code>--impute-method</code> enables it), plus a wheel-only standalone helper
-<code>mokume.impute</code> for the methods the kernel does not reproduce.</p>
+<p>mokume runs all imputation methods in the native Rust kernel <strong>after</strong> coverage
+filtering and <strong>before</strong> batch correction in the <code>features2proteins</code> pipeline
+(selecting <code>--impute-method</code> enables it), as well as through standalone Python
+helpers (<code>mokume.impute_matrix</code> and <code>mokume.impute</code>).</p>
 <h2 id="pipeline-position">Pipeline Position<a class="headerlink" href="#pipeline-position" title="Anchor link to this section">&para;</a></h2>
 <div class="language-text highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>LoadingStage → QuantificationStage → IRS → coverage filter
 </span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>             → ImputationStage → BatchCorrection → DE
@@ -2074,8 +2074,8 @@ pipeline (selecting <code>--impute-method</code> enables it), plus a wheel-only 
 <p>Linear protein intensities are converted to <strong>log2 space</strong> before
 imputation and back to linear space afterwards. This is essential for
 censored-aware methods (MinProb / MinDet / QRILC) which assume log-normal
-intensities. The Rust <code>features2proteins</code> imputes the already-log2 <code>abd</code>
-matrix as it is and rejects imputation for <code>ratio</code>.</p>
+intensities. <code>features2proteins</code> imputes the already-log2 <code>abd</code> matrix as it is
+and rejects imputation for <code>ratio</code>.</p>
 <h2 id="method-categories">Method Categories<a class="headerlink" href="#method-categories" title="Anchor link to this section">&para;</a></h2>
 <table>
 <thead>
@@ -2086,6 +2086,11 @@ matrix as it is and rejects imputation for <code>ratio</code>.</p>
 </tr>
 </thead>
 <tbody>
+<tr>
+<td><strong>Simple</strong></td>
+<td><code>mean</code>, <code>median</code>, <code>most_frequent</code>, <code>zero</code></td>
+<td>Sample-wise summary or constant fill</td>
+</tr>
 <tr>
 <td><strong>Censored / MNAR</strong></td>
 <td><code>minprob</code>, <code>mindet</code>, <code>qrilc</code></td>
@@ -2136,8 +2141,9 @@ fitted SD and <code>--impute-seed</code> fixes the draws.</p>
 </span></code></pre></div>
 <h2 id="local-similarity-methods">Local-Similarity Methods<a class="headerlink" href="#local-similarity-methods" title="Anchor link to this section">&para;</a></h2>
 <h3 id="knn">KNN<a class="headerlink" href="#knn" title="Anchor link to this section">&para;</a></h3>
-<p><code>sklearn.impute.KNNImputer</code> with <code>nan_euclidean</code> distance. Works on
-per-protein vectors across samples; suitable when proteins co-vary.</p>
+<p>Runs natively in the Rust kernel, following <code>sklearn.impute.KNNImputer</code> with
+uniform <code>nan_euclidean</code> distance. Works on per-protein vectors across samples;
+suitable when proteins co-vary.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>mokume<span class="w"> </span>quantify<span class="w"> </span>features2proteins<span class="w"> </span>-p<span class="w"> </span>data.parquet<span class="w"> </span>-o<span class="w"> </span>out.csv<span class="w"> </span><span class="se">\</span>
 </span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="w">    </span>--impute-method<span class="w"> </span>knn<span class="w"> </span>--impute-n-neighbors<span class="w"> </span><span class="m">5</span>
 </span></code></pre></div>
@@ -2191,7 +2197,7 @@ regression to resist outliers. Both run natively in the Rust kernel.</p>
 <li><strong>Single-cell proteomics</strong>: <code>knn</code></li>
 </ul>
 <h2 id="standalone-api">Standalone API<a class="headerlink" href="#standalone-api" title="Anchor link to this section">&para;</a></h2>
-<p>The wheel runs the same methods outside the pipeline: <code>mokume.impute_matrix</code>
+<p>mokume runs the same Rust methods outside the pipeline: <code>mokume.impute_matrix</code>
 takes a row-major linear-intensity matrix, and <code>mokume.impute</code> takes a wide
 protein matrix CSV (or DataFrame) and returns a DataFrame:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">mokume</span>

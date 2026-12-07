@@ -779,7 +779,7 @@
   <span class="md-ellipsis">
     
   
-    Rust Wheel
+    CLI & Python Interfaces
   
 
     
@@ -1821,7 +1821,7 @@
   <span class="md-ellipsis">
     
   
-    Python API (wheel)
+    Python API
   
 
     
@@ -1933,19 +1933,17 @@
 pure-Python release, whose <code>maxlfq</code> is a DirectLFQ-style trace alignment
 rather than the MaxLFQ solver. Install 0.2.0 <a href="#from-source">from source</a>.</p>
 </div>
-<p><code>mokume</code> installs the compiled <code>mokume._mokume</code> extension, its Python API and
-periphery, and the <code>mokume</code> console command.</p>
-<p><code>pip install mokume</code> gives you the Rust compute kernel (the compiled
-<code>mokume._mokume</code> extension), the thin Python API that drives it in-process, and
-pyOpenMS. The base dependency supplies the runtime protease catalog and FASTA
-digestion for both piBAQ commands; pyOpenMS itself depends on numpy, pandas, and
-matplotlib. Extras select the additional Python stacks needed by each Mokume
-periphery command.</p>
+<p><code>pip install mokume</code> installs the compiled Rust compute kernel
+(<code>mokume._mokume</code>), its Python API and periphery, the <code>mokume</code> console command,
+and pyOpenMS. The base pyOpenMS dependency supplies the runtime protease catalog
+and FASTA digestion for both piBAQ commands (and brings numpy, pandas, and
+matplotlib). Extras select the additional Python stacks needed by each periphery
+command.</p>
 <div class="admonition note">
 <p class="admonition-title">Console command</p>
-<p>The wheel installs one <code>mokume</code> console command. Its root help lists the
+<p>The package installs one <code>mokume</code> console command. Its root help lists the
 <code>quantify</code> command group, standalone batch correction, and the optional
-Python periphery workflows supplied by the installed wheel.</p>
+Python periphery workflows.</p>
 </div>
 <h3 id="optional-extras">Optional Extras<a class="headerlink" href="#optional-extras" title="Anchor link to this section">&para;</a></h3>
 <p>mokume uses optional dependencies for the periphery commands:</p>
@@ -1991,9 +1989,9 @@ Python periphery. The maturin project lives in <code>rust/</code>:</p>
 <p>The build needs the Rust toolchain that <code>rust/rust-toolchain.toml</code> pins
 (1.100.0; rustup installs it on first use) and CMake, which builds the bundled
 HDF5 library.</p>
-<p>For a development checkout of the Rust wheel, build the extension in place with
-<code>maturin develop</code> run from <code>rust/</code>; the periphery is plain Python and needs no
-separate build step.</p>
+<p>For a development checkout, build the extension in place with <code>maturin develop</code>
+run from <code>rust/</code>; the periphery is plain Python and needs no separate build
+step.</p>
 <h2 id="using-conda">Using Conda<a class="headerlink" href="#using-conda" title="Anchor link to this section">&para;</a></h2>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>mamba<span class="w"> </span>env<span class="w"> </span>create<span class="w"> </span>-f<span class="w"> </span>rust/environment.yaml
 </span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>conda<span class="w"> </span>activate<span class="w"> </span>mokume
@@ -2012,12 +2010,14 @@ separate build step.</p>
   numpy, pandas, and matplotlib</li>
 <li>Periphery extras select additional packages such as scipy, scikit-learn,
   pyarrow, plotly, scanpy, and friends for the commands that need them</li>
-<li>The quantification methods (DirectLFQ, MaxLFQ, piBAQ), ComBat batch correction,
-  DE methods (limma, DEqMS, proDA, LimROTS, ROTS), and the imputation methods
-  run in the <strong>native Rust kernel</strong> — no R or rpy2 required. ComBat is
-  checked against Bioconductor sva 3.58.0</li>
+<li>The quantification methods (DirectLFQ, MaxLFQ, piBAQ, TopN, Sum, Median,
+  Ratio, <code>vref-median</code>, ABD, count methods), ComBat batch correction, DE methods
+  (limma, DEqMS, proDA, LimROTS, ROTS), and all 14 imputation methods run in the
+  <strong>native Rust kernel</strong> — no R or rpy2 required. ComBat is checked against
+  Bioconductor sva 3.58.0</li>
 <li>The Mokume Plugin requires an agent host plus <code>mokume[plugin]</code>; its bundled
-  stdio MCP server is started by the host and calls the local Rust-backed wheel</li>
+  stdio MCP server is started by the host and calls mokume's Rust-backed matrix
+  APIs</li>
 </ul>
 
 

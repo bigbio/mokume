@@ -668,7 +668,7 @@
   <span class="md-ellipsis">
     
   
-    Rust Wheel
+    CLI & Python Interfaces
   
 
     
@@ -1859,7 +1859,7 @@
   <span class="md-ellipsis">
     
   
-    Python API (wheel)
+    Python API
   
 
     
@@ -1962,15 +1962,16 @@
 
 
 <h1 id="tissuemap-tissue-proteome-atlas">tissuemap: Tissue Proteome Atlas<a class="headerlink" href="#tissuemap-tissue-proteome-atlas" title="Anchor link to this section">&para;</a></h1>
-<p><code>tissuemap</code> is a Python periphery command in the mokume wheel. It builds a
-per-dataset tissue proteome atlas from QPX parquet outputs. It is intended for
-atlas-style tissue exploration and tissue-specificity scoring, not for standard
-protein quantification from a single experiment.</p>
+<p><code>tissuemap</code> is a Python periphery command in mokume. It builds a per-dataset
+tissue proteome atlas from QPX parquet outputs, calling the Rust kernel for
+ComBat batch correction and imputation. It is intended for atlas-style tissue
+exploration and tissue-specificity scoring, not for standard protein
+quantification from a single experiment.</p>
 <div class="admonition note">
 <p class="admonition-title">Python periphery command</p>
-<p><code>mokume tissuemap</code> is exposed by the wheel's unified CLI, but it is not a
-Rust-native compute command. It dispatches to the Python periphery and
-requires the <code>tissuemap</code> extra:
+<p><code>mokume tissuemap</code> is exposed by the unified <code>mokume</code> CLI and orchestrates
+its downstream workflow in Python (using the Rust kernel for ComBat and
+imputation). It requires the <code>tissuemap</code> extra:
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"mokume[tissuemap]"</span>
 </span></code></pre></div></p>
 </div>

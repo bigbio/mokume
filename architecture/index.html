@@ -696,10 +696,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#the-rust-wheel" class="md-nav__link">
+  <a href="#package-architecture" class="md-nav__link">
     <span class="md-ellipsis">
       
-        The Rust wheel
+        Package architecture
       
     </span>
   </a>
@@ -762,7 +762,7 @@
   <span class="md-ellipsis">
     
   
-    Rust Wheel
+    CLI & Python Interfaces
   
 
     
@@ -1804,7 +1804,7 @@
   <span class="md-ellipsis">
     
   
-    Python API (wheel)
+    Python API
   
 
     
@@ -1914,7 +1914,7 @@ command, and the Python periphery. It does not ship a separate Rust executable.<
 Plotting, interactive reports, and piBAQ QC read the tables the kernel writes;
 TissueMap derives a downstream atlas from QPX outputs. These periphery paths are
 documented separately below.</p>
-<h2 id="the-rust-wheel">The Rust wheel<a class="headerlink" href="#the-rust-wheel" title="Anchor link to this section">&para;</a></h2>
+<h2 id="package-architecture">Package architecture<a class="headerlink" href="#package-architecture" title="Anchor link to this section">&para;</a></h2>
 <pre class="mermaid"><code>flowchart TB
     subgraph rust["Rust compute kernel (crates/)"]
         crates["mokume-pipeline / mokume-core&lt;br/&gt;quantification · normalization · imputation&lt;br/&gt;differential expression · ComBat batch correction"]
@@ -1962,9 +1962,8 @@ imports a compiled Rust extension rather than driving an external program.</p>
 all reach the same Rust code.</p>
 </div>
 <h2 id="rust-native-compute-and-the-python-periphery">Rust-native compute and the Python periphery<a class="headerlink" href="#rust-native-compute-and-the-python-periphery" title="Anchor link to this section">&para;</a></h2>
-<p>The periphery lives in <code>rust/python/mokume/commands/</code> and is reached <strong>only</strong>
-through the wheel. Its public workflows are available from both the unified CLI
-and Python API:</p>
+<p>The periphery lives in <code>rust/python/mokume/commands/</code>. Its public workflows are
+available from both the unified CLI and Python API:</p>
 <ul>
 <li><code>mokume plot tsne</code>, <code>mokume plot pca</code>, <code>mokume plot de</code>, <code>mokume interactive-report</code> —
   plots and the HTML report built from the <code>features2proteins</code> matrix / DE CSVs.</li>
@@ -1975,7 +1974,7 @@ and Python API:</p>
 <p>Plotting and reporting render kernel tables without re-running the
 kernel-supported computation. TissueMap performs its documented downstream
 analysis and calls the Rust kernel for imputation and ComBat (see
-<a href="../rust-wheel/">Rust Wheel</a> and <a href="../periphery/">Python Periphery</a>).</p>
+<a href="../rust-wheel/">CLI &amp; Python Interfaces</a> and <a href="../periphery/">Python Periphery</a>).</p>
 <p>piBAQ is a deliberate cross-language path within the base wheel: Python reads the
 installed pyOpenMS <code>ProteaseDB</code> and digests the FASTA, PyO3 transfers the complete
 protein-to-theoretical-peptide map, and Rust performs family discovery,
@@ -1987,8 +1986,8 @@ the runtime digest is traceable.</p>
 <p>Agentic recommendation is shipped as an installable host plugin under
 <code>plugins/mokume/</code>. The bundle contains one skill, automatic local MCP
 configuration, and a committed knowledge snapshot. Its MCP process is provided
-by <code>mokume[plugin]</code> in the default Rust-backed wheel. This path uses the model
-and credentials already owned by Codex or Claude Code.</p>
+by <code>mokume[plugin]</code>. This path uses the model and credentials already owned by
+Codex or Claude Code.</p>
 <p>The host model reads the skill and calls <code>mokume.inspect_dataset</code> with a
 two-condition contrast to receive a contrast-scoped typed profile, deterministic
 diagnostics, compatible evidence, and a bounded generation contract. It returns
@@ -2055,13 +2054,13 @@ than an executable search axis.</p>
         
         
           
-          <a href="../rust-wheel/" class="md-footer__link md-footer__link--next" aria-label="Next: Rust Wheel">
+          <a href="../rust-wheel/" class="md-footer__link md-footer__link--next" aria-label="Next: CLI &amp; Python Interfaces">
             <div class="md-footer__title">
               <span class="md-footer__direction">
                 Next
               </span>
               <div class="md-ellipsis">
-                Rust Wheel
+                CLI & Python Interfaces
               </div>
             </div>
             <div class="md-footer__button md-icon">

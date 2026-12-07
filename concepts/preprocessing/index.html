@@ -668,7 +668,7 @@
   <span class="md-ellipsis">
     
   
-    Rust Wheel
+    CLI & Python Interfaces
   
 
     
@@ -1116,10 +1116,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#python-wheel" class="md-nav__link">
+  <a href="#python" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Python (wheel)
+        Python
       
     </span>
   </a>
@@ -1893,7 +1893,7 @@
   <span class="md-ellipsis">
     
   
-    Python API (wheel)
+    Python API
   
 
     
@@ -2148,13 +2148,13 @@
 <p class="admonition-title">Group-level filter support</p>
 <p>The per-row filters (min-intensity floor, peptide length, charge states,
 excluded modifications, missed cleavages) and the per-<code>(protein, sample)</code>
-unique-peptide gate are wired and oracle-locked in the Rust kernel. Among the
+unique-peptide gate run in the Rust kernel. Among the
 <strong>group-level</strong> filters, CV threshold, quantile outlier removal, and the
 run-QC checks (min-features, min-total-intensity, min-proteins and missing
 rate) are implemented via a technical-run pre-pass. Missing rate is the absent
 fraction of the complete distinct <code>(protein, peptide)</code> universe among the
-surviving runs in each sample. Replicate agreement reproduces the Python
-per-sample behaviour. Settings that cannot be evaluated from QPX streaming
+surviving runs in each sample. Replicate agreement is evaluated within one
+sample, so a threshold above 1 empties the output. Settings that cannot be evaluated from QPX streaming
 input (sample correlation, search score, and coverage) are rejected when active.
 Unknown YAML/JSON keys and unsupported razor handling are also rejected.</p>
 </div>
@@ -2213,9 +2213,9 @@ Unknown YAML/JSON keys and unsupported razor handling are also rejected.</p>
 QPX <code>peptide_qvalue</code> and <code>pg_global_qvalue</code> fields; requesting a threshold when
 the corresponding field is absent or entirely null fails before output is
 written.</p>
-<h3 id="python-wheel">Python (wheel)<a class="headerlink" href="#python-wheel" title="Anchor link to this section">&para;</a></h3>
-<p>The filter config is built and applied entirely inside the kernel; the wheel
-wrapper passes the same flags as the CLI:</p>
+<h3 id="python">Python<a class="headerlink" href="#python" title="Anchor link to this section">&para;</a></h3>
+<p>The filter config is built and applied entirely inside the Rust kernel; the
+Python wrapper passes the same flags as the CLI:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">mokume</span>
 </span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>
 </span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="c1"># Generate an example config</span>
@@ -2235,7 +2235,7 @@ wrapper passes the same flags as the CLI:</p>
 translates to repeated <code>--filter-charge-state</code> and
 <code>--filter-exclude-modification</code> flags.</p>
 <h2 id="pre-configured-templates">Pre-configured Templates<a class="headerlink" href="#pre-configured-templates" title="Anchor link to this section">&para;</a></h2>
-<p>mokume includes templates for common scenarios in <code>tests/example/filters/</code>:</p>
+<p>mokume includes templates for common scenarios in <code>rust/tests/example/filters/</code>:</p>
 <table>
 <thead>
 <tr>

@@ -29,7 +29,7 @@
     
     
       
-        <title>Rust Wheel - mokume</title>
+        <title>CLI & Python Interfaces - mokume</title>
       
     
     
@@ -145,7 +145,7 @@
     <div data-md-component="skip">
       
         
-        <a href="#rust-wheel" class="md-skip">
+        <a href="#cli-and-python-interfaces" class="md-skip">
           Skip to content
         </a>
       
@@ -181,7 +181,7 @@
         <div class="md-header__topic" data-md-component="header-topic">
           <span class="md-ellipsis">
             
-              Rust Wheel
+              CLI & Python Interfaces
             
           </span>
         </div>
@@ -680,7 +680,7 @@
   <span class="md-ellipsis">
     
   
-    Rust Wheel
+    CLI & Python Interfaces
   
 
     
@@ -698,7 +698,7 @@
   <span class="md-ellipsis">
     
   
-    Rust Wheel
+    CLI & Python Interfaces
   
 
     
@@ -724,10 +724,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#three-interfaces-one-installed-wheel" class="md-nav__link">
+  <a href="#three-interfaces-one-installation" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Three interfaces, one installed wheel
+        Three interfaces, one installation
       
     </span>
   </a>
@@ -1804,7 +1804,7 @@
   <span class="md-ellipsis">
     
   
-    Python API (wheel)
+    Python API
   
 
     
@@ -1906,12 +1906,13 @@
   
 
 
-<h1 id="rust-wheel">Rust Wheel<a class="headerlink" href="#rust-wheel" title="Anchor link to this section">&para;</a></h1>
-<p><code>mokume</code> is the Rust distribution of mokume. It packages the compiled
-<code>mokume._mokume</code> extension together with a Python API, a <code>mokume</code> console
-command, and the Python periphery for plots, tissue maps, and reports. pyOpenMS is a base dependency that supplies runtime FASTA digestion
-for piBAQ. There is no separately distributed Rust binary.</p>
-<h2 id="three-interfaces-one-installed-wheel">Three interfaces, one installed wheel<a class="headerlink" href="#three-interfaces-one-installed-wheel" title="Anchor link to this section">&para;</a></h2>
+<h1 id="cli-and-python-interfaces">CLI and Python Interfaces<a class="headerlink" href="#cli-and-python-interfaces" title="Anchor link to this section">&para;</a></h1>
+<p><code>mokume</code> ships as a single Python wheel packaging the compiled
+<code>mokume._mokume</code> Rust extension together with a Python API, a <code>mokume</code> console
+command, and the Python periphery for plots, tissue maps, and reports. pyOpenMS
+is a base dependency that supplies runtime FASTA digestion for piBAQ. There is
+no separately distributed Rust binary.</p>
+<h2 id="three-interfaces-one-installation">Three interfaces, one installation<a class="headerlink" href="#three-interfaces-one-installation" title="Anchor link to this section">&para;</a></h2>
 <p>All compute interfaces execute the same Rust kernel in-process. The console
 command starts Python and imports the extension; it does not launch another
 executable.</p>
@@ -2005,13 +2006,12 @@ executable.</p>
 </tr>
 </tbody>
 </table>
-<p>The unified wheel CLI groups three Rust-native quantification commands under
+<p>The unified <code>mokume</code> CLI groups three Rust-native quantification commands under
 <code>mokume quantify</code>, alongside standalone batch correction and the
-optional Python periphery commands. The latter are still part of the installed
-<code>mokume</code> command, but they do not move plotting or TissueMap computation into
-Rust. The hidden <code>mokume mcp serve</code> service belongs to the <code>plugin</code> extra and
-is started by the installed Mokume Plugin; users do not configure or launch it
-manually.</p>
+optional Python periphery commands. Plotting, reports, and TissueMap live in
+Python (TissueMap calls the Rust kernel for ComBat and imputation). The hidden
+<code>mokume mcp serve</code> service belongs to the <code>plugin</code> extra and is started by the
+installed Mokume Plugin; users do not configure or launch it manually.</p>
 <h2 id="the-kwargs-flags-rule">The kwargs &rarr; flags rule<a class="headerlink" href="#the-kwargs-flags-rule" title="Anchor link to this section">&para;</a></h2>
 <p>The compute wrappers validate keyword arguments against a per-command schema
 and then translate them into command flags:</p>

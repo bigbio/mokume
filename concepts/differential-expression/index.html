@@ -668,7 +668,7 @@
   <span class="md-ellipsis">
     
   
-    Rust Wheel
+    CLI & Python Interfaces
   
 
     
@@ -1954,7 +1954,7 @@
   <span class="md-ellipsis">
     
   
-    Python API (wheel)
+    Python API
   
 
     
@@ -2118,7 +2118,7 @@
 <p>All DE methods run in the native Rust kernel. No R, rpy2, or Bioconductor packages are needed. The deterministic kernels (limma / deqms) are cell-exact on real data; the RNG/optimizer-driven methods (rots / limrots / proda) are faithful-not-bit-exact (log2FC cell-exact, p-value rank-level).</p>
 </div>
 <h2 id="from-python">From Python<a class="headerlink" href="#from-python" title="Anchor link to this section">&para;</a></h2>
-<p>The wheel runs the same Rust methods on an in-memory protein matrix through
+<p>mokume runs the same Rust methods on an in-memory protein matrix through
 <code>mokume.differential_expression</code>. Pass the protein identifiers, a row-major
 linear-intensity matrix whose first <code>n_a</code> columns are group A and next <code>n_b</code>
 columns are group B, and the method; it returns one dictionary per protein:</p>
@@ -2207,8 +2207,8 @@ variance, so one well-measured sample cannot dominate a group. The weighted
 group means and residuals then enter the same count-aware moderation.</p>
 <p>Ions observed in only one quantified sample carry no ratio information and
 do not contribute to precision. If no finite positive precision overlaps the
-observed matrix, Python logs a warning and uses unit weights; check that
-protein identifiers and sample names align.</p>
+observed matrix, DEqMS falls back to unit weights; check that protein
+identifiers and sample names align.</p>
 <p>The option is off by default. On Mokume's LFQ spike-in benchmark it ranked
 true changes slightly better than unweighted DEqMS for both MaxLFQ and
 DirectLFQ. <code>--export-precision</code> writes the cell precisions; the matrix-level

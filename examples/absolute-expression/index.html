@@ -668,7 +668,7 @@
   <span class="md-ellipsis">
     
   
-    Rust Wheel
+    CLI & Python Interfaces
   
 
     
@@ -1804,7 +1804,7 @@
   <span class="md-ellipsis">
     
   
-    Python API (wheel)
+    Python API
   
 
     
@@ -1925,7 +1925,7 @@ denominator symmetric with that allocation. Both Rust-backed entry points digest
 through every protease registered in the installed pyOpenMS runtime; Python passes
 the complete theoretical-peptide map to the Rust aggregation kernel.</p>
 <h2 id="pibaq-inside-the-pipeline">piBAQ inside the pipeline<a class="headerlink" href="#pibaq-inside-the-pipeline" title="Anchor link to this section">&para;</a></h2>
-<div class="tabbed-set tabbed-alternate" data-tabs="1:2"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio" /><input id="__tabbed_1_2" name="__tabbed_1" type="radio" /><div class="tabbed-labels"><label for="__tabbed_1_1">CLI</label><label for="__tabbed_1_2">Python (wheel)</label></div>
+<div class="tabbed-set tabbed-alternate" data-tabs="1:2"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio" /><input id="__tabbed_1_2" name="__tabbed_1" type="radio" /><div class="tabbed-labels"><label for="__tabbed_1_1">CLI</label><label for="__tabbed_1_2">Python</label></div>
 <div class="tabbed-content">
 <div class="tabbed-block">
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>mokume<span class="w"> </span>quantify<span class="w"> </span>features2proteins<span class="w"> </span><span class="se">\</span>
@@ -1963,7 +1963,7 @@ richer <code>peptides2protein</code> example below to see fully populated piBAQ 
 long-format table with every absolute-expression column. <code>--tpa</code> adds the Total
 Protein Approach; <code>--ruler</code> runs the ProteomicRuler; <code>--organism human</code> selects
 the histone reference used by the ruler.</p>
-<div class="tabbed-set tabbed-alternate" data-tabs="2:2"><input checked="checked" id="__tabbed_2_1" name="__tabbed_2" type="radio" /><input id="__tabbed_2_2" name="__tabbed_2" type="radio" /><div class="tabbed-labels"><label for="__tabbed_2_1">CLI</label><label for="__tabbed_2_2">Python (wheel)</label></div>
+<div class="tabbed-set tabbed-alternate" data-tabs="2:2"><input checked="checked" id="__tabbed_2_1" name="__tabbed_2" type="radio" /><input id="__tabbed_2_2" name="__tabbed_2" type="radio" /><div class="tabbed-labels"><label for="__tabbed_2_1">CLI</label><label for="__tabbed_2_2">Python</label></div>
 <div class="tabbed-content">
 <div class="tabbed-block">
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>mokume<span class="w"> </span>quantify<span class="w"> </span>peptides2protein<span class="w"> </span><span class="se">\</span>
@@ -1999,7 +1999,7 @@ like:</p>
 <p><code>--normalize</code> appends the PRIDE/ProteomicsDB-normalized piBAQ columns:
 <code>PiBAQNorm</code> is the per-sample fraction, <code>PiBAQLog</code> is <code>10 + log10(PiBAQNorm)</code>,
 and <code>PiBAQPpb</code> is <code>PiBAQNorm * 1e8</code>.</p>
-<div class="tabbed-set tabbed-alternate" data-tabs="3:2"><input checked="checked" id="__tabbed_3_1" name="__tabbed_3" type="radio" /><input id="__tabbed_3_2" name="__tabbed_3" type="radio" /><div class="tabbed-labels"><label for="__tabbed_3_1">CLI</label><label for="__tabbed_3_2">Python (wheel)</label></div>
+<div class="tabbed-set tabbed-alternate" data-tabs="3:2"><input checked="checked" id="__tabbed_3_1" name="__tabbed_3" type="radio" /><input id="__tabbed_3_2" name="__tabbed_3" type="radio" /><div class="tabbed-labels"><label for="__tabbed_3_1">CLI</label><label for="__tabbed_3_2">Python</label></div>
 <div class="tabbed-content">
 <div class="tabbed-block">
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>mokume<span class="w"> </span>quantify<span class="w"> </span>peptides2protein<span class="w"> </span><span class="se">\</span>
@@ -2025,8 +2025,8 @@ and <code>PiBAQPpb</code> is <code>PiBAQNorm * 1e8</code>.</p>
 </div>
 <p>The end-to-end function <code>mokume.quantification.peptides_to_protein</code> (FASTA +
 peptide table -&gt; absolute table with an optional QC-report PDF) is the machinery
-behind the <code>peptides2protein</code> command; drive it through the CLI or wheel wrapper
-shown above rather than calling it directly.</p>
+behind the <code>peptides2protein</code> command; drive it through the CLI or Python
+wrapper shown above rather than calling it directly.</p>
 <h2 id="computed-columns">Computed columns<a class="headerlink" href="#computed-columns" title="Anchor link to this section">&para;</a></h2>
 <p><code>peptides2protein --quant-method pibaq --normalize --tpa --ruler</code> produces these columns. The
 <code>EvidenceLevel</code> records the strength of member-resolving anchor evidence.

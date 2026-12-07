@@ -668,7 +668,7 @@
   <span class="md-ellipsis">
     
   
-    Rust Wheel
+    CLI & Python Interfaces
   
 
     
@@ -1713,7 +1713,7 @@
   <span class="md-ellipsis">
     
   
-    Python API (wheel)
+    Python API
   
 
     
@@ -1816,11 +1816,10 @@
 
 
 <h1 id="user-guide">User Guide<a class="headerlink" href="#user-guide" title="Anchor link to this section">&para;</a></h1>
-<p>This section covers the practical usage of each mokume command. The
-<code>mokume</code> wheel installs a <code>mokume</code> console command backed by the compiled
-<code>mokume._mokume</code> extension and the wheel's Python periphery. Compute commands
-run the Rust kernel in-process; plotting, reporting, and TissueMap commands
-route to the periphery.</p>
+<p>This section covers the practical usage of each mokume command. <code>mokume</code>
+installs a single console command backed by the compiled <code>mokume._mokume</code> Rust
+extension and its Python periphery. Compute commands run the Rust kernel
+in-process; plotting, reporting, and TissueMap commands route to the periphery.</p>
 <h2 id="rust-native-compute-commands">Rust-native compute commands<a class="headerlink" href="#rust-native-compute-commands" title="Anchor link to this section">&para;</a></h2>
 <p>The console command exposes exactly four compute subcommands. Each can also be
 driven through a thin keyword wrapper (<code>mokume.&lt;command&gt;(**kwargs)</code>) or with an
@@ -1834,15 +1833,15 @@ explicit argument list (<code>mokume.run([...])</code>).</p>
 <h3 id="correct-batches-batch-correction"><a href="batch-correct/">correct-batches: Batch Correction</a><a class="headerlink" href="#correct-batches-batch-correction" title="Anchor link to this section">&para;</a></h3>
 <p>Standalone batch correction for already-quantified protein data. Combines multiple files and applies native Rust ComBat (checked against Bioconductor sva) correction.</p>
 <h2 id="python-periphery-commands">Python periphery commands<a class="headerlink" href="#python-periphery-commands" title="Anchor link to this section">&para;</a></h2>
-<p>The same <code>mokume</code> console command exposes <code>tsne-visualization</code>, <code>tissuemap</code>,
-<code>de-plots</code>, and <code>interactive-report</code>. These commands live in the Python
-periphery of the wheel: plotting and reporting consume kernel tables, while
-TissueMap derives its downstream atlas from QPX data. Install the relevant
+<p>The same <code>mokume</code> console command exposes <code>plot</code> (<code>pca</code>, <code>tsne</code>, <code>de</code>,
+<code>profile</code>), <code>interactive-report</code>, and <code>tissuemap</code>. Plotting and reporting
+consume kernel tables, while TissueMap derives its downstream atlas from QPX
+data (calling the Rust kernel for ComBat and imputation). Install the relevant
 extra (<code>analysis</code>, <code>tissuemap</code>, or <code>all</code>) to pull in their libraries.
-The top-level Python wrappers remain available for scripts. Evidence-bound
+The top-level Python wrappers are available for scripts. Evidence-bound
 method selection is available through the
-<a href="agentic-plugin/">Mokume Plugin</a>, which uses the default Rust-backed wheel
-and the deterministic recommendation service.</p>
+<a href="agentic-plugin/">Mokume Plugin</a>, which uses <code>mokume[plugin]</code> and the
+deterministic recommendation service.</p>
 
 
 

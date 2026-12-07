@@ -668,7 +668,7 @@
   <span class="md-ellipsis">
     
   
-    Rust Wheel
+    CLI & Python Interfaces
   
 
     
@@ -1931,7 +1931,7 @@
   <span class="md-ellipsis">
     
   
-    Python API (wheel)
+    Python API
   
 
     
@@ -2121,9 +2121,8 @@
 </tbody>
 </table>
 <p>All aggregation methods run in the Rust kernel. piBAQ obtains its theoretical
-peptide map from the base pyOpenMS dependency; the other methods need no Python
-compute dependency. MaxLFQ and DirectLFQ are native Rust ports — DirectLFQ is no
-longer a separate Python dependency.</p>
+peptide map from the base pyOpenMS dependency; all other methods run purely in
+Rust with no extra dependency.</p>
 <h2 id="choosing-a-method">Choosing a Method<a class="headerlink" href="#choosing-a-method" title="Anchor link to this section">&para;</a></h2>
 <pre class="mermaid"><code>graph TD
     A[What type of experiment?] --&gt; B{Label-free?}
@@ -2134,8 +2133,8 @@ longer a separate Python dependency.</p>
     F --&gt;|Yes| G[MaxLFQ or&lt;br/&gt;DirectLFQ]
     F --&gt;|Simple| H[TopN or Sum]
     C --&gt; I{Multi-plex with&lt;br/&gt;reference channels?}
-    I --&gt;|Yes| J[Ratio + IRS]
-    I --&gt;|No| K[Median or&lt;br/&gt;Sum + IRS]</code></pre>
+    I --&gt;|Yes| J[Ratio or&lt;br/&gt;vref-median / Sum + IRS]
+    I --&gt;|No| K[vref-median, Median,&lt;br/&gt;or Sum]</code></pre>
 <h2 id="pibaq-paralog-aware-ibaq">piBAQ (Paralog-Aware iBAQ)<a class="headerlink" href="#pibaq-paralog-aware-ibaq" title="Anchor link to this section">&para;</a></h2>
 <p>The original <strong>iBAQ</strong> definition divides summed peptide intensities by the
 number of theoretically observable peptides per protein:</p>
@@ -2218,7 +2217,7 @@ IRS, coverage or correlation filters.</p>
 </span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="w">    </span><span class="nt">members</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">P0C0S5</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">Q96QV6</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="nv">P04908</span><span class="p p-Indicator">]</span>
 </span></code></pre></div>
 <p>piBAQ requires a <strong>FASTA file</strong> to compute theoretical peptide counts via in-silico digestion.</p>
-<div class="tabbed-set tabbed-alternate" data-tabs="1:2"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio" /><input id="__tabbed_1_2" name="__tabbed_1" type="radio" /><div class="tabbed-labels"><label for="__tabbed_1_1">CLI</label><label for="__tabbed_1_2">Python (wheel)</label></div>
+<div class="tabbed-set tabbed-alternate" data-tabs="1:2"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio" /><input id="__tabbed_1_2" name="__tabbed_1" type="radio" /><div class="tabbed-labels"><label for="__tabbed_1_1">CLI</label><label for="__tabbed_1_2">Python</label></div>
 <div class="tabbed-content">
 <div class="tabbed-block">
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>mokume<span class="w"> </span>quantify<span class="w"> </span>peptides2protein<span class="w"> </span><span class="se">\</span>
@@ -2438,7 +2437,7 @@ is neither an exact reproduction of the original data processing nor a
 validation of delayed normalization. The preserved run/fraction metadata and
 unnormalized feature input do provide a concrete future test case for Eq. 1–2.</p>
 <h2 id="directlfq">DirectLFQ<a class="headerlink" href="#directlfq" title="Anchor link to this section">&para;</a></h2>
-<p><strong>DirectLFQ</strong> (Ammar et al., 2023) uses hierarchical normalization with variance-guided pairwise alignment. When used as the quantification method, it handles both normalization and quantification. It is a native Rust port of the DirectLFQ estimator — no separate Python dependency is needed.</p>
+<p><strong>DirectLFQ</strong> (Ammar et al., 2023) uses hierarchical normalization with variance-guided pairwise alignment. When used as the quantification method, it handles both normalization and quantification. It runs natively in the Rust kernel with no extra dependency.</p>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
 <p>When <code>--quant-method directlfq</code> is selected, the kernel handles normalization

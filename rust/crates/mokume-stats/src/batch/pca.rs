@@ -8,7 +8,7 @@
 //! after 100 individual Jacobi rotations even on much larger matrices. Direct
 //! SVD also avoids squaring the condition number or allocating features^2.
 
-use nalgebra::{linalg::SVD, DMatrix};
+use nalgebra::{DMatrix, linalg::SVD};
 
 /// Bounded SVD iterations; convergence uses machine precision, not this cap.
 const SVD_MAX_ITERATIONS: usize = 100_000;
@@ -66,8 +66,8 @@ fn project(data: &[Vec<f64>], means: &[f64], v_t: &DMatrix<f64>, keep: usize) ->
             .map(|(j, v)| v * v_t[(k, j)])
             .sum::<f64>();
         for (i, row) in scores.iter_mut().enumerate() {
-            // The public Python path calls PCA.fit().transform(), whose
-            // projection subtracts the projected mean after multiplication.
+            // Like scikit-learn's PCA.transform, subtract the projected mean
+            // after multiplication.
             row[k] = sign
                 * (data[i]
                     .iter()

@@ -1,12 +1,9 @@
 //! Differential expression methods.
 //!
-//! Each method is ported into its own file here to mirror
-//! `mokume/analysis/*.py` and keep ports independently reviewable. The first
-//! method to land is `limma` (the empirical-Bayes moderated t-test); `rots`,
-//! `deqms`, `limrots`, `proda`, and `ensemble` follow, plus a
-//! dispatcher carrying the `auto` selector. Multiple-testing correction lives
-//! in `correct`, special functions in `special`, and the Student-t survival
-//! function in `student_t`.
+//! Limma, ROTS, DEqMS, LimROTS and proDA each have a module. Ensemble
+//! combines method results. Multiple-testing correction lives in `correct`,
+//! special functions in `special` and the Student-t survival function in
+//! `student_t`.
 
 mod correct;
 mod deqms;
@@ -23,17 +20,16 @@ mod rots;
 mod special;
 mod student_t;
 
-use correct::bh_adjust;
-pub use correct::{adaptive_adjust, AdaptiveFdrMethod, AppliedFdrMethod};
-pub use deqms::{deqms_design, deqms_two_group, deqms_two_group_weighted, PrecisionRows};
-pub use duplicate_correlation::{duplicate_correlation, BlockCorrelationEstimate};
-pub use effect_size::{estimate_effect_size_gate, EffectSizeGateMethod};
-pub use ensemble::{combine_de_results, EnsembleResult};
-pub use ihw::{ihw_correction, ihw_with_options, IhwOptions, IhwResult};
+pub use correct::{AdaptiveFdrMethod, AppliedFdrMethod, adaptive_adjust, bh_adjust, estimate_pi0};
+pub use deqms::{PrecisionRows, deqms_design, deqms_two_group, deqms_two_group_weighted};
+pub use duplicate_correlation::{BlockCorrelationEstimate, duplicate_correlation};
+pub use effect_size::{EffectSizeGateMethod, estimate_effect_size_gate};
+pub use ensemble::{EnsembleResult, combine_de_results};
+pub use ihw::{IhwOptions, IhwResult, ihw_correction, ihw_with_options};
 use limma::run_limma;
-pub use limma_design::{limma_design, validate_design, DesignContrast, RandomBlock};
+pub use limma_design::{DesignContrast, RandomBlock, limma_design, validate_design};
 pub use limrots::{
-    limrots_two_group, limrots_two_group_with_options, LimRotsOptions, LimRotsOutput,
+    LimRotsOptions, LimRotsOutput, limrots_two_group, limrots_two_group_with_options,
 };
 use proda::proda_run;
 pub use rots::rots_two_group;
@@ -47,9 +43,8 @@ pub enum Significance {
     NotTested,
 }
 
-/// One differential-expression result row, mirroring the columns mokume's
-/// `_finalize_results` emits (`B` is always 0 and `ave_expr == log2_fold_change`
-/// for the limma port, reproducing the Python quirks).
+/// One differential-expression result row. For the two-group limma result,
+/// `b` is 0 and `ave_expr` is the mean expression over finite observations.
 #[derive(Debug, Clone)]
 pub struct DeResult {
     pub protein: String,
@@ -150,9 +145,7 @@ pub fn proda_two_group(
 ) -> Vec<DeResult> {
     let stats = proda_run(rows, n_a, n_b);
 
-    // Apply the testability filter and collect the surviving rows' p-values for
-    // a SINGLE BH adjustment over the kept set, matching Python's
-    // `raw[raw.ProteinName.isin(testable.index)]` before `bh_adjust`.
+    // Filter for testability before applying BH once to the retained rows.
     let kept: Vec<usize> = (0..rows.len())
         .filter(|&i| {
             let row = rows[i];
@@ -243,8 +236,8 @@ fn classify(
 #[cfg(test)]
 mod tests {
     use super::{
-        classify, limma_two_group, proda_two_group, Significance, DEFAULT_FDR_THRESHOLD,
-        DEFAULT_LOG2FC_THRESHOLD,
+        DEFAULT_FDR_THRESHOLD, DEFAULT_LOG2FC_THRESHOLD, Significance, classify, limma_two_group,
+        proda_two_group,
     };
 
     // Independent Bioconductor proDA 1.24.0 fixture. Complete input avoids
@@ -364,15 +357,11 @@ mod tests {
     // End-to-end limma DE on an NA-CONTAINING matrix where the per-protein
     // residual df varies (df in {2, 3, 4}), exercising the unequal-df1 maximum
     // likelihood `fitFDist` (with its bounded Brent optimiser) rather than the
-    // legacy equal-df path. Asserts log2FC / pvalue / adj_pvalue / significance
-    // per protein against mokume's
-    // `DifferentialExpression(method="limma", skip_log2=True).run()`.
+    // legacy equal-df path. The frozen reference was produced by the former
+    // Python limma pipeline on the 8-protein, 3-vs-3 log2 matrix below.
     //
-    // Oracle (verbatim):
-    //   conda run -n Bigbio python  # see scratchpad oracle.py
-    // on the 8-protein, 3-vs-3 log2 matrix below with NaN cells scattered so
-    // n_a/n_b differ across proteins. The whole pipeline (log2FC, t, p, BH
-    // adjust, significance) is cell-exact to 1e-9 because the bounded Brent port
+    // Missing cells make n_a/n_b differ across proteins. Log2FC, t, p, BH
+    // adjustment and significance agree to 1e-9 because the bounded Brent port
     // reproduces SciPy's `_minimize_scalar_bounded` step for step and the
     // objective's `math.lgamma`/`math.log1p` agree bit-for-bit with SciPy's
     // `gammaln`/`np.log1p` on these inputs (verified: optimiser `par` differs by

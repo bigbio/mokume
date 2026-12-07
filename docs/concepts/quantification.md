@@ -12,6 +12,7 @@ mokume supports multiple protein quantification methods, each suited to differen
 | **DirectLFQ** | Intensity traces with hierarchical alignment | No | `directlfq` |
 | **Sum** | Sum of all peptide intensities | No | `sum` |
 | **Ratio** | Log2 sample/reference per plex (PS protocol) | No | `ratio` |
+| **Virtual-reference median** | Median of PSM log2 ratios to each PSM's own mean (TMT) | No | `vref-median` |
 | **TMT Abundance** | Median of log2 peptide intensities | No | `abd` |
 | **TMT Reporter Intensity** | Sum of raw reporter intensities | No | `intensity` |
 | **Median** | Median of peptide intensities | No | `median` |
@@ -217,8 +218,8 @@ mokume quantify features2proteins -p features.parquet -o proteins.csv \
 
 Mokume implements the **MaxLFQ protein-quantification core** from
 [Cox et al. (2014), Eq. 3 and Fig. 2](https://doi.org/10.1074/mcp.M113.031591).
-Both the native Rust entrypoints and the separate `mokume-py` package use
-pairwise peptide-species ratios and an unweighted least-squares solve.
+The Rust kernel uses pairwise peptide-species ratios and an unweighted
+least-squares solve.
 MaxLFQ does not call DirectLFQ, regardless of installed optional packages.
 
 For each protein, the solver:
@@ -280,14 +281,11 @@ mokume quantify peptides2protein --quant-method maxlfq -p peptides.csv -o protei
     --stabilize --threads 24
 ```
 
-The old `force_builtin` API option is retained as a no-op. Python's
-`min_peptides` argument remains an alias for `min_ratio_count`; use the latter
-for clarity. Rust's `max_lfq` and `max_lfq_with_samples` now return `Result` so
-numerical failures are propagated rather than replaced with another algorithm.
-The configurable Rust solver is `solve_max_lfq_with_stabilization`; Python
-accepts `MaxLFQQuantification(stabilize=True)` and
-`QuantificationConfig(stabilize=True)`. Older serialized Rust configurations
-without the new field retain disabled stabilization and minimum ratio count 2.
+Rust's `max_lfq` and `max_lfq_with_samples` return `Result` so numerical
+failures are propagated rather than replaced with another algorithm. The
+configurable Rust solver is `solve_max_lfq_with_stabilization`. Older serialized
+Rust configurations without the new field retain disabled stabilization and
+minimum ratio count 2.
 
 The independent third-party [iq implementation](https://github.com/tvpham/iq)
 is useful for checking within-component log ratios. Its published R solver
@@ -322,10 +320,9 @@ difference was 1.04e-13 (both rounded upward).
 
 This check used explicit DuckDB preparation matching native ingestion,
 including its existing policy of retaining null `unique` annotations. The
-Python feature loader instead requires `unique = 1` and returns no rows for
-this QPX, whose `unique` column is entirely null. This pre-existing ingestion
-difference remains unresolved; retaining unknown uniqueness does not establish
-that these are biologically unique peptides. The check establishes solver
+former Python feature loader required `unique = 1` and returned no rows for
+this QPX, whose `unique` column is entirely null. Retaining unknown uniqueness
+does not establish that these are biologically unique peptides. The check establishes solver
 agreement on matching input, not full Rust/Python pipeline agreement.
 
 The local protein table contains unnormalized Top3 results, not original
@@ -369,6 +366,10 @@ PSM intensities → average fractions → divide by reference → log2
 ```
 
 This method requires an SDRF file to detect reference samples and plexes.
+`--min-unique` applies per (protein, sample) and counts the peptides with a
+ratio there, that is, with a positive intensity in the sample and in its plex
+reference; the charge states of a peptide count once. The DEqMS peptide counts
+of the Rust kernel count the same peptides.
 
 For replicated conditions, `--min-sample-correlation <r>` can remove samples
 whose normalized log2 protein profile has mean Pearson correlation below `r`
@@ -386,6 +387,65 @@ mokume quantify features2proteins \
 !!! info
     Ratio quantification handles cross-plex normalization inherently via
     per-plex reference division. Combining it with `--irs` is rejected.
+
+## Virtual-reference median (TMT)
+
+For **multiplexed (TMT/iTRAQ) data without a usable reference channel**, the
+`vref-median` method works on log2 ratios instead of summed intensities. A
+feature row is one PSM with all of its reporter channels.
+
+```text
+for each PSM row r and observed channel c:   d[r, c] = log2 x[r, c] - mean_c' log2 x[r, c']
+protein value in channel c = 2 ^ ( median_r d[r, c] + median_r mean_c' log2 x[r, c'] )
+```
+
+1. Each PSM is centred on the mean log2 intensity of the channels it observes
+   (a virtual reference), so its absolute intensity cancels and one bright PSM
+   cannot outweigh the others, as it does in `sum`.
+2. The protein value in a channel is the median of the centred values over the
+   protein's PSMs that observe that channel.
+3. The protein's median PSM mean log2 intensity is added back, so the output
+   stays on an intensity scale and downstream steps (IRS, imputation,
+   differential expression) read it like any other intensity matrix. Within a
+   sample, values of different proteins are comparable only roughly.
+
+Missing channels: a PSM with missing channels is centred on the channels it
+observes, and it does not contribute to the missing ones; a protein channel
+observed by no PSM stays missing. When several channels of one PSM belong to
+the same sample, all of them enter the PSM mean and the sample takes the mean
+of their centred values. PSMs that observe fewer than two samples carry no
+ratio and are skipped; input with no such PSM at all (long-format tables with
+one channel per row such as MSstats) is rejected, and so is label-free input
+whose rows list intensities from several runs. `--min-unique` applies per
+(protein, sample) and, like the DEqMS peptide counts, counts only the peptides
+of the PSMs that were centred; with `--min-unique 1`, a single-PSM protein
+reproduces that PSM's reporter intensities.
+
+Normalization: `--run-normalization` and the factor-based
+`--sample-normalization global-median` (default) or `condition-median` scale
+the reporter intensities before the PSMs are centred, so they equalize the
+channels inside every PSM. Sample normalizations that rewrite peptide cells
+(`hierarchical`, `quantile`, `median-center`, ...) are rejected. To centre the
+protein matrix itself, add `--protein-median-center` (below).
+
+```bash
+mokume quantify features2proteins \
+    -p features.parquet -s experiment.sdrf.tsv -o proteins.csv \
+    --quant-method vref-median --min-unique 2 \
+    --sample-normalization global-median --protein-median-center
+```
+
+## Protein-level median centring
+
+`--protein-median-center` runs after aggregation and after `--irs`: each
+sample is scaled so its median over the quantified proteins equals the median
+of all sample medians (a shift in log2 for the log2-valued `ratio` and `abd`).
+It does not repeat the feature-level sample normalization: that one equalizes
+the feature intensities that go into the aggregation, this one equalizes the
+protein values that come out of it, and leaves within-sample protein ratios
+unchanged. It runs before the sample-correlation and coverage filters,
+imputation and batch correction. It works with every intensity method;
+`peptide-count` and `spectral-count` reject it.
 
 ## TMT Abundance
 
@@ -420,12 +480,15 @@ mokume quantify features2proteins -p features.parquet -o proteins.csv \
 `spectral-count` instead requires matching PSM-level and feature-level QPX
 parquets plus SDRF. A PSM's `feature_id` resolves its protein group from the
 feature table's `pg_accessions` (falling back to `anchor_protein`). Mokume
-removes decoys, maps runs to samples through the SDRF, and counts each unique
-QPX `psm_id` once. Protein ambiguity within one linked feature remains one
-sorted protein-group key, while distinct PSMs sharing a scan remain separate.
-Duplicate `psm_id` values are rejected. PSM rows without a matching feature
-link are not counted. As with `peptide-count`, intensity normalization and IRS
-are rejected.
+removes decoys and maps runs to samples through the SDRF. If a PSM has an
+`additional_scores` entry named `rank`, only rank 1 is kept. Each distinct
+`(run_file_name, scan, sequence)` then counts once, using the complete scan
+integer array. Repeated PSMs of the same peptide in one spectrum are collapsed;
+different peptides in a chimeric spectrum each count once. A spectrum/sequence
+key with conflicting protein-group or sample assignments is rejected.
+Protein ambiguity within one linked feature remains one sorted protein-group
+key. PSM rows without a matching feature link are not counted. As with
+`peptide-count`, intensity normalization and IRS are rejected.
 
 ```bash
 mokume quantify features2proteins --psm identifications.psm.parquet \

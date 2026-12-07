@@ -14,13 +14,13 @@ mod weighted;
 use mokume_core::Result;
 
 use super::correct::bh_adjust;
-use super::limma::{run_limma_moderation, LimmaModeration};
-use super::limma_design::{reportable, run_design_moderation, DesignContrast};
+use super::limma::{LimmaModeration, run_limma_moderation};
+use super::limma_design::{DesignContrast, reportable, run_design_moderation};
 use super::special::{digamma, trigamma};
 use super::student_t::{student_t_sf, student_t_two_sided_log_pvalue};
-use super::{classify, DeResult};
+use super::{DeResult, classify};
 
-pub use weighted::{deqms_two_group_weighted, PrecisionRows};
+pub use weighted::{PrecisionRows, deqms_two_group_weighted};
 
 /// Minimum number of valid (finite `log_var`, `x`, `df`) proteins required for
 /// the quadratic count path (floor(.75*n) must contain at least three points).
@@ -28,20 +28,17 @@ const MIN_VALID_POINTS: usize = 4;
 
 /// Minimum spread of `log2(counts)` over the valid points for the count path;
 /// below this all counts are effectively identical and the method falls back to
-/// plain eBayes (deqms.py:76).
+/// plain eBayes.
 const MIN_COUNT_SPREAD: f64 = 1e-10;
 
 /// Two-group DEqMS differential expression.
 ///
 /// `proteins[i]` labels `rows[i]`; each row holds log2 intensities with the
 /// first `n_a` columns in condition A and the next `n_b` in condition B.
-/// `counts[i]` is the per-protein peptide/spectra count aligned to `rows[i]`
-/// (Python's `_build_count_vector` default is all-ones, which triggers the
-/// all-equal fallback to plain eBayes). Returns one [`DeResult`] per testable
-/// protein, sorted by adjusted p-value ascending (BH), reproducing mokume's
-/// `DifferentialExpression(method="deqms")` output contract: `pvalue` and
-/// `adj_pvalue` carry the spectra-count-moderated `sca_pvalue` / its BH
-/// adjustment, and `t_statistic` carries `sca_t`.
+/// `counts[i]` is the peptide or spectrum count for `rows[i]`. Equal counts
+/// trigger the plain eBayes fallback. Returns one [`DeResult`] per testable
+/// protein, sorted by ascending BH-adjusted p-value. The count-moderated results
+/// carry `sca_t`, `sca_pvalue` and its BH adjustment.
 pub fn deqms_two_group(
     proteins: &[String],
     rows: &[&[f64]],
@@ -158,7 +155,7 @@ fn deqms_results(
 }
 
 /// One protein's spectraCounteBayes output: the count-moderated t-statistic and
-/// its two-sided p-value (deqms.py returns `(sca_t, sca_pvalue)` as columns).
+/// its two-sided p-value.
 struct ScaStat {
     sca_t: f64,
     sca_pvalue: f64,
@@ -174,9 +171,8 @@ struct SpectraInputs {
     valid: Vec<bool>,
 }
 
-/// Port of `_spectra_count_ebayes` (deqms.py:43). Applies the count-aware Bayes
-/// moderation to the kept-protein limma fits; falls back to the standard eBayes
-/// statistics (`t_statistic`, `p_value`) when the count path is not exercised.
+/// Apply spectra-count empirical-Bayes moderation to the retained limma fits.
+/// Use the standard eBayes statistics when the count trend cannot be fitted.
 fn spectra_count_ebayes(
     moderations: &[(usize, LimmaModeration)],
     counts: &[f64],
@@ -225,7 +221,7 @@ fn spectra_inputs(moderations: &[(usize, LimmaModeration)], counts: &[f64]) -> S
         .map(|value| if *value == 0.0 { f64::NAN } else { *value })
         .collect::<Vec<_>>();
 
-    // counts_f += 1 if any count is 0 (deqms.py:60-61); x = log2(counts_f).
+    // If the minimum count is zero, add one to every count before taking log2.
     let min_count = counts
         .iter()
         .copied()
@@ -313,7 +309,7 @@ fn moderated_sca_stats(
         .collect()
 }
 
-/// The standard-eBayes fallback (deqms.py:72): `sca_t = t_stat`,
+/// The standard-eBayes fallback: `sca_t = t_stat`,
 /// `sca_pvalue = p_value`. Used when too few valid points or all-equal counts.
 fn fallback(moderations: &[(usize, LimmaModeration)], df_prior: f64) -> Vec<ScaStat> {
     let df_pooled = moderations
@@ -352,7 +348,7 @@ fn ptp(values: &[f64]) -> f64 {
     }
 }
 
-/// Grid search for the prior df `d0` (port of `_grid_search_d0`, deqms.py:122).
+/// Grid search for the prior degrees of freedom `d0`.
 /// Scans `test_d0 = i/10` for `i` in `1..=n_genes*10`, tracking the `test_d0`
 /// whose `trigamma(test_d0/2)` is closest to `mean_myfct`, with the same
 /// early break: stop once the previous-previous diff is below the previous diff
@@ -383,11 +379,11 @@ fn grid_search_d0(mean_myfct: f64, n_genes: usize) -> f64 {
 mod tests {
     use super::deqms_two_group;
     use crate::de::{
-        limma_two_group, Significance, DEFAULT_FDR_THRESHOLD, DEFAULT_LOG2FC_THRESHOLD,
+        DEFAULT_FDR_THRESHOLD, DEFAULT_LOG2FC_THRESHOLD, Significance, limma_two_group,
     };
 
-    // 15-protein / 3-vs-3 log2 fixture shared by the oracle scripts in the
-    // scratchpad (deqms_oracle.py, deqms_lowess_probe.py).
+    // Fifteen-protein, 3-vs-3 log2 fixture used to capture the reference
+    // count trend from the former Python implementation.
     fn fixture_rows() -> Vec<Vec<f64>> {
         vec![
             vec![10.00, 10.20, 9.80, 12.00, 12.10, 11.90],
@@ -441,7 +437,7 @@ mod tests {
     // Non-vacuity guard: the oracle sca_t must differ materially from plain limma
     // t on the SAME matrix, proving the spectraCounteBayes count path is
     // exercised (not silently equal to eBayes). The largest divergence in the
-    // Python oracle is on P04 (|sca_t - limma_t| ~= 6.85).
+    // frozen reference is on P04 (|sca_t - limma_t| ~= 6.85).
     #[test]
     fn deqms_oracle_differs_from_plain_limma() {
         let rows = fixture_rows();
@@ -474,8 +470,7 @@ mod tests {
             };
             max_diff = max_diff.max((d.t_statistic - l.t_statistic).abs());
         }
-        // Python oracle: max |sca_t - limma_t| ~= 6.85 (P04). Require a large
-        // divergence so the count path is unmistakably exercised.
+        // The frozen reference gives a maximum difference of about 6.85 (P04).
         assert!(
             max_diff > 5.0,
             "deqms vs limma max |t| divergence too small ({max_diff}); count path not exercised"
@@ -484,7 +479,7 @@ mod tests {
 
     // Fallback proof: all-equal counts make `ptp(log2 counts) < 1e-10`, so DEqMS
     // falls back to plain eBayes and is cell-exact (1e-9) against limma_two_group
-    // on the same matrix (deqms.py:76-80).
+    // on the same matrix.
     #[test]
     fn deqms_all_equal_counts_falls_back_to_ebayes() {
         let rows = fixture_rows();
@@ -551,9 +546,11 @@ mod tests {
         }
 
         // Sanity: the fallback still produces a non-trivial significance call.
-        assert!(deqms
-            .iter()
-            .any(|r| r.significance != Significance::Unchanged));
+        assert!(
+            deqms
+                .iter()
+                .any(|r| r.significance != Significance::Unchanged)
+        );
     }
 }
 

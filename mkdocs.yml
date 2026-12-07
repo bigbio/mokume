@@ -1,5 +1,5 @@
 site_name: mokume
-site_description: "A Rust-first proteomics quantification toolkit with Rust and pure-Python implementations"
+site_description: "A proteomics quantification toolkit with a Rust compute kernel"
 site_author: BigBio Team
 site_url: https://mokume.quantms.org/
 
@@ -97,20 +97,6 @@ plugins:
   - search:
       lang:
         - en
-  # API reference rendered from the pure-Python package source. mkdocstrings-python
-  # uses griffe's static analysis (it parses python/mokume, it does not import it),
-  # so the docs build needs only mkdocstrings[python] -- not the package's runtime
-  # dependencies.
-  - mkdocstrings:
-      handlers:
-        python:
-          paths: [python]
-          options:
-            docstring_style: numpy
-            show_root_heading: true
-            show_source: false
-            show_signature_annotations: true
-            members_order: source
 
 exclude_docs: |
   internal/*
@@ -122,7 +108,6 @@ nav:
       - Quick Start: quickstart.md
       - Architecture: architecture.md
       - Rust Wheel: rust-wheel.md
-      - Maintenance Scope: maintenance-scope.md
   - Concepts:
       - concepts/index.md
       - Quantification Methods: concepts/quantification.md
@@ -137,7 +122,6 @@ nav:
       - Quantification: examples/quantification.md
       - Differential Expression: examples/differential-expression.md
       - Absolute Expression: examples/absolute-expression.md
-      - Full Pipeline: examples/pipeline.md
       - CPTAC UCEC Total Proteome: examples/cptac-ucec.md
       - PXD030304 Cancer Cell-Line Atlas: examples/pxd030304-cell-lines.md
   - User Guide:
@@ -151,11 +135,10 @@ nav:
       - periphery/index.md
       - Tissue Proteome Atlas: periphery/tissuemap.md
       - Visualization & Reports: periphery/visualization.md
-      - Analysis Fallbacks: periphery/analysis-fallbacks.md
+      - QC and Comparison Reports: periphery/analysis-fallbacks.md
   - Reference:
       - reference/index.md
       - CLI Reference: reference/cli.md
-      - Python API (package): reference/python-api-package.md
       - Python API (wheel): reference/python-api.md
       - Computed Values: reference/computed-values.md
   - Community: community.md

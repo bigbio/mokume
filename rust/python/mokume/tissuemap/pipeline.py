@@ -49,6 +49,14 @@ _RECOVERABLE_ERRORS = (
 )
 
 
+def _protein_metadata(matrix):
+    """Keep annotation anchors separate from analysis group identities."""
+    return pd.DataFrame(
+        {"anchor_protein": matrix.index.map(matrix.attrs["anchor_protein"])},
+        index=matrix.index,
+    )
+
+
 def _clean_uns_for_h5ad(adata: ad.AnnData) -> None:
     """Remove non-serializable keys from adata.uns before writing h5ad."""
     for key in _UNS_KEYS_TO_REMOVE:
@@ -65,8 +73,12 @@ class TissueMapPipeline:
     def __init__(self, config: TissueMapConfig) -> None:
         self.config = config
 
-    def run(self) -> None:
-        """Execute the pipeline for each dataset found in scan_dir."""
+    def run(self) -> bool:
+        """Execute the pipeline for each dataset found in scan_dir.
+
+        Returns False when no dataset is found or any dataset fails. A dataset
+        skipped for too few samples or proteins does not count as failed.
+        """
         scan_dir = self.config.input.scan_dir
         out_dir = self.config.output.output_dir
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -76,7 +88,7 @@ class TissueMapPipeline:
         ds_dirs = self._discover_datasets(scan_dir)
         if not ds_dirs:
             logger.error("No datasets found in %s", scan_dir)
-            return
+            return False
 
         n_ds = len(ds_dirs)
         workers = min(self.config.n_jobs, n_ds)
@@ -86,6 +98,7 @@ class TissueMapPipeline:
         self._embed_n_jobs = max(1, self.config.n_jobs // workers)
 
         tmt_set = frozenset(self.config.input.tmt_datasets)
+        failed = []
 
         if workers > 1:
             logger.info("Processing %d datasets with %d workers", n_ds, workers)
@@ -100,12 +113,23 @@ class TissueMapPipeline:
                         future.result()
                     except _RECOVERABLE_ERRORS as exc:
                         logger.error("Dataset %s failed: %s", ds_id, exc, exc_info=True)
+                        failed.append(ds_id)
         else:
             for ds_id, ds_dir in ds_dirs.items():
                 try:
                     self._run_one(ds_id, ds_dir, out_dir, tmt_set)
                 except _RECOVERABLE_ERRORS as exc:
                     logger.error("Dataset %s failed: %s", ds_id, exc, exc_info=True)
+                    failed.append(ds_id)
+
+        if failed:
+            logger.error(
+                "%d of %d datasets failed: %s",
+                len(failed),
+                n_ds,
+                ", ".join(sorted(failed)),
+            )
+        return not failed
 
     def _discover_datasets(self, scan_dir: Path) -> dict[str, Path]:
         """Return {ds_id: ds_dir} for datasets to process."""
@@ -223,7 +247,7 @@ class TissueMapPipeline:
         adata = ad.AnnData(
             X=corrected.astype(np.float32),
             obs=meta.loc[sample_ids].copy(),
-            var=pd.DataFrame(index=mat_filt.index),
+            var=_protein_metadata(mat_filt),
         )
         adata.var.index.name = "protein"
         adata.layers["log2_corrected"] = corrected.astype(np.float32)
@@ -236,6 +260,7 @@ class TissueMapPipeline:
             self.config.tissue_specificity,
         )
         unique_tissues = sorted(adata.obs["tissue"].unique())
+        ts_df["anchor_protein"] = adata.var["anchor_protein"]
         ts_adata = build_ts_anndata(ts_df, unique_tissues)
 
         for col in ["enrichment_category", "max_tissue", "max_ts", "mu", "sigma"]:

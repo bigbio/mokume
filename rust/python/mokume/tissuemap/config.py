@@ -54,7 +54,7 @@ class EmbeddingConfig:
     """Dimensionality reduction configuration.
 
     The PCA input is built by selecting low-NaN proteins and then imputing the
-    remaining missing values via :func:`mokume.imputation.impute_missing_values`.
+    remaining missing values via :func:`mokume.impute_matrix`.
     Defaults to MNAR-aware ``mindet`` because proteomics missingness is mostly
     not-at-random (low-abundance proteins drop below LOD) — left-censored
     methods preserve the tissue-specific low-abundance signal that MAR
@@ -66,9 +66,6 @@ class EmbeddingConfig:
     tsne_perplexity: float = 15.0
     random_state: int = 42
 
-    # Imputation: any method exposed by mokume.imputation
-    # Examples: "mindet", "minprob", "qrilc", "median", "mean", "knn",
-    # "seqknn", "missforest", "impseq".
     imputation_method: str = "mindet"
     imputation_n_neighbors: int = 5
 
@@ -255,8 +252,8 @@ _YAML_TEMPLATE = """\
 #   tsne_perplexity: 15.0
 #   random_state: 42                   # Seed for reproducibility
 #   # Imputation for the PCA input (MNAR-aware default for proteomics):
-#   #   mindet | minprob | qrilc | knn | seqknn | missforest | bpca | gms |
-#   #   impseq | impseqrob | median
+#   #   mindet | minprob | qrilc | knn | seqknn | bpca | gms |
+#   #   impseq | impseqrob | median | mean | most_frequent | constant | zero
 #   imputation_method: mindet
 #   imputation_n_neighbors: 5          # Used by knn / seqknn
 #   # Backend after PCA: tsne (default) or umap (requires umap-learn)

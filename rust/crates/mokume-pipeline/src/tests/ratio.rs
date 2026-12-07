@@ -1,0 +1,391 @@
+use super::*;
+use crate::IrsMissingReference;
+use crate::aggregation::{
+    AggregationMeasurement, RatioAggregation, RatioFractionMerge, RatioNormalization,
+};
+
+mod cases {
+    use super::*;
+
+    const REF_AND_CASE: [&str; 3] = ["ref", "case", "case2"];
+
+    /// A ratio aggregation over the samples `ref` (the reference), `case` and
+    /// `case2` of one plex.
+    fn ratio_in_one_plex(
+        normalization: RatioNormalization,
+        min_unique_peptides: usize,
+    ) -> RatioAggregation {
+        RatioAggregation {
+            records: Vec::new(),
+            sample_names: HashMap::new(),
+            reference_samples: HashSet::from(["ref".to_owned()]),
+            reference_source: "the test".to_owned(),
+            drop_plexes_without_reference: false,
+            sample_to_plex: REF_AND_CASE
+                .iter()
+                .map(|name| ((*name).to_owned(), "p1".to_owned()))
+                .collect(),
+            fraction_merge: RatioFractionMerge::Mean,
+            normalization,
+            min_unique_peptides,
+            peptide_ratios: HashMap::new(),
+        }
+    }
+
+    #[test]
+    fn reference_detection_uses_real_regex_and_explicit_priority()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let text = concat!(
+            "source name\tcomment[data file]\tfactor value[role]\tcharacteristics[pooled sample]\n",
+            "S1\ta.raw\tordinary\tnot pooled\n",
+            "S2\tb.raw\tBridge-42\tpooled\n",
+            "S3\tc.raw\tbridge-X\tnot pooled\n",
+        );
+        let raw = SdrfRawTable::from_reader(text.as_bytes())?;
+        let typed = SdrfTable::from_reader(text.as_bytes())?;
+        assert_eq!(
+            detect_reference_samples(&raw, r"^bridge-\d+$")?,
+            vec!["S2".to_owned()]
+        );
+        assert!(detect_reference_samples(&raw, "[").is_err());
+
+        let explicit = IrsConfig {
+            reference_samples: Some(vec!["S1".to_owned()]),
+            ..IrsConfig::default()
+        };
+        assert_eq!(
+            resolve_irs_reference_samples(&typed, &raw, &explicit)?,
+            vec!["S1".to_owned()]
+        );
+
+        let custom_regex = IrsConfig {
+            reference_regex: "^ordinary$".to_owned(),
+            ..IrsConfig::default()
+        };
+        assert_eq!(
+            resolve_irs_reference_samples(&typed, &raw, &custom_regex)?,
+            vec!["S1".to_owned()]
+        );
+        Ok(())
+    }
+
+    /// Push one PSM of `peptide` of `protein`, measured in `sample`.
+    fn push_psm(
+        ratio: &mut RatioAggregation,
+        (sample, sample_name): (u32, &str),
+        (protein, peptide): (u32, u32),
+        intensity: f64,
+    ) {
+        ratio.push(AggregationMeasurement {
+            protein: ProteinId(protein),
+            sample: SampleId(sample),
+            peptide: PeptideId(peptide),
+            canonical: PeptideId(peptide),
+            species: PeptideId(peptide),
+            intensity,
+            ion_name: "",
+            sample_name,
+            charge: 2,
+            transferred: false,
+            // The channels of one PSM share its source row.
+            row: u64::from(peptide),
+        });
+    }
+
+    #[test]
+    fn peptides_without_a_ratio_are_not_counted() -> Result<(), Box<dyn std::error::Error>> {
+        let names = REF_AND_CASE;
+        let mut ratio = ratio_in_one_plex(RatioNormalization::None, 2);
+        // Peptide 0 has a case ratio; peptide 1 has no reference intensity.
+        for (sample, peptide, intensity) in [(0, 0, 100.0), (1, 0, 200.0), (1, 1, 300.0)] {
+            push_psm(
+                &mut ratio,
+                (sample, names[sample as usize]),
+                (0, peptide),
+                intensity,
+            );
+        }
+        let case = CellKey {
+            protein: ProteinId(0),
+            sample: SampleId(1),
+        };
+        assert_eq!(ratio.peptide_counts(), HashMap::from([(case, 1)]));
+        // One peptide with a ratio is below `min_unique_peptides`.
+        assert!(ratio.finalize()?.is_empty());
+        Ok(())
+    }
+
+    const SILAC_SDRF: &str = concat!(
+        "source name\tcomment[data file]\tcomment[label]\n",
+        "r1_L\tr1.raw\tNT=SILAC light;AC=PRIDE:0000326\n",
+        "r1_H\tr1.raw\tNT=SILAC heavy;AC=PRIDE:0000325\n",
+        "r2_L\tr2.raw\tAC=PRIDE:0000326;NT=SILAC light\n",
+        "r2_H\tr2.raw\tAC=PRIDE:0000325;NT=SILAC heavy\n",
+    );
+
+    #[test]
+    fn ratio_reference_matches_the_label_term_name() -> Result<(), Box<dyn std::error::Error>> {
+        let raw = SdrfRawTable::from_reader(SILAC_SDRF.as_bytes())?;
+        let typed = SdrfTable::from_reader(SILAC_SDRF.as_bytes())?;
+        let (_parquet_guard, parquet) = existing_dummy_path("ratio_label_reference")?;
+        let mut config = base_config(parquet);
+        config.irs.sdrf_column = Some("Comment[label]".to_owned());
+        let light = HashSet::from(["r1_L".to_owned(), "r2_L".to_owned()]);
+        for value in [" silac LIGHT ", "nt=silac light;ac=pride:0000326"] {
+            config.irs.sdrf_values = Some(vec![value.to_owned()]);
+            let ratio = RatioAggregation::from_config(&config, Some(&typed), Some(&raw))?;
+            assert_eq!(ratio.reference_samples, light, "{value}");
+        }
+        for value in ["SILAC lite", " "] {
+            config.irs.sdrf_values = Some(vec![value.to_owned()]);
+            let message = match RatioAggregation::from_config(&config, Some(&typed), Some(&raw)) {
+                Ok(_) => return Err(format!("`{value}` matches no row and must fail").into()),
+                Err(error) => error.to_string(),
+            };
+            assert!(
+                message.contains(&format!("`{}` matched no row", value.trim()))
+                    && message.contains("NT=SILAC heavy;AC=PRIDE:0000325"),
+                "{message}"
+            );
+        }
+        Ok(())
+    }
+
+    fn silac_ratio(
+        reference_samples: &[&str],
+    ) -> Result<RatioAggregation, Box<dyn std::error::Error>> {
+        silac_ratio_with(SILAC_SDRF, None, reference_samples)
+    }
+
+    fn silac_ratio_with(
+        sdrf: &str,
+        plex_column: Option<&str>,
+        reference_samples: &[&str],
+    ) -> Result<RatioAggregation, Box<dyn std::error::Error>> {
+        let raw = SdrfRawTable::from_reader(sdrf.as_bytes())?;
+        let typed = SdrfTable::from_reader(sdrf.as_bytes())?;
+        let (_parquet_guard, parquet) = existing_dummy_path("ratio_silac_references")?;
+        let mut config = base_config(parquet);
+        config.irs.plex_column = plex_column.map(ToOwned::to_owned);
+        config.irs.reference_samples =
+            Some(reference_samples.iter().map(|s| (*s).to_owned()).collect());
+        config.filtering.min_unique_peptides = 1;
+        Ok(RatioAggregation::from_config(
+            &config,
+            Some(&typed),
+            Some(&raw),
+        )?)
+    }
+
+    #[test]
+    fn ratio_rejects_a_reference_missing_from_the_sdrf() {
+        let message = match silac_ratio(&["r1_l", "r2_L"]) {
+            Ok(_) => panic!("an unknown reference sample must be rejected"),
+            Err(error) => error.to_string(),
+        };
+        assert!(
+            message.contains("`r1_l` is not a `source name`"),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn ratio_rejects_a_measured_plex_without_reference() -> Result<(), Box<dyn std::error::Error>> {
+        let mut ratio = silac_ratio(&["r1_L"])?;
+        for (sample, name) in [(0, "r1_L"), (1, "r1_H"), (2, "r2_H")] {
+            push_psm(&mut ratio, (sample, name), (0, 0), 100.0);
+        }
+        let message = match ratio.finalize() {
+            Ok(_) => return Err("a measured plex without reference must be rejected".into()),
+            Err(error) => error.to_string(),
+        };
+        assert!(
+            message.contains("reference sample with data in every plex")
+                && message.contains("(r2_H)")
+                && message.contains("--irs-missing-reference drop"),
+            "{message}"
+        );
+        assert!(!message.contains("r1_"), "{message}");
+        Ok(())
+    }
+
+    /// A ratio over `SILAC_SDRF` with reference `r1_L` that drops plexes
+    /// without a reference; run r2 has no reference.
+    fn silac_ratio_dropping_plexes() -> Result<RatioAggregation, Box<dyn std::error::Error>> {
+        let raw = SdrfRawTable::from_reader(SILAC_SDRF.as_bytes())?;
+        let typed = SdrfTable::from_reader(SILAC_SDRF.as_bytes())?;
+        let (_parquet_guard, parquet) = existing_dummy_path("ratio_drop_plex")?;
+        let mut config = base_config(parquet);
+        config.irs.reference_samples = Some(vec!["r1_L".to_owned()]);
+        config.irs.missing_reference = IrsMissingReference::Drop;
+        config.filtering.min_unique_peptides = 1;
+        Ok(RatioAggregation::from_config(
+            &config,
+            Some(&typed),
+            Some(&raw),
+        )?)
+    }
+
+    #[test]
+    fn ratio_drops_a_plex_without_reference_on_request() -> Result<(), Box<dyn std::error::Error>> {
+        let mut ratio = silac_ratio_dropping_plexes()?;
+        for (sample, name, intensity) in [(0, "r1_L", 100.0), (1, "r1_H", 400.0), (2, "r2_H", 9.0)]
+        {
+            push_psm(&mut ratio, (sample, name), (0, 0), intensity);
+        }
+        let r1_heavy = CellKey {
+            protein: ProteinId(0),
+            sample: SampleId(1),
+        };
+        assert_eq!(ratio.finalize()?, HashMap::from([(r1_heavy, 2.0)]));
+
+        // Dropping run r2 would leave no sample with a ratio.
+        let mut ratio = silac_ratio_dropping_plexes()?;
+        push_psm(&mut ratio, (0, "r1_L"), (0, 0), 100.0);
+        push_psm(&mut ratio, (2, "r2_H"), (0, 0), 9.0);
+        let message = match ratio.finalize() {
+            Ok(_) => return Err("a run without any ratio must be rejected".into()),
+            Err(error) => error.to_string(),
+        };
+        assert!(
+            message.contains("no sample to quantify") && message.contains("(r2_H)"),
+            "{message}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn ratio_rejects_data_of_reference_samples_only() -> Result<(), Box<dyn std::error::Error>> {
+        assert!(silac_ratio(&["r1_L", "r1_H"])?.finalize()?.is_empty());
+
+        let mut ratio = silac_ratio(&["r1_L", "r1_H"])?;
+        push_psm(&mut ratio, (0, "r1_L"), (0, 0), 100.0);
+        push_psm(&mut ratio, (1, "r1_H"), (0, 0), 400.0);
+        let message = match ratio.finalize() {
+            Ok(_) => return Err("data of reference samples only must be rejected".into()),
+            Err(error) => error.to_string(),
+        };
+        assert!(
+            message
+                .contains("reference sample (`r1_H`, `r1_L`), selected by --irs-reference-sample"),
+            "{message}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn ratio_names_the_default_pattern_that_selected_every_sample()
+    -> Result<(), Box<dyn std::error::Error>> {
+        // `ref` of the default pattern matches `prefrontal`.
+        let sdrf = concat!(
+            "source name\tcomment[data file]\tcomment[label]\tcharacteristics[organism part]\n",
+            "r1_L\tr1.raw\tSILAC light\tprefrontal cortex\n",
+            "r1_H\tr1.raw\tSILAC heavy\tprefrontal cortex\n",
+        );
+        let raw = SdrfRawTable::from_reader(sdrf.as_bytes())?;
+        let typed = SdrfTable::from_reader(sdrf.as_bytes())?;
+        let (_parquet_guard, parquet) = existing_dummy_path("ratio_default_pattern")?;
+        let config = base_config(parquet);
+        let mut ratio = RatioAggregation::from_config(&config, Some(&typed), Some(&raw))?;
+        push_psm(&mut ratio, (0, "r1_L"), (0, 0), 100.0);
+        push_psm(&mut ratio, (1, "r1_H"), (0, 0), 400.0);
+        let message = match ratio.finalize() {
+            Ok(_) => return Err("data of reference samples only must be rejected".into()),
+            Err(error) => error.to_string(),
+        };
+        assert!(
+            message.contains("selected by the default pattern `pool|powder|ref|reference|bridge`"),
+            "{message}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn ratio_rejects_a_plex_whose_reference_has_no_data() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let mut ratio = silac_ratio(&["r1_L", "r2_L"])?;
+        for (sample, name) in [(0, "r1_L"), (1, "r1_H"), (2, "r2_H")] {
+            push_psm(&mut ratio, (sample, name), (0, 0), 100.0);
+        }
+        let message = match ratio.finalize() {
+            Ok(_) => return Err("a plex whose reference has no data must be rejected".into()),
+            Err(error) => error.to_string(),
+        };
+        assert!(message.contains("(r2_H)"), "{message}");
+        Ok(())
+    }
+
+    #[test]
+    fn ratio_rejects_a_measured_sample_without_plex() -> Result<(), Box<dyn std::error::Error>> {
+        // The plex cell of r2_H is empty, and r2_L (in the SDRF, no data) has none either.
+        let sdrf = concat!(
+            "source name\tcomment[data file]\tcomment[label]\tfactor value[plex]\n",
+            "r1_L\tr1.raw\tSILAC light\tA\n",
+            "r1_H\tr1.raw\tSILAC heavy\tA\n",
+            "r2_L\tr2.raw\tSILAC light\t\n",
+            "r2_H\tr2.raw\tSILAC heavy\t\n",
+        );
+        let plex_column = Some("factor value[plex]");
+        let mut ratio = silac_ratio_with(sdrf, plex_column, &["r1_L", "r2_L"])?;
+        push_psm(&mut ratio, (0, "r1_L"), (0, 0), 100.0);
+        push_psm(&mut ratio, (1, "r1_H"), (0, 0), 400.0);
+        assert!(ratio.finalize().is_ok());
+
+        let mut ratio = silac_ratio_with(sdrf, plex_column, &["r1_L", "r2_L"])?;
+        for (sample, name) in [(0, "r1_L"), (1, "r1_H"), (2, "r2_H")] {
+            push_psm(&mut ratio, (sample, name), (0, 0), 100.0);
+        }
+        let message = match ratio.finalize() {
+            Ok(_) => return Err("a measured sample without plex must be rejected".into()),
+            Err(error) => error.to_string(),
+        };
+        assert!(message.contains("`r2_H` has data but no plex"), "{message}");
+        Ok(())
+    }
+
+    #[test]
+    fn ratio_ignores_sdrf_plexes_without_data() -> Result<(), Box<dyn std::error::Error>> {
+        // Run r2 is in the SDRF but not in the data, and has no reference.
+        let mut ratio = silac_ratio(&["r1_L"])?;
+        push_psm(&mut ratio, (0, "r1_L"), (0, 0), 100.0);
+        push_psm(&mut ratio, (1, "r1_H"), (0, 0), 400.0);
+        let proteins = ratio.finalize()?;
+        let key = CellKey {
+            protein: ProteinId(0),
+            sample: SampleId(1),
+        };
+        assert_eq!(proteins.get(&key).copied(), Some(2.0));
+        Ok(())
+    }
+
+    #[test]
+    fn median_normalization_centres_each_sample() -> Result<(), Box<dyn std::error::Error>> {
+        let mut ratio = ratio_in_one_plex(RatioNormalization::Median, 1);
+        // Mixing errors of 2x (`case`) and 4x (`case2`): proteins 0-2 are
+        // unchanged and protein 3 is 4x, so only per-sample centring gives 0 and 2.
+        let mut peptide = 0;
+        for protein in 0..4_u32 {
+            let fold = if protein == 3 { 4.0 } else { 1.0 };
+            for _ in 0..2 {
+                push_psm(&mut ratio, (0, "ref"), (protein, peptide), 100.0);
+                push_psm(&mut ratio, (1, "case"), (protein, peptide), 200.0 * fold);
+                push_psm(&mut ratio, (2, "case2"), (protein, peptide), 400.0 * fold);
+                peptide += 1;
+            }
+        }
+        let proteins = ratio.finalize()?;
+        for (protein, sample) in (0..4_u32).flat_map(|p| [(p, 1), (p, 2)]) {
+            let key = CellKey {
+                protein: ProteinId(protein),
+                sample: SampleId(sample),
+            };
+            let expected = if protein == 3 { 2.0 } else { 0.0 };
+            let value = proteins.get(&key).copied().unwrap_or(f64::NAN);
+            assert!(
+                (value - expected).abs() < 1e-12,
+                "protein {protein}, sample {sample}: {value}"
+            );
+        }
+        Ok(())
+    }
+}

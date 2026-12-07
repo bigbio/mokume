@@ -47,6 +47,18 @@ The `features2proteins` command is the recommended way to go from raw feature da
     ])
     ```
 
+## QPX run metadata without SDRF
+
+Use `--run experiment.run.parquet` instead of `--sdrf` to map each
+`(run_file_name, label)` exactly onto `run.samples`. This supports TMT/iTRAQ
+channels and LFQ fractions of the same sample. The run view supplies sample
+accessions, fractions and replicate metadata. Each sample forms its own
+condition (`condition = sample_accession`), including across fractions.
+Python infers technical replicate identifiers from run names, as with SDRF.
+Unmatched measured entries are rejected.
+`--run` and `--sdrf` are mutually exclusive. Omitting both preserves the
+existing metadata inference.
+
 ## Input Formats
 
 Choose one input mode:
@@ -75,6 +87,30 @@ writes `Run` as a design index. Isobaric data also requires `Channel`.
 `--quant-method ratio` requires PSM-level QPX evidence and therefore cannot
 use an MSstats feature table.
 
+### Runs and samples
+
+With `--sdrf`, the SDRF `source name` column defines the samples. All runs
+(`comment[data file]`) that carry the same source name are combined into one
+sample, which is how technical replicates and fractions are meant to be
+combined: their features are pooled before sample-level normalization and
+protein quantification, so the output has one column for that sample. For
+Median, Abd, TopN and peptide count, the highest intensity of each peptidoform
+and charge across the sample's runs is kept and these values are summed into
+the canonical peptide before the protein value is computed.
+
+Sample-level normalization (such as the global median) and the cross-sample
+methods (MaxLFQ, DirectLFQ) use every sample, so merging runs into one sample
+also changes the values of the other samples. A duplicated source name in the
+SDRF therefore shifts the whole matrix, not only the affected sample.
+
+mokume logs each source name that maps to more than one data file. Runs that
+differ in `comment[technical replicate]` or `comment[fraction identifier]` are
+the normal replicate or fraction design and are logged at INFO level. If the runs
+also have the same technical replicate and fraction identifier (identical or
+missing values), mokume logs a WARNING, because this usually indicates a
+duplicated source name rather than technical replicates. Give every distinct
+sample its own source name. Neither message changes the output.
+
 ## Quantification Methods
 
 | Method | CLI Flag | FASTA Required | Description |
@@ -86,10 +122,11 @@ use an MSstats feature table.
 | Sum | `--quant-method sum` | No | Sum of all peptides |
 | Median | `--quant-method median` | No | Median peptide intensity |
 | Ratio | `--quant-method ratio` | No | Log2 sample/reference (TMT) |
+| Virtual-reference median | `--quant-method vref-median` | No | Median of PSM log2 ratios to each PSM's own channel mean (TMT) |
 | TMT Abundance | `--quant-method abd` | No | Median of log2 peptide intensities (TMT) |
 | TMT Reporter Intensity | `--quant-method intensity` | No | Sum of raw reporter intensities (TMT) |
 | Peptide Count | `--quant-method peptide-count` | No | Distinct canonical peptides from feature QPX |
-| Spectral Count | `--quant-method spectral-count --psm PSM --parquet FEATURE` | No | Unique QPX `psm_id` values from feature-linked PSMs; requires SDRF |
+| Spectral Count | `--quant-method spectral-count --psm PSM --parquet FEATURE` | No | Independent `(run, scan, sequence)` keys from feature-linked rank-one PSMs; requires SDRF |
 
 In practice:
 
@@ -105,9 +142,11 @@ In practice:
   `FamilyId` / `EvidenceLevel` metadata columns.
 - Use `ratio` for TMT PS-style reference-based analysis.
 - Use `peptide-count` for distinct peptide identifications from feature QPX;
-  use `spectral-count` for unique feature-linked PSMs from matching PSM and
-  feature QPX files. Both are integer evidence counts, so run/sample intensity
-  normalization and IRS are rejected.
+  use `spectral-count` for independent spectrum/sequence keys from matching
+  PSM and feature QPX files. Supplied ranks must be 1; PSMs without a rank are
+  retained. Duplicate keys count once, while different peptides in a chimeric
+  spectrum count separately. Both methods are integer evidence counts, so
+  run/sample intensity normalization and IRS are rejected.
 - Use `top<N>` for the classic Top3-style summary; `top3` is the method from
   Silva et al. 2006, and any other N works the same way (`top5`, `top10`, ...).
 
@@ -155,6 +194,17 @@ Windows Job Object, or container limit when a hard ceiling is required.
 
 Runtime pyOpenMS FASTA digestion for piBAQ occurs before the Rust pipeline
 starts, so it is not covered by `--memory`.
+
+## Minimum Unique Peptides Filter
+
+`--min-unique N` is an opt-in filter. It keeps a (protein group, sample) cell
+only when the cell has at least `N` distinct peptides (charge states and
+modified forms of one sequence count once). The default is `0`: no cell is
+removed, so proteins identified by a single peptide are reported. A cell is
+created only from a peptide row, so it always has at least one peptide and
+`--min-unique 1` keeps the same cells as `0`. Pass `--min-unique 2` to require
+two peptides per cell, the default of earlier releases. piBAQ rejects the
+option.
 
 ## Protein FDR Filter
 
@@ -219,6 +269,31 @@ the leading `directlfq` and `maxlfq` configurations by about 0.02, also on
 the proteins that `drop` still quantifies; `sum`, `top3` and `pibaq` were
 about unchanged.
 
+To keep transferred features but trust them less, pass `--transferred-weight`
+with a weight in (0, 1] instead (MaxLFQ and `top<N>` only):
+
+```bash
+mokume quantify features2proteins \
+    -p features.parquet \
+    -o proteins.csv \
+    -s experiment.sdrf.tsv \
+    --quant-method maxlfq \
+    --transferred-weight 0.5
+```
+
+Identified features weigh 1. MaxLFQ weights the log ratio of each species that
+a sample pair shares by the product of its two measurements' weights, and takes
+the weighted median as the pair ratio (the midpoint when half the total weight
+falls exactly between two ratios). Within one sample, biological replicate and
+condition, a species measured more than once keeps its largest intensity and its
+largest weight, which can come from different features. Equal weights reproduce the unweighted result exactly; the summed-intensity ratio that `--stabilize` blends in stays
+unweighted. `top<N>` takes a protein's identified peptides before its
+transferred ones, the most intense first within each group; a peptide counts as
+identified when any of its charge states or modified forms is. The option reads
+the same columns as `drop`, cannot be combined with it, and is rejected for
+MSstats input and for methods that do not weigh features, such as DirectLFQ
+and `sum`.
+
 ## Normalization Options
 
 ### Run-Level Normalization
@@ -266,9 +341,8 @@ It is unavailable for DirectLFQ, Ratio, peptide-count, and spectral-count.
 !!! note "Dataset-level normalizers"
     `quantile`, `median-center`, `mean-center`, `rlr`, `loess`, and `tmm` are
     dataset-level normalizers applied after peptide aggregation, all native in
-    the Rust kernel. `tmm` (Trimmed Mean of M-values,
-    `mokume.normalization.tmm.TMMNormalizer`) is robust to composition bias from
-    highly abundant proteins.
+    the Rust kernel. `tmm` (Trimmed Mean of M-values) is robust to composition
+    bias from highly abundant proteins.
 
     MaxLFQ accepts `quantile` and `hierarchical` as dataset-level methods,
     applied to its peptide species, and piBAQ accepts `quantile`; requesting
@@ -277,8 +351,8 @@ It is unavailable for DirectLFQ, Ratio, peptide-count, and spectral-count.
     hierarchical, Mokume selects the built-in MaxLFQ path so the requested
     normalization is actually applied.
 
-- `global-median` is the default and a good general-purpose starting point.
-- `hierarchical` is useful when you want DirectLFQ-style normalization with a non-DirectLFQ quantification method.
+- `hierarchical` is the default for MaxLFQ, `top<N>`, `sum` and `median`. It aligns the peptides that samples share, so detection depth and match-between-runs transfers do not move it.
+- `global-median` remains the default for piBAQ, `abd` and `intensity`, and whenever `--normalization-proteins` is given. Its sample median moves with the number of weak features each run detects or receives by transfer.
 
 ## IRS Normalization (Multi-Plex TMT)
 
@@ -313,9 +387,11 @@ mokume quantify features2proteins \
 | `--irs-reference-regex` | `pool\|powder\|ref\|reference\|bridge` | Regex for auto-detection |
 | `--irs-stat` | `median` | Statistic for plex reference: median or mean |
 | `--irs-remove-reference` | off | Remove reference samples from output |
-| `--irs-plex-column` | auto | SDRF column naming each channel's plex (default: channels sharing data files) |
+| `--irs-plex-column` | auto | SDRF column naming each channel's plex, for IRS and ratio (default: channels sharing data files) |
 
-Every IRS sub-option requires `--irs` and an SDRF. If reference detection finds
+Every IRS sub-option requires `--irs` and an SDRF, except that ratio
+quantification takes the reference selectors and `--irs-plex-column` without
+`--irs`. If reference detection finds
 no usable sample/plex mapping or no finite scale, the command fails rather than
 returning an unscaled matrix. IRS is not applicable to `peptide-count` or
 `spectral-count` and is rejected for both methods.
@@ -356,9 +432,58 @@ mokume quantify features2proteins \
     Ratio quantification handles cross-plex normalization inherently via
     per-plex reference division. Combining it with `--irs` is rejected.
 
+## Ratio Quantification for SILAC
+
+A SILAC run is a plex of two or three channels. Ratio quantification gives each
+protein the median of its peptides' log2(channel / reference) within the run,
+so a peptide counts only when both channels were measured, and runs need no
+cross-run normalization.
+
+```bash
+mokume quantify features2proteins \
+    -p features.parquet -o ratios.csv -s experiment.sdrf.tsv \
+    --quant-method ratio \
+    --irs-sdrf-column "comment[label]" --irs-sdrf-value "SILAC light" \
+    --ratio-normalization median \
+    --min-unique 2
+```
+
+- The reference is the channel whose `comment[label]` is `SILAC light`. The
+  value is matched on the `NT=` name of an ontology cell such as
+  `NT=SILAC light;AC=PRIDE:0000326`. For label-swapped runs, choose the
+  reference by a condition column instead, for example
+  `--irs-sdrf-column "factor value[treatment]" --irs-sdrf-value control`.
+- A plex is the set of samples that share their data files, so fractions of one
+  SILAC experiment form one plex. Use `--irs-plex-column` when this does not
+  hold. Every sample with data needs a plex, and every plex with data needs a
+  reference sample with data; SDRF rows without data are not checked. Add
+  `--irs-missing-reference drop` to leave out the samples of a plex without a
+  reference, with a warning, instead of stopping the run.
+- Runs that share a `source name` are combined into one sample, and a sample
+  belongs to one plex. That suits the fractions of one SILAC experiment; give
+  each separate experiment its own source names, for example `control_fwd` and
+  `control_rev` in a label swap. If a label swap keeps the same names in both
+  experiments, each sample gets one ratio of its intensities averaged over both
+  instead of one ratio per experiment. A reference with one name in every
+  experiment, such as a super-SILAC mix, forms a plex of its own and leaves the
+  experiments without a reference, also when the name recurs only in SDRF rows
+  without data. With `--irs-plex-column`, such a name fails for having more
+  than one plex value, and an empty cell takes the plex of the sample's other
+  rows.
+- `--ratio-normalization median` subtracts each sample's median peptide log2
+  ratio, which removes the mixing error of the run (the same assumption as
+  MaxQuant's normalized ratios: most proteins do not change).
+- `--min-unique` counts the distinct peptide sequences with a ratio in the
+  sample. MaxQuant's ratio count counts every ratio evidence (charge states,
+  fractions, repeated features), so the same threshold keeps fewer proteins in
+  mokume than in MaxQuant.
+- The output holds log2 ratios. A label-swapped design gives every ratio
+  column the same condition, so `--de-contrast` cannot compare two groups of
+  these columns.
+
 ## Batch Correction
 
-ComBat runs as a native Rust kernel (oracle-verified vs inmoose), so no extra dependency is needed.
+ComBat runs as a native Rust kernel (checked against Bioconductor sva), so no extra dependency is needed.
 
 === "CLI"
 
@@ -497,6 +622,10 @@ A constant, missing, or confounded covariate is rejected. With covariates
 `--de-method auto` selects `deqms`; ROTS, LimROTS, proDA, and ensemble reject
 the option.
 
+A sample whose factor value is `not applicable` or `not available`, as on an
+empty TMT channel, has no condition and stays out of the fit, also with
+`--de-block`.
+
 `--de-block` models a column's levels as random blocks instead of fixed effects
 (limma's `duplicateCorrelation`), for example the subject of a repeated-measures
 design or the biological replicate of technical replicates. The consensus
@@ -530,7 +659,8 @@ mokume quantify features2proteins \
 Proteomics data is sparse. The pipeline can fill missing values on the
 protein matrix after coverage filtering and before batch correction.
 Imputation runs in log2 space so that censored-aware methods (MinProb,
-MinDet, QRILC) behave correctly.
+MinDet, QRILC) behave correctly. `abd` values are already log2 and are
+imputed as they are; `ratio` quantification rejects imputation.
 
 ```bash
 # MinProb low-quantile draw (imputeLCMD)
@@ -558,17 +688,6 @@ mokume quantify features2proteins \
 Imputation tuning options are method-scoped: quantile applies to MinDet/MinProb,
 tune sigma and seed to MinProb/QRILC, and neighbour count to KNN/SeqKNN.
 Passing them to another method is rejected.
-
-!!! warning "`missforest` is Python analysis periphery"
-    `missforest` is not offered by the Rust compute command because it wraps
-    scikit-learn. Install the Rust-backed wheel's `analysis` dependencies and
-    call the Python API:
-
-    ```python
-    import mokume
-
-    mokume.impute("proteins.csv", method="missforest", output="imputed.csv")
-    ```
 
 ## Plots and Reports
 
@@ -622,7 +741,6 @@ mokume quantify features2proteins \
 MaxLFQ supports peptide export with its default hierarchical normalization and
 with quantile normalization. The export sums the normalized modification/charge
 species actually used by MaxLFQ into protein × canonical peptide × sample rows.
-Python's MaxLFQ export retains the individual species instead.
 
 The Rust CLI also provides two diagnostic exports:
 

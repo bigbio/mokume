@@ -3,11 +3,11 @@ use std::path::PathBuf;
 use clap::Args;
 use mokume_core::{FilterConfig, PibaqConfig, QuantMethod, TmtInterferenceFloor};
 
-use crate::parsers::{
-    parse_correlation, parse_finite_f64, parse_fraction, parse_memory, parse_nonnegative_f64,
-    parse_positive_usize, parse_quant_method, parse_tmt_floor, QuantMethodArg,
-};
 use crate::PibaqDigestRequest;
+use crate::parsers::{
+    QuantMethodArg, parse_correlation, parse_fraction, parse_memory, parse_nonnegative_f64,
+    parse_positive_usize, parse_quant_method, parse_tmt_floor, parse_transferred_weight,
+};
 
 mod config;
 mod de_args;
@@ -52,13 +52,16 @@ pub(crate) struct Features2ProteinsArgs {
     #[arg(short = 's', long = "sdrf", value_name = "FILE")]
     sdrf: Option<PathBuf>,
 
+    #[arg(long = "run", value_name = "FILE", conflicts_with = "sdrf")]
+    run: Option<PathBuf>,
+
     #[arg(
         long = "quant-method",
         default_value = "maxlfq",
         value_name = "METHOD",
         value_parser = parse_quant_method,
-        help = "[possible values: directlfq, pibaq, maxlfq, sum, median, ratio, abd, \
-intensity, peptide-count, spectral-count, top<N> (e.g. top3)]"
+        help = "[possible values: directlfq, pibaq, maxlfq, sum, median, ratio, vref-median, \
+abd, intensity, peptide-count, spectral-count, top<N> (e.g. top3)]"
     )]
     quant_method: QuantMethodArg,
 
@@ -68,7 +71,8 @@ intensity, peptide-count, spectral-count, top<N> (e.g. top3)]"
     #[arg(
         long = "min-unique",
         value_name = "N",
-        help = "Minimum distinct peptides per protein/sample (default: 2; piBAQ: 0)"
+        help = "Opt-in filter: keep a protein/sample cell only with at least N distinct \
+peptides (default: 0, no filtering; 1 keeps the same cells as 0)"
     )]
     min_unique: Option<usize>,
 
@@ -88,6 +92,14 @@ intensity, peptide-count, spectral-count, top<N> (e.g. top3)]"
         help = "QPX features without an identification in their run (match between runs): keep or drop [default: keep]"
     )]
     transferred_features: Option<String>,
+
+    #[arg(
+        long = "transferred-weight",
+        value_name = "WEIGHT",
+        value_parser = parse_transferred_weight,
+        help = "MaxLFQ and top<N> only: weight in (0, 1] of QPX features without an identification in their run; MaxLFQ takes weighted pair medians and top<N> takes identified peptides first [default: off]"
+    )]
+    transferred_weight: Option<f64>,
 
     #[arg(long = "keep-contaminants", help = "Decoys are always removed")]
     keep_contaminants: bool,
@@ -114,12 +126,20 @@ intensity, peptide-count, spectral-count, top<N> (e.g. top3)]"
         "tmm",
     ], ignore_case = true,
     hide_possible_values = true,
-    help = "[default: global-median; maxlfq without --normalization-proteins: hierarchical;\n\
+    help = "[default: global-median; maxlfq, top<N>, sum and median without\n\
+--normalization-proteins: hierarchical;\n\
 directlfq, ratio, peptide-count, spectral-count: none]\n\
 [possible values: none, global-median, condition-median, hierarchical, quantile, median-center, \
 mean-center, rlr, loess, tmm]"
     )]
     sample_normalization: Option<String>,
+
+    #[arg(
+        long = "protein-median-center",
+        help = "After aggregation and IRS, scale each sample so its median over proteins \
+equals the median of all sample medians; unavailable for count methods"
+    )]
+    protein_median_center: bool,
 
     #[arg(
         long = "normalization-proteins",
@@ -294,7 +314,7 @@ mean-center, rlr, loess, tmm]"
     #[arg(
         long = "irs-plex-column",
         value_name = "COLUMN",
-        help = "SDRF column naming each channel's plex (default: channels sharing data files)"
+        help = "SDRF column naming each channel's plex, for IRS and ratio (default: channels sharing data files)"
     )]
     irs_plex_column: Option<String>,
 
@@ -303,7 +323,7 @@ mean-center, rlr, loess, tmm]"
         value_name = "MODE",
         value_parser = ["keep", "drop", "plex-median"],
         ignore_case = true,
-        help = "Proteins without a reference value in a plex: keep unscaled, drop, or use the plex median factor [default: keep]"
+        help = "Proteins without a reference value in a plex: keep unscaled, drop, or use the plex median factor [default: keep]; with ratio, drop leaves out a plex without a reference sample instead of failing"
     )]
     irs_missing_reference: Option<String>,
 
@@ -319,7 +339,7 @@ mean-center, rlr, loess, tmm]"
     #[arg(
         long = "tmt-impurity",
         value_name = "FILE",
-        help = "Reporter isotope-impurity table (channel, -2, -1, +1, +2 in percent) for per-row correction"
+        help = "Reporter isotope-impurity table (channel, -2, -1, +1, +2 in percent); rejected when companion QPX provenance declares isotope_corrected=true"
     )]
     tmt_impurity: Option<PathBuf>,
 
@@ -363,6 +383,15 @@ mean-center, rlr, loess, tmm]"
     )]
     ratio_fraction_merge: Option<String>,
 
+    #[arg(
+        long = "ratio-normalization",
+        value_name = "METHOD",
+        value_parser = ["none", "median"],
+        ignore_case = true,
+        help = "Centre each sample's peptide log2 ratios before the protein median: none or median (ratio only)"
+    )]
+    ratio_normalization: Option<String>,
+
     #[arg(long = "impute-method", value_name = "METHOD", value_parser = [
         "mean",
         "median",
@@ -386,22 +415,6 @@ mean-center, rlr, loess, tmm]"
         value_parser = parse_fraction
     )]
     impute_quantile: Option<f64>,
-
-    #[arg(
-        long = "impute-shift",
-        hide = true,
-        value_name = "VALUE",
-        value_parser = parse_finite_f64
-    )]
-    impute_shift: Option<f64>,
-
-    #[arg(
-        long = "impute-scale",
-        hide = true,
-        value_name = "VALUE",
-        value_parser = parse_nonnegative_f64
-    )]
-    impute_scale: Option<f64>,
 
     #[arg(
         long = "impute-n-neighbors",

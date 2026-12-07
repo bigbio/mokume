@@ -32,39 +32,37 @@ graph TD
 
 ## From Python
 
-The pure-Python package exposes the same methods through the
-`DifferentialExpression` class. Pass a protein matrix (proteins × samples) and a
-sample → condition mapping; it returns one result table per contrast:
+The wheel runs the same Rust methods on an in-memory protein matrix through
+`mokume.differential_expression`. Pass the protein identifiers, a row-major
+linear-intensity matrix whose first `n_a` columns are group A and next `n_b`
+columns are group B, and the method; it returns one dictionary per protein:
 
 ```python
-from mokume.analysis import DifferentialExpression
+import mokume
 
-# protein_df: a DataFrame with ProteinName + one intensity column per sample
-# sample_to_condition: {"sampleA": "Treatment", "sampleB": "Control", ...}
-de = DifferentialExpression(method="limrots", fdr_method="bh")
-results = de.run_comparisons(
-    protein_df,
-    sample_to_condition,
-    contrasts=[("Treatment", "Control")],
+rows = mokume.differential_expression(
+    protein_ids,   # one unique identifier per matrix row
+    values,        # values[protein][sample]; None or NaN marks a missing cell
+    n_a,
+    n_b,
+    "limrots",
+    condition_a="Treatment",
+    condition_b="Control",
 )
-
-# results["Treatment-Control"] -> ProteinName, log2FC, pvalue, adj_pvalue, significance
-table = results["Treatment-Control"]
+# rows[0] -> {"ProteinName": ..., "log2FC": ..., "pvalue": ..., "adj_pvalue": ..., ...}
 ```
 
-`method` accepts any of `limrots`, `deqms`, `proda`, `limma`, or `rots`
-(the `ensemble` consensus is exposed through the CLI / `run_ensemble`,
-not this class); `fdr_method` is `bh` (default), `ihw`, `bky`, or `storey`.
+`method` accepts `limma`, `deqms`, `rots`, `limrots`, `proda`, or
+`ensemble`; `fdr_method` is `bh` (default), `ihw`, `bky`, or `storey`.
 BKY and Storey fall back to BH when pi0 is not reliable. LimROTS and ROTS report
-their own permutation-based FDR, which another FDR request leaves untouched.
-`log2fc_threshold="auto"` estimates a mixture-model effect-size gate; the Rust
-CLI exposes the same behavior as `--de-log2fc auto`. For `deqms`,
-`precision=` takes a matrix of [precision weights](#precision-weights) in the
-protein matrix's layout (protein names in the first column); the pure-Python
-`features2proteins --de-precision-weights` builds it during MaxLFQ or DirectLFQ
-quantification. The
-Rust build runs the same methods through the CLI shown below (and the in-process
-wheel binding).
+their own permutation-based FDR and reject an `fdr_method` option. LimROTS
+needs a complete matrix. `deqms` and ensembles containing it need
+`peptide_counts=[...]`, and for `deqms`, `precision=` takes a matrix of
+[precision weights](#precision-weights) shaped like `values`, as written by
+`features2proteins --export-precision`; `features2proteins
+--de-precision-weights` applies the same weights during MaxLFQ or DirectLFQ
+quantification. See [Python API](../reference/python-api.md#matrix-level-compute)
+for every option.
 
 ## LimROTS
 
@@ -125,7 +123,7 @@ Peptide counts are supplied automatically by the pipeline.
 
 The quadratic LOESS count prior needs at least four valid proteins. Fewer
 points, identical counts, or a non-finite trend caused by heavily tied counts
-use standard limma eBayes instead. The Python path logs this fallback.
+use standard limma eBayes instead.
 
 ### Precision weights
 
@@ -236,6 +234,10 @@ with it. The per-protein correlations match limma 3.66.0 and statmod 1.5.2 to
 rounding. A protein whose residual variance lies entirely between blocks is
 the exception: R gives it either NA or the clamped correlation depending on
 rounding, so the consensus can then differ from R.
+
+In both designs, a sample whose factor value is `not applicable` or
+`not available`, as on an empty TMT channel, has no condition and stays out of
+the fit.
 
 ## ROTS
 

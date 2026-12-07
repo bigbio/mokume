@@ -1,9 +1,7 @@
 """Binding-level tests: the compiled extension loads and the CLI entry behaves."""
 
 import csv
-import functools
-import importlib.util
-import inspect
+import importlib
 import sys
 from pathlib import Path
 
@@ -13,56 +11,19 @@ import pyopenms
 
 import mokume
 from mokume.__main__ import main as console_main
-from mokume._mokume import run_cli
 from mokume._pibaq_digest import build_pibaq_digest
-from mokume.model.organism import OrganismDescription
-from mokume.quantification.families import discover_families
 from mokume.quantification.pibaq import (
-    ConcentrationWeightByProteomicRuler,
-    compute_pibaq,
-    normalize_pibaq,
     peptides_to_protein as compatibility_peptides_to_protein,
 )
 
 ProteaseDB = getattr(pyopenms, "ProteaseDB")
+run_cli = getattr(importlib.import_module("mokume._mokume"), "run_cli")
 FEATURE_PARQUET = Path(__file__).parent / "example" / "feature_wide.parquet"
-RUNTIME_PROTEASES = [entry["name"] for entry in mokume.protease_catalog()]
-
-
-@functools.cache
-def _reference_pibaq_module():
-    """Load the canonical Python implementation under an isolated module name."""
-    source = (
-        Path(__file__).parents[2] / "python" / "mokume" / "quantification" / "pibaq.py"
-    )
-    allocation_source = source.with_name("_pibaq_allocation.py")
-    allocation_name = "mokume.quantification._pibaq_allocation"
-    name = "_mokume_canonical_pibaq_reference"
-    spec = importlib.util.spec_from_file_location(name, source)
-    allocation_spec = importlib.util.spec_from_file_location(
-        allocation_name, allocation_source
-    )
-    if (
-        spec is None
-        or spec.loader is None
-        or allocation_spec is None
-        or allocation_spec.loader is None
-    ):
-        raise RuntimeError(f"Could not load canonical piBAQ reference from {source}")
-    module = importlib.util.module_from_spec(spec)
-    allocation_module = importlib.util.module_from_spec(allocation_spec)
-    previous_allocation = sys.modules.get(allocation_name)
-    sys.modules[name] = module
-    sys.modules[allocation_name] = allocation_module
-    try:
-        allocation_spec.loader.exec_module(allocation_module)
-        spec.loader.exec_module(module)
-    finally:
-        if previous_allocation is None:
-            sys.modules.pop(allocation_name, None)
-        else:
-            sys.modules[allocation_name] = previous_allocation
-    return module
+PIBAQ_FIXTURES = Path(__file__).parent / "fixtures" / "pibaq"
+RUNTIME_REFERENCE = pd.read_csv(
+    PIBAQ_FIXTURES / "runtime_catalog.tsv", sep="\t", float_precision="round_trip"
+)
+RUNTIME_PROTEASES = {entry["name"] for entry in mokume.protease_catalog()}
 
 
 def _pyopenms_text(value):
@@ -72,21 +33,6 @@ def _pyopenms_text(value):
 def test_version_is_nonempty():
     assert mokume.version()
     assert mokume.__version__ == mokume.version()
-
-
-def test_native_compute_pibaq_preserves_public_signature():
-    parameters = list(inspect.signature(compute_pibaq).parameters.values())
-    expected_names = (
-        "peptide_df accession_to_peptides peptide_to_accessions families mw_map "
-        "min_anchors high_anchor_threshold extra_group_cols"
-    ).split()
-    assert [parameter.name for parameter in parameters] == expected_names
-    assert {parameter.kind for parameter in parameters[:4]} == {
-        inspect.Parameter.POSITIONAL_OR_KEYWORD
-    }
-    assert {parameter.kind for parameter in parameters[4:]} == {
-        inspect.Parameter.KEYWORD_ONLY
-    }
 
 
 def test_pibaq_compatibility_wrapper_dispatches_native(monkeypatch, tmp_path):
@@ -127,15 +73,53 @@ def test_pibaq_compatibility_wrapper_dispatches_native(monkeypatch, tmp_path):
         "max_aa": 30,
         "tpa": False,
         "ruler": False,
-        "ploidy": 0,
-        "cpc": 0.0,
-        "organism": "",
+        "ploidy": None,
+        "cpc": None,
+        "organism": None,
         "output": str(tmp_path / "proteins.tsv"),
         "min_shared": 2,
         "min_anchors": 1,
         "high_anchor_threshold": 3,
         "families": "families.yaml",
     }
+
+
+@pytest.mark.parametrize(
+    ("ploidy", "cpc", "organism"), [(0, 0.0, ""), (2, 200.0, "human")]
+)
+def test_pibaq_compatibility_runs_without_ruler(tmp_path, ploidy, cpc, organism):
+    """Legacy ruler placeholders without --ruler run the native piBAQ command."""
+    fasta, peptide_table = _runtime_catalog_case(tmp_path, "Trypsin")
+    native = tmp_path / "native.tsv"
+    compatibility = tmp_path / "compatibility.tsv"
+    mokume.peptides2protein(
+        quant_method="pibaq",
+        peptides=str(peptide_table),
+        fasta=str(fasta),
+        enzyme="Trypsin",
+        min_aa=1,
+        max_aa=1000,
+        output=str(native),
+    )
+    compatibility_peptides_to_protein(
+        str(fasta),
+        str(peptide_table),
+        "Trypsin",
+        False,
+        1,
+        1000,
+        False,
+        False,
+        ploidy,
+        cpc,
+        organism,
+        str(compatibility),
+        False,
+        str(tmp_path / "qc.pdf"),
+    )
+    _assert_pibaq_equal(
+        pd.read_csv(compatibility, sep="\t"), pd.read_csv(native, sep="\t")
+    )
 
 
 def test_compute_wrapper_rejects_bad_method(tmp_path):
@@ -240,11 +224,9 @@ def _runtime_catalog_case(tmp_path, enzyme):
         encoding="utf-8",
     )
     mapping, _ = build_pibaq_digest((str(fasta), enzyme, 1, 1000, 0))
-    peptide_to_accessions = {}
     peptide_owners = {}
     for protein in sorted(mapping):
         for peptide in sorted(mapping[protein]):
-            peptide_to_accessions.setdefault(peptide, set()).add(protein)
             peptide_owners.setdefault(peptide, protein)
     observations = []
     for index, peptide in enumerate(sorted(peptide_owners), start=1):
@@ -266,7 +248,7 @@ def _runtime_catalog_case(tmp_path, enzyme):
             "NormIntensity",
         ],
     ).to_csv(peptide_table, index=False)
-    return fasta, mapping, peptide_to_accessions, peptide_table
+    return fasta, peptide_table
 
 
 def _assert_pibaq_equal(actual, expected, extra_sort=()):
@@ -287,21 +269,13 @@ def _assert_pibaq_equal(actual, expected, extra_sort=()):
 
 @pytest.mark.parametrize(
     "enzyme",
-    RUNTIME_PROTEASES,
+    sorted(RUNTIME_PROTEASES.intersection(RUNTIME_REFERENCE["enzyme"])),
 )
-def test_rust_pibaq_matches_python_for_runtime_catalog(tmp_path, enzyme):
-    fasta, mapping, peptide_to_accessions, peptide_table = _runtime_catalog_case(
-        tmp_path, enzyme
-    )
+def test_rust_pibaq_matches_frozen_reference_for_runtime_catalog(tmp_path, enzyme):
+    fasta, peptide_table = _runtime_catalog_case(tmp_path, enzyme)
     rust_output = tmp_path / "rust.tsv"
-    families = discover_families(mapping, peptide_to_accessions, min_shared=2)
-    peptide_df = pd.read_csv(peptide_table)
-    options = {"min_anchors": 1, "high_anchor_threshold": 3}
-    expected = _reference_pibaq_module().compute_pibaq(
-        peptide_df, mapping, peptide_to_accessions, families, **options
-    )
-    compatibility = compute_pibaq(
-        peptide_df, mapping, peptide_to_accessions, families, **options
+    expected = RUNTIME_REFERENCE.loc[RUNTIME_REFERENCE["enzyme"].eq(enzyme)].drop(
+        columns="enzyme"
     )
     mokume.peptides2protein(
         quant_method="pibaq",
@@ -315,102 +289,85 @@ def test_rust_pibaq_matches_python_for_runtime_catalog(tmp_path, enzyme):
         high_anchor_threshold=3,
         output=str(rust_output),
     )
-    _assert_pibaq_equal(compatibility, expected)
     _assert_pibaq_equal(pd.read_csv(rust_output, sep="\t"), expected)
 
 
-def _tpa_extra_group_case():
-    """Build a two-fraction shared-peptide case with molecular weights."""
-    mapping = {
-        "A": {"ua", "shared"},
-        "B": {"ub", "shared"},
-    }
-    peptide_to_accessions = {
-        "ua": {"A"},
-        "ub": {"B"},
-        "shared": {"A", "B"},
-    }
-    families = discover_families(mapping, peptide_to_accessions, min_shared=1)
-    peptide_df = pd.DataFrame(
-        [
-            ("A", "ua", "S1", "C1", "F1", 100.0),
-            ("B", "ub", "S1", "C1", "F1", 300.0),
-            ("A", "shared", "S1", "C1", "F1", 400.0),
-            ("A", "ua", "S1", "C1", "F2", 200.0),
-            ("B", "ub", "S1", "C1", "F2", 200.0),
-            ("B", "shared", "S1", "C1", "F2", 600.0),
-        ],
-        columns=[
-            "ProteinName",
-            "PeptideCanonical",
-            "SampleID",
-            "Condition",
-            "Fraction",
-            "NormIntensity",
-        ],
+def test_rust_pibaq_matches_frozen_allocation_with_tpa_by_fraction(tmp_path):
+    # Encode each fraction as its own sample on the native command path.
+    fasta = tmp_path / "proteome.fasta"
+    fasta.write_text(">A\nAAAAAAAKDDDDDDDK\n>B\nCCCCCCCKDDDDDDDK\n", encoding="utf-8")
+    peptides = tmp_path / "peptides.csv"
+    peptides.write_text(
+        "ProteinName,PeptideCanonical,SampleID,Condition,NormIntensity\n"
+        "A,AAAAAAAK,F1,C1,100\n"
+        "B,CCCCCCCK,F1,C1,300\n"
+        "A,DDDDDDDK,F1,C1,400\n"
+        "A,AAAAAAAK,F2,C1,200\n"
+        "B,CCCCCCCK,F2,C1,200\n"
+        "B,DDDDDDDK,F2,C1,600\n",
+        encoding="utf-8",
     )
-    options = {
-        "mw_map": {"A": 50.0, "B": 25.0},
-        "extra_group_cols": ["Fraction"],
-    }
-    return peptide_df, mapping, peptide_to_accessions, families, options
+    output = tmp_path / "pibaq.tsv"
+    mokume.peptides2protein(
+        quant_method="pibaq",
+        peptides=peptides,
+        fasta=fasta,
+        enzyme="Trypsin",
+        min_aa=1,
+        min_shared=1,
+        tpa=True,
+        output=output,
+    )
 
-
-def test_native_compute_pibaq_matches_reference_with_tpa_and_extra_groups():
-    peptide_df, mapping, peptide_to_accessions, families, options = (
-        _tpa_extra_group_case()
-    )
-    expected = _reference_pibaq_module().compute_pibaq(
-        peptide_df,
-        mapping,
-        peptide_to_accessions,
-        families,
-        **options,
-    )
-    actual = compute_pibaq(
-        peptide_df,
-        mapping,
-        peptide_to_accessions,
-        families,
-        **options,
-    )
+    actual = pd.read_csv(output, sep="\t").rename(columns={"SampleID": "Fraction"})
+    actual["SampleID"] = "S1"
+    expected = pd.read_csv(PIBAQ_FIXTURES / "tpa_extra_groups.tsv", sep="\t")
+    # Use the masses of the FASTA sequences in place of the injected weights.
+    sequence_type = getattr(pyopenms, "AASequence")
+    molecular_weights = {
+        "A": sequence_type.fromString("AAAAAAAKDDDDDDDK").getMonoWeight(),
+        "B": sequence_type.fromString("CCCCCCCKDDDDDDDK").getMonoWeight(),
+    }
+    expected["MolecularWeight"] = expected["ProteinName"].map(molecular_weights)
+    expected["TPA"] = expected["NormIntensity"] / expected["MolecularWeight"]
     _assert_pibaq_equal(actual, expected, extra_sort=("Fraction",))
 
 
-def test_rust_python_pibaq_periphery_matches_canonical_reference():
-    reference = _reference_pibaq_module()
-    normalization_input = pd.DataFrame(
-        {
-            "SampleID": ["S1", "S1", "S2", "S2"],
-            "Condition": ["C1", "C1", "C2", "C2"],
-            "PiBAQ": [1.0, 3.0, 2.0, 2.0],
-        }
+def test_rust_pibaq_ruler_uses_histone_intensity_per_condition(tmp_path):
+    fasta = tmp_path / "proteome.fasta"
+    fasta.write_text(
+        ">H2AW_HUMAN\nAAAAAAAK\n>P1\nCCCCCCCK\n>H2AJ_HUMAN\nDDDDDDDK\n>P2\nEEEEEEEK\n",
+        encoding="utf-8",
     )
-    expected_normalized = reference.normalize_pibaq(normalization_input.copy())
-    actual_normalized = normalize_pibaq(normalization_input.copy())
-    pd.testing.assert_frame_equal(actual_normalized, expected_normalized)
+    peptides = tmp_path / "peptides.csv"
+    peptides.write_text(
+        "ProteinName,PeptideCanonical,SampleID,Condition,NormIntensity\n"
+        "H2AW_HUMAN,AAAAAAAK,S1,C1,20\n"
+        "P1,CCCCCCCK,S3,C1,5\n"
+        "H2AJ_HUMAN,DDDDDDDK,S2,C2,30\n"
+        "P2,EEEEEEEK,S4,C2,10\n",
+        encoding="utf-8",
+    )
+    output = tmp_path / "ruler.tsv"
+    mokume.peptides2protein(
+        quant_method="pibaq",
+        peptides=peptides,
+        fasta=fasta,
+        enzyme="Trypsin",
+        tpa=True,
+        ruler=True,
+        organism="human",
+        ploidy=2,
+        cpc=1,
+        output=output,
+    )
 
-    organism = OrganismDescription(
-        name="pibaq-parity",
-        genome_size=1,
-        histone_proteins=["H1"],
-        histone_entries=["HISTONE_ONE"],
+    proteins = pd.read_csv(output, sep="\t").set_index("ProteinName")
+    diploid_dna_mass = 2 * 3.22e9 * 617.96  # Da
+    ratios = proteins["CopyNumber"] * proteins["MolecularWeight"] / diploid_dna_mass
+    assert ratios.to_dict() == pytest.approx(
+        {"H2AW_HUMAN": 1.0, "P1": 0.25, "H2AJ_HUMAN": 1.0, "P2": 1 / 3}
     )
-    ruler_input = pd.DataFrame(
-        {
-            "ProteinName": ["H1", "P1", "HISTONE_ONE", "P2"],
-            "Condition": ["C1", "C1", "C2", "C2"],
-            "NormIntensity": [20.0, 5.0, 30.0, 10.0],
-            "MolecularWeight": [10.0, 20.0, 15.0, 25.0],
-        }
-    )
-    expected_ruler = reference.ConcentrationWeightByProteomicRuler(
-        organism, 2, 1.0
-    ).apply_by_condition(ruler_input)
-    actual_ruler = ConcentrationWeightByProteomicRuler(
-        organism, 2, 1.0
-    ).apply_by_condition(ruler_input)
-    pd.testing.assert_frame_equal(actual_ruler, expected_ruler)
 
 
 def test_features2proteins_pibaq_uses_runtime_digest(tmp_path):

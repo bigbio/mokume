@@ -1,11 +1,10 @@
 //! Batch-effect correction.
 //!
-//! The empirical-Bayes ComBat implementation (covariate-aware standardization,
-//! parametric and non-parametric priors) is ported into `batch/combat.rs`,
-//! mirroring `mokume/postprocessing/batch_correction.py`. Batch-label detection
-//! (`detection`) and the iterative PCA + HDBSCAN outlier pass (`outlier`,
-//! backed by `pca` and `hdbscan`) cover the remaining detection-side ports
-//! of the same Python module.
+//! `batch/combat.rs` implements empirical-Bayes ComBat (covariate-aware
+//! standardization, parametric and non-parametric priors) after Bioconductor
+//! sva's `ComBat`. Batch-label detection (`detection`) and the iterative PCA +
+//! HDBSCAN outlier pass (`outlier`, backed by `pca` and `hdbscan`) cover
+//! batch detection.
 
 mod combat;
 mod detection;
@@ -13,20 +12,20 @@ mod hdbscan;
 mod outlier;
 mod pca;
 
-pub use combat::{combat, combat_parametric, ComBatParams};
+pub use combat::{ComBatParams, combat, combat_parametric};
 pub use detection::{
-    detect_batches, factorize, sample_prefix, BatchDetectionMethod, DetectBatchesError,
+    BatchDetectionMethod, DetectBatchesError, detect_batches, factorize, sample_prefix,
 };
 pub use hdbscan::hdbscan_labels;
-pub use outlier::{iterative_outlier_removal, OutlierIteration, OutlierRemoval};
+pub use outlier::{OutlierIteration, OutlierRemoval, iterative_outlier_removal};
 pub use pca::pca_scores;
 
 #[cfg(test)]
 mod golden_tests {
     use super::{hdbscan_labels, iterative_outlier_removal, pca_scores};
 
-    /// Fixed `samples x features` matrix matching the Python golden oracle
-    /// (`gen_golden.py`): two dense clusters plus two far outliers, no RNG.
+    /// Fixed `samples x features` matrix for the golden tests: two dense
+    /// clusters plus two far outliers, no RNG.
     const GOLDEN_X: [[f64; 4]; 14] = [
         [0.0, 0.0, 0.0, 0.0],
         [0.1, 0.0, 0.1, 0.0],
@@ -44,9 +43,8 @@ mod golden_tests {
         [-30.0, -30.0, -30.0, -30.0],
     ];
 
-    /// `PCA(n_components=5).fit(GOLDEN_X).transform(GOLDEN_X)` from the Python
-    /// oracle (`gen_golden.py`), exactly the `compute_pca` call path. Reproduced
-    /// including the `svd_flip(u_based_decision=False)` sign convention.
+    /// scikit-learn `PCA(n_components=5).fit(GOLDEN_X).transform(GOLDEN_X)`,
+    /// including its `svd_flip(u_based_decision=False)` sign convention.
     const GOLDEN_PCA: [[f64; 4]; 14] = [
         [-11.528571, 0.011538, -0.012416, 0.018543],
         [-11.428573, 0.015381, 0.086463, 0.004108],
@@ -102,10 +100,10 @@ mod golden_tests {
 
     #[test]
     fn iterative_outlier_removal_matches_python_golden() {
-        // Python oracle (`gen_iter_oracle.py`): the iterative pass over the
-        // features x samples matrix (transpose of GOLDEN_X) drops the two far
-        // samples (12, 13) in iteration 1, then converges in iteration 2 with no
-        // outliers. The 12 dense samples survive.
+        // Expected result of the former Python implementation: the iterative
+        // pass over the features x samples matrix (transpose of GOLDEN_X) drops
+        // the two far samples (12, 13) in iteration 1, then converges in
+        // iteration 2 with no outliers. The 12 dense samples survive.
         let n_samples = GOLDEN_X.len();
         let n_features = GOLDEN_X[0].len();
         let mut data = vec![vec![0.0; n_samples]; n_features];

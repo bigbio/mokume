@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use clap::Parser;
-use mokume_core::{MokumeError, PreprocessingFilterConfig};
+use mokume_core::{IrsMissingReference, MokumeError, PreprocessingFilterConfig};
 
 use crate::{Cli, Commands, Features2ProteinsArgs, QuantifyCommands};
 
@@ -151,6 +151,49 @@ fn canonical_kebab_case_values_map_to_internal_config() {
     assert_eq!(config.normalization.run_method, "max_min");
     assert_eq!(config.normalization.sample_method, "mediancenter");
     assert_eq!(config.imputation.method, "most_frequent");
+}
+
+#[test]
+fn ratio_accepts_sdrf_reference_plex_column_and_median_normalization() {
+    let cli = Cli::parse_from([
+        "mokume",
+        "quantify",
+        "features2proteins",
+        "-p",
+        "input.parquet",
+        "-o",
+        "protein.csv",
+        "-s",
+        "input.sdrf.tsv",
+        "--quant-method",
+        "ratio",
+        "--irs-sdrf-column",
+        "comment[label]",
+        "--irs-sdrf-value",
+        "SILAC light",
+        "--ratio-normalization",
+        "MEDIAN",
+        "--irs-plex-column",
+        "factor value[plex]",
+        "--irs-missing-reference",
+        "DROP",
+    ]);
+    let config = match features_to_proteins_args(cli).into_config() {
+        Ok(config) => config,
+        Err(error) => panic!("expected a valid ratio config: {error}"),
+    };
+    assert!(!config.irs.enabled);
+    assert_eq!(config.irs.missing_reference, IrsMissingReference::Drop);
+    assert_eq!(config.irs.sdrf_column.as_deref(), Some("comment[label]"));
+    assert_eq!(
+        config.irs.sdrf_values.as_deref(),
+        Some(&["SILAC light".to_owned()][..])
+    );
+    assert_eq!(config.ratio.normalization, "median");
+    assert_eq!(
+        config.irs.plex_column.as_deref(),
+        Some("factor value[plex]")
+    );
 }
 
 #[test]
@@ -462,57 +505,7 @@ fn rejects_removed_plural_reference_sample_option() {
     assert_eq!(error.kind(), clap::error::ErrorKind::UnknownArgument);
 }
 
-#[test]
-fn rejects_option_combinations_before_running() {
-    const SDRF_DE: &str = "-p in.parquet -s s.tsv --de-contrast A B --de-output de.csv";
-    let cases = [
-        ("--msstats in.csv -s s.tsv --quant-method ratio", "Ratio quantification requires PSM-level QPX input"),
-        ("--msstats in.csv -s s.tsv --tmt-row-merge best-row", "TMT reporter corrections (--tmt-row-merge best-row, --tmt-impurity, --tmt-interference-floor) require QPX input"),
-        ("--msstats in.csv -s s.tsv --filter-protein-fdr 0.01", "--filter-protein-fdr requires QPX --parquet input"),
-        ("-p in.parquet --psm in.psm.parquet -s s.tsv --quant-method spectral-count --filter-protein-fdr 0.01", "--filter-protein-fdr is not supported with --quant-method spectral-count"),
-        ("--msstats in.csv -s s.tsv --transferred-features drop", "--transferred-features requires QPX --parquet feature input"),
-        ("-p in.parquet --psm in.psm.parquet -s s.tsv --quant-method spectral-count --transferred-features drop", "--transferred-features requires QPX --parquet feature input"),
-        ("-p in.parquet -s s.tsv --normalization-proteins np.txt --sample-normalization quantile", "--normalization-proteins requires globalmedian or conditionmedian"),
-        ("-p in.parquet --quant-method pibaq", "piBAQ quantification requires --fasta option"),
-        ("-p in.parquet --pibaq-max-aa 30", "piBAQ FASTA/digestion options require --quant-method pibaq"),
-        ("-p in.parquet -f db.fasta --quant-method pibaq --pibaq-shared proportional --pibaq-family-rows all", "--pibaq-family-rows requires --pibaq-shared unique or stable-ratio"),
-        ("-p in.parquet --quant-method ratio", "Ratio quantification requires --sdrf option"),
-        ("-p in.parquet --quant-method directlfq --run-normalization median", "directlfq manages normalization internally"),
-        ("-p in.parquet -s s.tsv --batch-correction --batch-method column", "Batch correction with method 'column' requires --batch-column option"),
-        ("-p in.parquet -s s.tsv --batch-correction --batch-column batch", "--batch-column requires --batch-method column"),
-        ("-p in.parquet --batch-correction --batch-covariate sex", "Batch correction with --batch-column or --batch-covariate requires --sdrf option"),
-        ("-p in.parquet --quant-method directlfq --export-peptides peptides.csv", "export-peptides is not supported by directlfq quantification"),
-        ("-p in.parquet --irs", "IRS options require --sdrf option"),
-        ("-p in.parquet -s s.tsv --quant-method ratio --irs-plex-column comment[plex]", "IRS-only options require --irs"),
-        ("-p in.parquet -s s.tsv --quant-method ratio --irs-missing-reference drop", "IRS-only options require --irs"),
-        ("-p in.parquet --coverage-threshold 0.5", "coverage-threshold requires --sdrf option"),
-        ("-p in.parquet --de-contrast A B --de-output de.csv", "differential expression requires an SDRF file (--sdrf)"),
-        ("-p in.parquet -s s.tsv --de-contrast A B", "differential expression requires --de-output"),
-        (&format!("{SDRF_DE} --de-method limma --de-ensemble-method deqms"), "--de-ensemble-method only applies to --de-method ensemble"),
-        (&format!("{SDRF_DE} --de-method rots --de-fdr-method ihw"), "--de-fdr-method does not apply to rots"),
-        (&format!("{SDRF_DE} --de-method limrots --de-covariate batch"), "--de-covariate requires --de-method limma or deqms"),
-        (&format!("{SDRF_DE} --de-method ensemble --de-covariate batch"), "--de-covariate requires --de-method limma or deqms"),
-        (&format!("{SDRF_DE} --de-method rots --de-block characteristics[individual]"), "--de-block requires --de-method limma or deqms"),
-    ];
-    for (options, expected) in cases {
-        let argv = [
-            "mokume",
-            "quantify",
-            "features2proteins",
-            "-o",
-            "protein.csv",
-        ]
-        .into_iter()
-        .chain(options.split_whitespace());
-        let args = features_to_proteins_args(Cli::parse_from(argv));
-        let Err(error) = args.into_config() else {
-            panic!("{options} was accepted");
-        };
-        assert!(error.to_string().contains(expected), "{options}: {error}");
-    }
-}
-
-fn features_to_proteins_args(cli: Cli) -> Box<Features2ProteinsArgs> {
+pub(super) fn features_to_proteins_args(cli: Cli) -> Box<Features2ProteinsArgs> {
     let Commands::Quantify(quantify) = cli.command else {
         panic!("expected quantify command");
     };

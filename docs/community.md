@@ -26,18 +26,15 @@ We welcome contributions! To get started:
 1. Fork the [repository](https://github.com/bigbio/mokume)
 2. Create a feature branch
 3. Make your changes
-4. Run the test suite for each implementation or periphery area you changed
+4. Run the Rust and Python test suites for the areas you changed
 5. Submit a pull request
 
 ### Development Setup
 
-mokume contains a leading Rust compute kernel (`rust/crates/`), its wheel
-periphery (`rust/python/mokume/`), and a separately maintained pure-Python
-implementation (`python/mokume/`). New native computation lands in Rust first;
-see [Maintenance scope](maintenance-scope.md) for when a matching pure-Python
-change is expected.
+mokume contains the Rust compute kernel (`rust/crates/`) and the wheel's Python
+layer (`rust/python/mokume/`). New computation lands in the Rust kernel.
 
-The Rust toolchain is pinned to **1.96.0** via `rust-toolchain.toml` (with the `rustfmt` and `clippy` components), so `rustup` selects it automatically inside the checkout.
+The Rust toolchain is pinned to **1.100.0** via `rust-toolchain.toml` (with the `rustfmt` and `clippy` components), so `rustup` selects it automatically inside the checkout.
 
 ```bash
 git clone https://github.com/bigbio/mokume
@@ -57,14 +54,6 @@ pytest
 ```
 
 `maturin develop` compiles the PyO3 binding crate (`crates/mokume-py`) into the in-process `mokume._mokume` extension and installs the wheel editable; the periphery under `rust/python/mokume/commands/` is plain Python and needs no build step. After changing kernel code, re-run `maturin develop` so the Python wrappers pick up the new extension.
-
-For changes to the separately maintained pure-Python implementation:
-
-```bash
-cd ../python
-pip install -e ".[all]"
-pytest
-```
 
 ## License
 

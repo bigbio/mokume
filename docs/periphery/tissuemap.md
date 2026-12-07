@@ -35,6 +35,13 @@ If your goal is standard LFQ or TMT protein quantification, start with
 If a dataset is TMT and auto-detection is not sufficient, specify it explicitly
 with repeated `tmt_dataset` values.
 
+The command processes every dataset it finds. When a dataset fails, the log
+records the error and the remaining datasets still run; the command then names
+the failed datasets and exits with status 1. It also exits with status 1 when
+it finds no dataset. A dataset skipped for too few samples or proteins does not
+count as failed. An unexpected error, such as an `AssertionError` or a
+`MemoryError`, stops the run at once with a traceback.
+
 ## Quick Start
 
 ```bash
@@ -67,7 +74,8 @@ The current TissueMap workflow is organized around per-dataset processing:
 3. Apply log2 + median normalization
 4. Harmonize tissue labels
 5. Filter proteins with excessive missingness or contaminants
-6. Apply batch correction
+6. Apply ComBat batch correction to the observed values; missing values stay
+   missing (see [Batch Correction](../concepts/batch-correction.md))
 7. Compute AdaTiSS tissue-specificity scores
 8. Build PCA + t-SNE embeddings
 9. Generate atlas, marker, and tissue-specificity plots
@@ -84,7 +92,7 @@ The current TissueMap workflow is organized around per-dataset processing:
 | `--tmt-dataset` | auto | Mark one or more dataset IDs as TMT; repeat for multiple datasets |
 | `-t`, `--threads` | `8` | Threads for dataset processing and embedding |
 | `--dpi` | `300` | Plot resolution override |
-| `--impute-method` | config default | Imputation method used before embedding |
+| `--impute-method` | config default (`mindet`) | Imputation method for the PCA input; any `features2proteins` method |
 | `--embedding-method` | config default | `tsne` or `umap` |
 
 ## Configuration Workflow

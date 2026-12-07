@@ -1,12 +1,12 @@
 """Metric computation engine for agentic analysis."""
 
+import importlib
 import math
 
 import numpy as np
 import pandas as pd
 from sklearn.metrics import roc_auc_score
 
-from mokume.agentic.adaptive_fdr import adjust_pvalues, estimate_pi0
 from mokume.agentic.profiler import compute_median_cv
 from mokume.agentic.state import (
     CandidateConfig,
@@ -15,6 +15,10 @@ from mokume.agentic.state import (
     GroundTruthMetrics,
 )
 from mokume.core.logger import get_logger
+
+_NATIVE_EXTENSION = importlib.import_module("mokume._mokume")
+adjust_pvalues = getattr(_NATIVE_EXTENSION, "adjust_pvalues")
+estimate_pi0 = getattr(_NATIVE_EXTENSION, "estimate_pi0")
 
 logger = get_logger("mokume.agentic.evaluator")
 
@@ -254,19 +258,17 @@ def _adjust_pvalues(
 ) -> tuple[np.ndarray, str, float]:
     """Adjust p-values by "bh" or "adaptive", returning (adjusted, method_used, pi0).
 
-    Delegates to the agentic evaluation copy of the validated adaptive FDR code,
-    already gates the adaptive procedure on pi0 reliability and reports the
-    method it actually applied ("bh" on fallback). pi0 is estimated alongside
+    The Rust kernel gates the adaptive procedure on pi0 reliability and reports
+    the method it actually applied ("bh" on fallback). pi0 is estimated alongside
     purely so the report can show *why* the two branches differ.
     """
+    values = pvalues.tolist()
     if method != "adaptive":
-        adjusted, method_used = adjust_pvalues(pvalues, "bh", alpha)
-        return adjusted, method_used, 1.0
+        adjusted, method_used = adjust_pvalues(values, "bh", alpha)
+        return np.asarray(adjusted), method_used, 1.0
 
-    finite = pvalues[np.isfinite(pvalues)]
-    pi0 = estimate_pi0(finite) if finite.size else 1.0
-    adjusted, method_used = adjust_pvalues(pvalues, ADAPTIVE_FDR_METHOD, alpha)
-    return adjusted, method_used, pi0
+    adjusted, method_used = adjust_pvalues(values, ADAPTIVE_FDR_METHOD, alpha)
+    return np.asarray(adjusted), method_used, estimate_pi0(values)
 
 
 def compare_fdr_calibration(

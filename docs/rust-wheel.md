@@ -2,8 +2,7 @@
 
 `mokume` is the Rust distribution of mokume. It packages the compiled
 `mokume._mokume` extension together with a Python API, a `mokume` console
-command, and the Python periphery for plots, tissue maps, reports, and selected
-fallbacks. pyOpenMS is a base dependency that supplies runtime FASTA digestion
+command, and the Python periphery for plots, tissue maps, and reports. pyOpenMS is a base dependency that supplies runtime FASTA digestion
 for piBAQ. There is no separately distributed Rust binary.
 
 ## Three interfaces, one installed wheel
@@ -64,7 +63,7 @@ executable.
 | Tissue proteome maps | `mokume tissuemap` |
 | Interactive HTML DE report | `mokume interactive-report` |
 | piBAQ QC report PDF | `mokume.peptides2protein_qc` |
-| `missforest` imputation | `mokume.impute(method=...)` |
+| Imputation of a wide protein-matrix CSV or DataFrame | `mokume.impute(...)` |
 | piBAQ with any installed pyOpenMS protease | `mokume.peptides2protein(...)` or `mokume.features2proteins(...)` |
 | Agent-host method recommendation | Mokume Plugin + local MCP service |
 
@@ -111,9 +110,9 @@ keywords and list values on scalar-only fields raise
 | Tissue proteome maps | Python periphery | `mokume tissuemap` |
 | Interactive HTML DE report | Python periphery | `mokume interactive-report` |
 | QC and workflow comparison | Python periphery | report wrappers |
-| `missforest` imputation | Python fallback | `mokume.impute` |
+| Wide-matrix imputation (CSV or DataFrame) | Rust kernel | `mokume.impute` |
 | piBAQ FASTA digestion | pyOpenMS runtime catalog feeding the Rust kernel | `mokume.peptides2protein` / `mokume.features2proteins` |
 
 DirectLFQ and ComBat are native Rust. pyOpenMS and its numpy, pandas, and
 matplotlib dependencies are installed with the base wheel; install only the
-periphery extras needed for additional presentation or fallback functionality.
+periphery extras needed for additional presentation functionality.

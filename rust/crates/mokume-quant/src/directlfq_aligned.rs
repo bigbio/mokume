@@ -1,6 +1,5 @@
 //! DirectLFQ protein-intensity estimation aligned with the Mann-Labs
-//! `directlfq` package (v0.3.3) as invoked by Python `mokume`'s
-//! `features2proteins --quant-method directlfq` path.
+//! `directlfq` package (v0.3.3).
 //!
 //! The algorithm has two stages, both built on the same agglomerative
 //! shift-clustering primitive ([`get_normfacts`]):
@@ -14,15 +13,14 @@
 //!
 //! Everything is deterministic and operates in log2 space. This module mirrors
 //! the reference source operation-by-operation (matrix orientation, tie-breaks,
-//! NaN handling, float reduction order) so the protein matrix matches Python
-//! cell-for-cell within floating-point round-off.
+//! NaN handling and float reduction order).
 
 use std::collections::HashMap;
 
 use mokume_core::{PeptideId, ProteinId, SampleId};
 use rayon::prelude::*;
 
-use crate::precision::{profile_residuals, ProfileResiduals};
+use crate::precision::{ProfileResiduals, profile_residuals};
 
 /// `num_samples_quadratic` for the per-protein ion-normalization stage
 /// (hard-coded to 10 by mokume's streaming caller).
@@ -36,13 +34,9 @@ const MAX_IONS_PER_PROTEIN: usize = 100;
 ///
 /// `ion_seq_rank` is the global alphabetical rank of the ion's bare sequence
 /// string. DirectLFQ orders its ion rows by `(protein, sequence)` lexically
-/// (`stages.py:887` `.sort(["protein", "sequence"])`, mirroring directlfq's
-/// `sort_input_df_by_protein_and_quant_id`), and `get_normfacts`' agglomerative
-/// merge breaks variance ties by row position. Ordering rows by the raw
-/// `PeptideId` (registration order) instead would feed `get_normfacts` a
-/// different row order, rerouting the merge tree and perturbing the protein
-/// profile. We therefore sort rows by this sequence rank to reproduce Python's
-/// row order exactly.
+/// in `sort_input_df_by_protein_and_quant_id`. The `get_normfacts` merge
+/// breaks variance ties by row position, so sequence rank sets the merge
+/// order in those cases.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DirectLfqIon {
     pub protein: ProteinId,
@@ -56,8 +50,7 @@ pub struct DirectLfqIon {
 ///
 /// Values include global sample normalization and within-protein ion alignment,
 /// but not the final protein-profile rescaling. This matches DirectLFQ's
-/// `shifted_peptides` table and the Python `--export-ions` output. Missing values
-/// are represented as `0.0`, as in Python's `np.nan_to_num` export.
+/// `shifted_peptides` table. Missing values are represented as `0.0`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DirectLfqNormalizedIon {
     pub protein: ProteinId,
@@ -100,7 +93,7 @@ impl DirectLfqRetain {
 ///
 /// Returns, per protein that has at least one quantified sample, the linear
 /// protein intensity for each sample in ascending [`SampleId`] order (missing
-/// samples reported as `0.0`, matching the Python output which writes zeros).
+/// samples reported as `0.0`).
 ///
 /// `sample_quadratic_limit` is directlfq's `num_samples_quadratic` for the
 /// global sample stage (mokume's default is 50); the per-protein ion stage is
@@ -127,7 +120,7 @@ pub fn direct_lfq_aligned(
 /// and each quantified protein's ion residuals.
 ///
 /// Ion rows survive even when `min_nonan` prevents a protein profile from being
-/// reported, matching Python's streamed `shifted_peptides` export.
+/// reported.
 pub fn direct_lfq_aligned_with(
     ions: Vec<DirectLfqIon>,
     min_nonan: usize,
@@ -151,7 +144,7 @@ pub fn direct_lfq_aligned_with(
 
 /// The log2 ion x sample matrix: `rows[r][c]` is the log2 intensity of ion `r`
 /// in sample `c`, or `NaN` if missing. Rows are sorted by `(protein, ion)` and
-/// columns by `SampleId`, matching the layout Python hands to directlfq.
+/// columns by `SampleId`.
 struct IonMatrix {
     proteins: Vec<ProteinId>,
     ions: Vec<PeptideId>,
@@ -180,9 +173,7 @@ impl IonMatrix {
 
         let mut linear: HashMap<(ProteinId, PeptideId), Vec<f64>> = HashMap::new();
         // Per `(protein, ion)`, the global alphabetical rank of the ion's bare
-        // sequence; used as the primary within-protein row-sort key so the row
-        // order handed to `get_normfacts` matches Python's `sort([protein,
-        // sequence])`.
+        // sequence, used as the primary within-protein row sort key.
         let mut seq_rank: HashMap<(ProteinId, PeptideId), u32> = HashMap::new();
         for ion in ions {
             if !ion.intensity.is_finite() || ion.intensity <= 0.0 {
@@ -383,11 +374,7 @@ impl IonMatrix {
                         .copied()
                         .zip(shifted.iter().map(
                             |value| {
-                                if value.is_finite() {
-                                    value.exp2()
-                                } else {
-                                    0.0
-                                }
+                                if value.is_finite() { value.exp2() } else { 0.0 }
                             },
                         ))
                         .collect(),
@@ -431,11 +418,7 @@ struct ProteinAlignment {
 }
 
 fn linear_to_log2(value: f64) -> f64 {
-    if value > 0.0 {
-        value.log2()
-    } else {
-        f64::NAN
-    }
+    if value > 0.0 { value.log2() } else { f64::NAN }
 }
 
 /// Compute per-sample additive log2 shifts for the global normalization stage.
@@ -582,10 +565,10 @@ fn protein_quantities(
             .map(|row| row[column])
             .filter(|value| value.is_finite())
             .collect::<Vec<_>>();
-        if finite.len() >= min_nonan {
-            if let Some(value) = median_in_place(&mut finite) {
-                *slot = value;
-            }
+        if finite.len() >= min_nonan
+            && let Some(value) = median_in_place(&mut finite)
+        {
+            *slot = value;
         }
     }
 
@@ -614,10 +597,8 @@ fn protein_quantities(
 /// summed log2 intensity descending (stable). A no-op for <= 100 ions.
 ///
 /// The secondary key matches directlfq's `_determine_nansorted_df_index`
-/// (`protein_intensity_estimation.py:191-194`), which sorts by `-np.nansum(row)`
-/// over the *log2* dataframe — i.e. the sum of the raw log2 values, NOT the sum
-/// of linear intensities. Python's `sorted()` is stable, so ties on both keys
-/// keep their original order; we reproduce that with the trailing index compare.
+/// in `directlfq/protein_intensity_estimation.py`, which sorts by the sum of
+/// log2 values. Keep the original row order on ties.
 fn trim_ions(block: &[Vec<f64>]) -> (Vec<usize>, Vec<Vec<f64>>) {
     if block.len() <= MAX_IONS_PER_PROTEIN {
         return ((0..block.len()).collect(), block.to_vec());
@@ -692,16 +673,10 @@ fn normalize_ion_profiles(block: &[Vec<f64>]) -> Vec<Vec<f64>> {
         } else {
             // `SampleShifterLinear._shift_to_reference_sample` adds the
             // distance-to-reference to the *whole* row unconditionally
-            // (`normalization.py:412`). When the reference shares no finite
-            // sample with this ion the distance is `NaN`, so `row += NaN` masks
-            // every cell — including the lone finite value that triggered the
-            // empty overlap. Skipping the shift (the previous behaviour) instead
-            // left that value finite, which let a single-intensity linear ion
-            // resurrect a sample Python drops, flipping that protein x sample
-            // cell from 0 to a value and rescaling the whole protein profile.
-            for value in &mut result[ion_index] {
-                *value = f64::NAN;
-            }
+            // (upstream `directlfq/normalization.py`). With no finite overlap,
+            // the NaN shift masks the whole ion row, including any lone finite
+            // value.
+            result[ion_index].fill(f64::NAN);
         }
     }
     result
@@ -746,8 +721,8 @@ fn get_normfacts(rows: &mut [Vec<f64>]) -> Vec<f64> {
         shift[shift_idx] = signed;
         excluded.push(shift_idx);
 
-        // Python shifts the *original* (single-intensity-masked) sample row, not
-        // the accumulated merged row, before merging it into the anchor.
+        // Shift the original single-intensity-masked sample row before
+        // merging it into the anchor.
         let shifted = rows[shift_idx]
             .iter()
             .map(|value| value + signed)
@@ -804,11 +779,7 @@ fn calc_distance(metric: Metric, a: &[f64], b: &[f64]) -> f64 {
         Metric::Median => nanmedian(&diffs),
         Metric::Variance => nanvar(&diffs),
     };
-    if value.is_nan() {
-        f64::INFINITY
-    } else {
-        value
-    }
+    if value.is_nan() { f64::INFINITY } else { value }
 }
 
 fn update_distance_matrix(
@@ -967,8 +938,7 @@ fn transpose(rows: &[Vec<f64>], n_columns: usize) -> Vec<Vec<f64>> {
     columns
 }
 
-/// Stable sort of row indices by NaN count ascending, matching Python's
-/// `sorted(key=num_nas)` (ties keep original order).
+/// Stable sort of row indices by ascending NaN count.
 fn rows_sorted_by_nan_count(rows: &[Vec<f64>]) -> Vec<usize> {
     let mut order = (0..rows.len()).collect::<Vec<_>>();
     order.sort_by_key(|&index| rows[index].iter().filter(|value| value.is_nan()).count());
@@ -1048,8 +1018,8 @@ fn nanvar(values: &[f64]) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::{
-        direct_lfq_aligned, direct_lfq_aligned_with, get_normfacts, sample_shifts,
-        sparse_sample_shifts, trim_ions, DirectLfqIon, DirectLfqRetain,
+        DirectLfqIon, DirectLfqRetain, direct_lfq_aligned, direct_lfq_aligned_with, get_normfacts,
+        sample_shifts, sparse_sample_shifts, trim_ions,
     };
     use mokume_core::{PeptideId, ProteinId, SampleId};
 
@@ -1143,10 +1113,9 @@ mod tests {
         );
     }
 
-    // Oracle 3 from the Mann-Labs directlfq reference run (see the porting spec):
-    // ProtA has ions A1/A2/A3, ProtB has B1/B2, across 4 samples; ProtA A2 is
-    // missing in sample S3. Expected linear protein intensities are taken from
-    // `conda run -n Bigbio python /tmp/dlfq_oracle3.py`.
+    // Frozen Mann-Labs directlfq reference. ProtA has ions A1–A3 and ProtB
+    // has ions B1 and B2 across four samples. ProtA A2 is missing in S3.
+    // Expected protein intensities are on the linear scale.
     #[test]
     fn matches_directlfq_oracle3() {
         let ions = vec![
@@ -1259,10 +1228,12 @@ mod tests {
             DirectLfqRetain::ions(false),
         );
 
-        assert!(result
-            .protein_quantities
-            .iter()
-            .all(|(protein, _)| *protein != ProteinId::new(0)));
+        assert!(
+            result
+                .protein_quantities
+                .iter()
+                .all(|(protein, _)| *protein != ProteinId::new(0))
+        );
         let exported = match result
             .normalized_ions
             .iter()
@@ -1282,7 +1253,7 @@ mod tests {
     // directlfq sorts by `-np.nansum(log2_row)` so the big ions win and every
     // spike is dropped; the old `-sum(2**value)` key would have kept the spikes
     // and dropped 4 big ions instead. Reference: directlfq `ProtvalCutter`
-    // (`protein_intensity_estimation.py:183-194`) run on this exact block.
+    // (`directlfq/protein_intensity_estimation.py`) run on this exact block.
     fn tie_break_block() -> Vec<Vec<f64>> {
         let mut block: Vec<Vec<f64>> = (0..100).map(|_| vec![15.0, 15.0, 15.0, 15.0]).collect();
         let spike = [20.0, 1.0, 1.0, 1.0];
@@ -1311,8 +1282,8 @@ mod tests {
     // and the result is exact. Dropping the spikes yields a flat per-sample
     // profile of 3_276_800 (= 2**15 * 100, the summed-pepint rescaling of the
     // 100 flat ions); the old linear-sum key would keep the spikes and produce
-    // 4_194_310. Oracle: mokume's directlfq path (`conda run -n Bigbio python
-    // dlfq_protvalcutter_oracle.py`).
+    // 4_194_310. The frozen value comes from upstream directlfq run through
+    // the former Python pipeline.
     #[test]
     fn matches_directlfq_protvalcutter_over_100_ions() {
         let mut ions = Vec::new();

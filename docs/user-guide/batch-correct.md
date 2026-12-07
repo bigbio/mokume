@@ -1,6 +1,6 @@
 # correct-batches: Batch Correction
 
-The `correct-batches` command applies native Rust ComBat batch correction (oracle-verified vs inmoose) to already-quantified protein data. It reads multiple TSV files from a folder, combines them, and removes batch effects. Because ComBat is native in the kernel, no extra dependency is needed.
+The `correct-batches` command applies native Rust ComBat batch correction (checked against Bioconductor sva) to already-quantified protein data. It reads multiple TSV files from a folder, combines them, and removes batch effects. Because ComBat is native in the kernel, no extra dependency is needed.
 
 !!! tip "Prefer the integrated pipeline"
     For most use cases, batch correction is easier to apply via `features2proteins --batch-correction`. Use this standalone command when you have pre-existing protein quantification files that need correction.

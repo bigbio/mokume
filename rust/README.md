@@ -39,13 +39,17 @@ the base wheel so piBAQ can use every protease in the runtime catalog. Optional
 analysis, tissue-map, and Plugin stacks remain extras:
 
 ```bash
-pip install "mokume[analysis]"   # plots, reports, QC, comparison, and missforest
+pip install "mokume[analysis]"   # plots, reports, QC, and workflow comparison
 pip install "mokume[tissuemap]"  # tissue-map + AnnData export
 pip install "mokume[plugin]"     # local MCP service for the Mokume Plugin
 pip install "mokume[all]"        # everything above
 ```
 
 Mokume and the optional Plugin/MCP workflow require Python 3.10 or newer.
+If `pip install mokume` installs 0.1.0, the earlier pure-Python release,
+either Python is older than 3.10 or pyOpenMS 3.2 or newer has no wheel for the
+platform (for example macOS before 13 on Intel or before 14 on Apple silicon),
+and pip fell back to 0.1.0 without an error.
 
 The wheel also installs the `mokume` console command. A conda/mamba environment
 is provided in `environment.yaml`. See
@@ -139,11 +143,8 @@ The compiled extension runs in-process, and the installed `mokume` console
 command reaches that extension through Python without a subprocess.
 
 A thin Python periphery adds plots and reports on top. You never need to know it
-is Rust to use it. The repository also contains the separately maintained
-pure-Python `mokume-py` distribution. The Rust kernel leads new native
-computation work. For the full design and maintenance policy, see
-[Architecture](https://github.com/bigbio/mokume/blob/main/docs/architecture.md) and
-[Maintenance scope](https://github.com/bigbio/mokume/blob/main/docs/maintenance-scope.md).
+is Rust to use it. For the full design, see
+[Architecture](https://github.com/bigbio/mokume/blob/main/docs/architecture.md).
 
 The installable Mokume Plugin calls the deterministic profile, policy, and
 evaluation services, and uses the model and credentials owned by Codex or
@@ -182,7 +183,6 @@ result interpretation, and numerical comparison with the previous kernel are in
 - [Installation](https://github.com/bigbio/mokume/blob/main/docs/installation.md)
 - [Rust wheel](https://github.com/bigbio/mokume/blob/main/docs/rust-wheel.md)
 - [Architecture](https://github.com/bigbio/mokume/blob/main/docs/architecture.md)
-- [Maintenance scope](https://github.com/bigbio/mokume/blob/main/docs/maintenance-scope.md)
 - [Benchmarks](https://github.com/bigbio/mokume/tree/main/benchmarks)
 
 ## Citation

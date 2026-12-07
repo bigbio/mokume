@@ -1,8 +1,8 @@
 //! Data-driven log2-fold-change thresholds.
 //!
-//! This ports `mokume.analysis.effect_size_gate`: `mixture` fits a deterministic
-//! two-component Gaussian mixture to median-centred absolute fold changes, and
-//! `null_quantile` estimates a robust high quantile of the central null.
+//! `mixture` fits a deterministic two-component Gaussian mixture to
+//! median-centred absolute fold changes, and `null_quantile` estimates a robust
+//! high quantile of the central null.
 
 use std::f64::consts::TAU;
 
@@ -384,7 +384,7 @@ fn quantile(values: &[f64], probability: f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{estimate_effect_size_gate, EffectSizeGateMethod, Mt19937};
+    use super::{EffectSizeGateMethod, Mt19937, estimate_effect_size_gate};
 
     fn deterministic_mixture() -> Vec<f64> {
         let mut values = (0..90)

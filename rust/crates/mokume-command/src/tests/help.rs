@@ -1,4 +1,4 @@
-use clap::CommandFactory;
+use clap::{CommandFactory, Parser};
 
 use crate::Cli;
 
@@ -12,6 +12,7 @@ const REQUIRED_FEATURES_TO_PROTEINS_OPTIONS: &[&str] = &[
     "--min-unique",
     "--filter-protein-fdr",
     "--transferred-features",
+    "--transferred-weight",
     "--keep-contaminants",
     "--run-normalization",
     "--sample-normalization",
@@ -57,6 +58,7 @@ const REQUIRED_FEATURES_TO_PROTEINS_OPTIONS: &[&str] = &[
     "--coverage-threshold",
     "--min-sample-correlation",
     "--ratio-fraction-merge",
+    "--ratio-normalization",
     "--impute-method",
     "--impute-quantile",
     "--impute-seed",
@@ -154,8 +156,6 @@ fn features2proteins_help_lists_python_option_surface() {
         "removed option `--topn` must not appear in help:\n{help}"
     );
     assert!(!help.contains("--ibaq-"));
-    assert!(!help_has_option(&help, "--impute-shift"));
-    assert!(!help_has_option(&help, "--impute-scale"));
 }
 
 #[test]
@@ -196,7 +196,8 @@ fn normalization_help_separates_and_aligns_metadata() {
     let features_help = render_subcommand_help_path(&["quantify", "features2proteins"]);
     for expected in [
         "[default: median; directlfq, ratio, peptide-count, spectral-count: none]",
-        "[default: global-median; maxlfq without --normalization-proteins: hierarchical;",
+        "[default: global-median; maxlfq, top<N>, sum and median without",
+        "--normalization-proteins: hierarchical;",
         "directlfq, ratio, peptide-count, spectral-count: none]",
         "Unavailable for directlfq, ratio, peptide-count, spectral-count",
     ] {
@@ -378,4 +379,40 @@ fn render_subcommand_help_path(path: &[&str]) -> String {
 fn help_has_option(help: &str, option: &str) -> bool {
     help.split_whitespace()
         .any(|token| token.trim_end_matches(',') == option)
+}
+
+#[test]
+fn run_and_sdrf_sample_maps_are_mutually_exclusive() {
+    for command in ["features2proteins", "features2peptides"] {
+        assert!(
+            Cli::try_parse_from([
+                "mokume",
+                "quantify",
+                command,
+                "--parquet",
+                "features.parquet",
+                "--output",
+                "output.csv",
+                "--run",
+                "run.parquet",
+                "--sdrf",
+                "samples.tsv",
+            ])
+            .is_err()
+        );
+    }
+}
+
+#[test]
+fn generated_filter_config_is_exclusive() {
+    let parsed = Cli::try_parse_from([
+        "mokume",
+        "quantify",
+        "features2peptides",
+        "--generate-filter-config",
+        "filters.yaml",
+        "--filter-min-intensity",
+        "10",
+    ]);
+    assert!(parsed.is_err());
 }

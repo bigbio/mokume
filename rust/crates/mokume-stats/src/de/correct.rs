@@ -1,9 +1,8 @@
 //! Multiple-testing correction for differential expression.
 //!
-//! The adaptive procedures mirror `mokume.analysis.adaptive_fdr`: Storey
-//! q-values use the same smoothed pi0 estimate and reliability guard, while BKY
-//! uses the same two-stage procedure as statsmodels. Both fall back to BH when
-//! the pi0 estimate is not trustworthy.
+//! Storey q-values use a smoothed pi0 estimate with a reliability guard, and BKY
+//! uses the two-stage procedure of statsmodels. Both fall back to BH when the
+//! pi0 estimate is not trustworthy.
 
 use rayon::prelude::*;
 
@@ -35,7 +34,7 @@ pub enum AppliedFdrMethod {
 /// a reverse cumulative minimum, and clipped to `1.0`. `NaN` inputs stay `NaN`
 /// and are excluded from the count `n`, matching how mokume drops non-finite
 /// p-values before correcting.
-pub(crate) fn bh_adjust(pvalues: &[f64]) -> Vec<f64> {
+pub fn bh_adjust(pvalues: &[f64]) -> Vec<f64> {
     let mut finite = pvalues
         .iter()
         .enumerate()
@@ -210,7 +209,10 @@ fn storey_qvalues(pvalues: &[f64], pi0: f64) -> Vec<f64> {
     adjusted
 }
 
-fn estimate_pi0(pvalues: &[f64]) -> f64 {
+/// Storey's pi0 from finite, non-empty p-values: the qvalue smoother (a cubic
+/// smoothing spline with 3 df over lambda = 0.05..0.95) evaluated at the largest
+/// lambda, raised to the minimum of the pi0(lambda) curve and clamped to (0, 1].
+pub fn estimate_pi0(pvalues: &[f64]) -> f64 {
     let curve = pi0_curve(pvalues);
     let smoothed = smooth_spline_df(&DEFAULT_LAMBDAS, &curve, 3.0)
         .last()
@@ -247,7 +249,7 @@ fn pi0_is_reliable(pvalues: &[f64], pi0: f64) -> bool {
 }
 
 /// Natural cubic smoothing spline with effective degrees of freedom pinned to
-/// `target_df`, matching Python's `_smooth_spline_df` implementation.
+/// `target_df` by bisection on the smoothing penalty.
 fn smooth_spline_df(x: &[f64], y: &[f64], target_df: f64) -> Vec<f64> {
     let n = x.len();
     if n <= 3 || target_df >= n as f64 {
@@ -362,7 +364,7 @@ fn invert(matrix: &[Vec<f64>]) -> Vec<Vec<f64>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{adaptive_adjust, bh_adjust, permutation_fdr, AdaptiveFdrMethod, AppliedFdrMethod};
+    use super::{AdaptiveFdrMethod, AppliedFdrMethod, adaptive_adjust, bh_adjust, permutation_fdr};
 
     fn assert_close(actual: f64, expected: f64) {
         let tol = 1e-9 * expected.abs().max(1.0);

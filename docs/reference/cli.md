@@ -54,24 +54,28 @@ PSM-level QPX evidence and does not accept MSstats feature tables.
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `-s/--sdrf` | none | SDRF file for sample metadata |
+| `-s/--sdrf` | none | SDRF file for sample metadata; conflicts with `--run` |
+| `--run` | none | QPX run.parquet sample mapping; conflicts with `--sdrf` |
 | `--min-aa` | 7 | Minimum amino acid length |
 | `--filter-protein-fdr` | none | Keep protein groups whose best QPX `pg_global_qvalue` is `<=` this value (e.g. `0.01`); requires QPX `--parquet` input with a populated `pg_global_qvalue`; not available for `spectral-count` |
 | `--transferred-features` | keep | `drop` removes QPX features without an identification in their own run before normalization and quantification; see the rules below |
-| `--min-unique` | 2 | Minimum unique peptides per protein/sample; piBAQ uses its method-specific value 0 and rejects this option |
+| `--transferred-weight` | off | Weight in (0, 1] of QPX features without an identification in their own run: MaxLFQ takes weighted pair medians and `top<N>` takes identified peptides first (MaxLFQ and `top<N>` only) |
+| `--min-unique` | 0 | Opt-in filter: keep a protein/sample cell only with at least N distinct peptides. 0 keeps every cell; a cell always has at least one peptide, so 1 keeps the same cells as 0. piBAQ rejects this option |
 | `--keep-contaminants` | off | Keep contaminants (a group is a contaminant only if all its accessions are); rows marked `is_decoy=true` are always removed |
 
-For `--transferred-features drop`, `identification_type=transferred` marks a
-transfer. Rows without a type use `id_run_file_name`: null or another run
-marks a transfer. QPX input must have at least one of those columns. Removing
-every feature is an error. `drop` is unavailable for MSstats input and
-`spectral-count`; explicit `keep` is accepted and has no effect there.
+For `--transferred-features drop` and `--transferred-weight`,
+`identification_type=transferred` marks a transfer. Rows without a type use
+`id_run_file_name`: null or another run marks a transfer. QPX input must have
+at least one of those columns. Removing every feature is an error. `drop` is
+unavailable for MSstats input and `spectral-count`; explicit `keep` is accepted
+and has no effect there. `--transferred-weight` keeps the transferred features,
+so it cannot be combined with `drop`, and it is unavailable for MSstats input.
 
 ### Quantification
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `--quant-method` | `maxlfq` | Method: maxlfq, directlfq, pibaq, `top<N>`, sum, median, ratio, abd, intensity, peptide-count, spectral-count |
+| `--quant-method` | `maxlfq` | Method: maxlfq, directlfq, pibaq, `top<N>`, sum, median, ratio, vref-median, abd, intensity, peptide-count, spectral-count |
 | `--maxlfq-min-ratio-count` | `2` | Minimum shared peptide species per sample pair (MaxLFQ only) |
 | `--stabilize` | off | Enable overlap-dependent large-ratio stabilization (MaxLFQ only; may worsen some ratios) |
 | `-f/--fasta` | none | FASTA file (required for piBAQ) |
@@ -100,29 +104,34 @@ every feature is an error. `drop` is unavailable for MSstats input and
 | `--run-normalization` | method-dependent | Run-level: median, mean, max, global, max-min, iqr, none |
 | `--sample-normalization` | method-dependent | Sample-level: global-median, condition-median, hierarchical, quantile, median-center, mean-center, rlr, loess, tmm, none |
 | `--normalization-proteins` | none | Protein-ID file for applicable intensity normalizers; unavailable for directlfq, ratio, peptide-count, and spectral-count |
+| `--protein-median-center` | off | After aggregation and IRS, scale each sample so its median over proteins equals the median of all sample medians; unavailable for peptide-count and spectral-count |
 
 DirectLFQ and Ratio manage normalization internally. `peptide-count` and
 `spectral-count` count evidence identities and do not use intensity
 normalization. All four therefore default both normalization layers to `none`;
 passing a non-`none` value is rejected. Other methods default to `median` /
-`global-median`, except that MaxLFQ's sample normalization defaults to
-`hierarchical` (`global-median` when `--normalization-proteins` is given): the
-median of a sample's detected features moves with detection depth and spike-in
+`global-median`, except that the sample normalization of MaxLFQ, `top<N>`,
+`sum` and `median` defaults to `hierarchical` (`global-median` when
+`--normalization-proteins` is given): the median of a sample's detected features
+moves with detection depth, match-between-runs transfers and spike-in
 composition, while hierarchical alignment compares the peptides that samples share.
+`vref-median` accepts only `global-median` (default), `condition-median` or
+`none` as sample normalization, because it centres every PSM on its own
+channels before aggregating.
 
 ### IRS (Multi-Plex TMT)
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `--irs` | off | Enable IRS normalization |
+| `--irs` | off | Enable IRS normalization; unavailable for peptide-count and spectral-count |
 | `--irs-reference-sample` | auto | Reference sample name; repeat for multiple samples |
 | `--irs-sdrf-column` | auto | SDRF column for reference detection |
 | `--irs-sdrf-value` | auto | Value indicating a reference sample; repeat for multiple values |
 | `--irs-reference-regex` | `pool\|powder\|ref\|reference\|bridge` | Regex for reference auto-detection |
 | `--irs-stat` | `median` | Plex reference statistic: median or mean |
 | `--irs-remove-reference` | off | Remove reference samples from output |
-| `--irs-plex-column` | auto | SDRF column naming each channel's plex (default: channels sharing data files) |
-| `--irs-missing-reference` | `keep` | A protein with values but no reference value in a plex: `keep` (leave that plex unscaled), `drop` (remove those values), `plex-median` (scale by the plex's median IRS factor) |
+| `--irs-plex-column` | auto | SDRF column naming each channel's plex, for IRS and ratio (default: channels sharing data files) |
+| `--irs-missing-reference` | `keep` | A protein with values but no reference value in a plex: `keep` (leave that plex unscaled), `drop` (remove those values), `plex-median` (scale by the plex's median IRS factor). With `--quant-method ratio` only `drop` is accepted: it leaves out the samples of a plex without a reference sample instead of failing |
 
 ### TMT reporter corrections
 
@@ -132,7 +141,7 @@ normalization and quantification. Label-free rows are untouched.
 | Option | Default | Description |
 |--------|---------|-------------|
 | `--tmt-row-merge` | `max` | Repeated rows of one peptidoform/charge in one plex (several PSMs, fractions): `max` takes the maximum per channel independently; `best-row` keeps the single row with the highest reporter sum, so all channels come from one spectrum |
-| `--tmt-impurity` | none | Isotope-impurity table for reporter correction (non-negative least squares per row) |
+| `--tmt-impurity` | none | Isotope-impurity table for reporter correction; rejected when companion QPX provenance declares `isotope_corrected=true` |
 | `--tmt-interference-floor` | none | Subtract an additive co-isolation floor: a fraction (e.g. `0.05`) or `auto` (estimated per plex) |
 | `--tmt-floor-quantile` | 0.01 | Ratio quantile used by `--tmt-interference-floor auto` |
 
@@ -152,6 +161,13 @@ Fields may be separated by tabs, spaces, commas or semicolons. Lines that do
 not start with a channel name (such as the header) are skipped; every channel
 line needs exactly four numbers, otherwise the table is rejected.
 
+Before applying `--tmt-impurity`, Mokume checks the sibling
+`<prefix>.provenance.parquet` for `<prefix>.feature.parquet`. If any tool step
+has a `parameters` entry `isotope_corrected=true`, the command fails and names
+the provenance file and tool: another correction would subtract impurities
+twice. A value of `false`, an absent key, or a missing provenance file leaves
+correction enabled.
+
 Channel names may carry a `TMT` prefix; `N`/`C` channels leak into the next
 channel of the same type (126 counts as `C`). With
 `--tmt-interference-floor`, each channel `c` of a row becomes
@@ -167,7 +183,9 @@ These options work on QPX feature rows, which hold every reporter channel of a
 spectrum; they are rejected with `--msstats` input, whose rows hold one channel
 each.
 
-IRS options require `--irs` and an SDRF. Reference detection must find usable
+IRS options require `--irs` and an SDRF; the reference selectors and
+`--irs-plex-column` also serve `--quant-method ratio`, which takes them without
+`--irs`. Reference detection must find usable
 reference samples and plex assignments; otherwise the command fails. IRS is
 rejected for `peptide-count` and `spectral-count` because scaling count evidence
 would no longer represent an integer evidence count.
@@ -184,6 +202,19 @@ would no longer represent an integer evidence count.
 | Option | Default | Description |
 |--------|---------|-------------|
 | `--ratio-fraction-merge` | `mean` | Fraction merge strategy: mean or max |
+| `--ratio-normalization` | `none` | `median` subtracts each sample's median peptide log2 ratio before the protein median |
+
+Ratio takes its reference samples from `--irs-reference-sample`,
+`--irs-sdrf-column` with `--irs-sdrf-value`, `--irs-reference-regex`, or
+`characteristics[pooled sample]`, and its plexes from `--irs-plex-column`,
+without `--irs`. A reference sample must be a `source name` in the SDRF; every
+sample with data needs a plex, and every plex with data needs a reference sample
+with data. Runs that share a `source name` form one sample in one plex, so give
+each separate experiment (not each fraction) its own source names; see
+[Ratio Quantification for SILAC](../user-guide/features2proteins.md#ratio-quantification-for-silac).
+`--irs-missing-reference drop` leaves out the samples of a plex without one,
+with a warning, instead of failing. The run also fails when every sample with
+data is a reference sample.
 
 ### Batch Correction
 
@@ -197,8 +228,8 @@ would no longer represent an integer evidence count.
 | `--batch-mean-only` | off | Only adjust batch means |
 | `--batch-ref` | none | Original sample-prefix or SDRF-column batch label |
 
-ComBat is a native Rust implementation, oracle-verified against inmoose
-(parametric ~1e-6, covariate / non-parametric / `ref_batch` / `mean_only`
+ComBat is a native Rust implementation, checked against Bioconductor sva 3.58.0
+(within 1e-9; covariate / non-parametric / `ref_batch` / `mean_only`
 paths included). Numeric covariates keep their values, while nominal covariates
 use k-1 one-hot indicators. It runs on proteins with no missing cells; the rest
 are kept uncorrected. Invalid batch layouts and an empty complete-protein subset
@@ -214,11 +245,7 @@ are errors rather than successful uncorrected outputs.
 | `--impute-seed` | 42 | Seed of the MinProb/QRILC draws |
 | `--impute-n-neighbors` | 5 | Number of neighbours for KNN/SeqKNN |
 
-Imputation runs in log2 space (the matrix is transformed before imputation and back to linear afterwards) so that censored-aware methods like MinProb/MinDet/QRILC behave correctly. The imputation step is applied after coverage filtering and before batch correction in the pipeline.
-
-`missforest` is intentionally absent from this Rust compute command because it
-wraps scikit-learn. Install `mokume[analysis]` and call the wheel's Python
-`mokume.impute` API when that method is required.
+Imputation runs in log2 space (linear intensities are transformed before imputation and back to linear afterwards; `abd` values are already log2, and `ratio` quantification rejects imputation) so that censored-aware methods like MinProb/MinDet/QRILC behave correctly. The imputation step is applied after coverage filtering and before batch correction in the pipeline.
 
 ### Differential Expression
 
@@ -261,6 +288,10 @@ subject column. Values are looked up like the conditions (source name, then data
 file). A constant, missing, or confounded covariate is rejected. With covariates
 `auto` selects `deqms`, and the other methods reject the option. Without
 covariates each contrast keeps the two-group fit on its own samples.
+
+A sample whose factor value is `not applicable` or `not available`, as on an
+empty TMT channel, has no condition and stays out of the fit, also with
+`--de-block`.
 
 `--de-block` treats the levels of an SDRF column as random blocks of that
 design, as limma's `duplicateCorrelation` and `lmFit(block =, correlation =)`
@@ -326,10 +357,10 @@ Pass `--help` to any command for the full flag set.
 | Option | Default | Description |
 |--------|---------|-------------|
 | `--export-peptides` | none | Export normalized peptides (not supported with DirectLFQ) |
-| `--export-unnormalized-peptides` | none | Rust only: export the same peptide rows before sample normalization, after run normalization and feature filtering |
-| `--export-unimputed` | none | Rust only: export the protein matrix after IRS and sample/coverage filtering, before imputation; requires `--impute-method` |
+| `--export-unnormalized-peptides` | none | Export the same peptide rows before sample normalization, after run normalization and feature filtering |
+| `--export-unimputed` | none | Export the protein matrix after IRS and sample/coverage filtering, before imputation; requires `--impute-method` |
 | `--export-ions` | none | Export normalized ions (DirectLFQ only) |
-| `--export-precision` | none | Rust only: export each cell's quantification precision in the protein matrix's layout (MaxLFQ/DirectLFQ only) |
+| `--export-precision` | none | Export each cell's quantification precision in the protein matrix's layout (MaxLFQ/DirectLFQ only) |
 
 MaxLFQ peptide export supports quantile and hierarchical sample normalization.
 It sums the normalized modification/charge species into canonical peptide rows.
@@ -376,10 +407,11 @@ mokume quantify features2peptides [OPTIONS]
 | Option | Default | Description |
 |--------|---------|-------------|
 | `-p/--parquet` | required | Input parquet file |
-| `-s/--sdrf` | none | SDRF file for metadata |
+| `-s/--sdrf` | none | SDRF file for metadata; conflicts with `--run` |
+| `--run` | none | QPX run.parquet sample mapping; conflicts with `--sdrf` |
 | `-o/--output` | required | Output peptide intensity file |
 | `--min-aa` | 7 | Minimum amino acid length |
-| `--min-unique` | 2 | Minimum unique peptides per protein |
+| `--min-unique` | 0 | Opt-in filter: minimum distinct peptides per protein/sample (0 = no filtering) |
 | `--keep-shared-peptides` | off | Keep shared/non-unique peptides and skip the unique-peptide gate |
 | `--remove-ids` | none | File with protein IDs to exclude |
 | `--remove-decoy-contaminants` | off | Remove decoys and contaminants |
@@ -427,7 +459,7 @@ them through `features2proteins`, where the full matrix exists.
 | `--filter-charge-state` | none | Charge state override; repeat for multiple states |
 | `--filter-max-missed-cleavages` | none | Max missed cleavages (override) |
 | `--filter-peptide-fdr` | none | Max QPX peptide q-value (override) |
-| `--filter-score NAME=THRESHOLD` | none | Named QPX score threshold; direction comes from `higher_better`, or from the `qpx.struct_lists` footer for struct scores; complete top-level `precursor_qvalue`/`global_qvalue` columns are read directly |
+| `--filter-score NAME=THRESHOLD` | none | Named QPX score threshold; direction comes from `higher_better`, or from the `qpx.struct_lists` footer for struct scores; typed `peptide_qvalue`/`precursor_qvalue`/`global_qvalue` columns take precedence, including partial nulls |
 | `--filter-exclude-modification` | none | Modification name or accession to exclude, compared case-insensitively with the `name` and `accession` of the QPX `modifications` list when present; repeat for multiple values |
 | `--filter-protein-fdr` | none | Max QPX protein-group q-value (override) |
 | `--filter-min-features` | none | Min features per run (override) |
@@ -440,6 +472,10 @@ disabled by default and requires populated `peptide_qvalue` or
 Named-score filtering is applied before normalization and aggregation, matches
 `additional_scores.score_name` exactly, and fails if the requested score is
 missing or has inconsistent `higher_better` values.
+Rows without the requested score still fail the filter. An INFO message
+reports their count and the transferred count; Python reports only the total
+when the file has no `identification_type` column. `match_qvalue` is not used
+as a substitute for the requested score.
 Active unsupported filter-config values are rejected instead of being logged and
 ignored.
 
@@ -460,6 +496,7 @@ mokume quantify peptides2protein [OPTIONS]
 | `--quant-method` | `pibaq` | Method: pibaq, `top<N>` (top3, top5, top10, ...), maxlfq, sum, directlfq |
 | `--maxlfq-min-ratio-count` | `2` | Minimum shared peptide species per sample pair (MaxLFQ only) |
 | `--stabilize` | off | Enable overlap-dependent large-ratio stabilization (MaxLFQ only; may worsen some ratios) |
+| `--weight-column` | none | Column of per-row weights in (0, 1]: MaxLFQ takes weighted pair medians and `top<N>` takes the highest-weight rows first (MaxLFQ and `top<N>` only) |
 | `--enzyme` | `Trypsin` | Enzyme for in-silico digestion |
 | `--normalize` | off | Normalize quantification values |
 | `--min-aa` | 7 | Min amino acid length |
@@ -514,7 +551,7 @@ mokume correct-batches [OPTIONS]
 | `--sep` | `\t` | Field separator |
 | `--export-anndata` | off | Export to AnnData h5ad |
 
-ComBat here is the native Rust implementation, oracle-verified against inmoose.
+ComBat here is the native Rust implementation, checked against Bioconductor sva 3.58.0.
 The combined protein × sample matrix must be complete and finite; structural
 gaps, blanks, `NaN`, and infinities fail instead of being silently filled with
 zero. Explicit numeric zero remains a valid observation. The `.h5ad` written by

@@ -60,7 +60,7 @@ pub fn lowess_fit(x: &[f64], y: &[f64], frac: f64, iterations: usize) -> Vec<f64
 
 /// The first point of each run of tied x values, with its window start.
 ///
-/// Upstream slides the window start while x[i] exceeds the window midpoint.
+/// Upstream slides the window start while `x[i]` exceeds the window midpoint.
 /// The midpoints never decrease, so a binary search finds the same start for
 /// each point, and the points can then be fitted independently.
 fn window_starts(x: &[f64], window: usize) -> Vec<(usize, usize)> {
@@ -114,9 +114,11 @@ fn lane_sums<const N: usize>(
 ) -> [f64; N] {
     let mut lanes = [[0.0; LANES]; N];
     let chunks = weights
-        .chunks_exact(LANES)
-        .zip(x.chunks_exact(LANES))
-        .zip(y.chunks_exact(LANES));
+        .as_chunks::<LANES>()
+        .0
+        .iter()
+        .zip(x.as_chunks::<LANES>().0)
+        .zip(y.as_chunks::<LANES>().0);
     for ((w, xs), ys) in chunks {
         for lane in 0..LANES {
             for (sums, term) in lanes.iter_mut().zip(terms(w[lane], xs[lane], ys[lane])) {

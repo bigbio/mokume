@@ -1,0 +1,73 @@
+use super::log2_canonical_cells;
+use crate::state::CellKey;
+use crate::{HashMap, HashSet, PeptideId, SampleId, median_finite};
+
+/// Whether the centering statistic is the per-sample median or mean of the
+/// log2 peptide values.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CenterStat {
+    Median,
+    Mean,
+}
+
+/// Median or mean centering of summed canonical-peptide intensities.
+/// Each sample uses a single log2 offset, so the corresponding linear
+/// rescaling commutes with summing peptides into proteins.
+///
+/// Algorithm:
+///  1. Collapse each allowed cell's peptidoforms to canonical peptides by SUM via
+///     `peptide_to_canonical`; keep only strictly-positive finite sums and store
+///     their `log2`.
+///  2. Per sample, compute the median (or mean) of all log2 values in that
+///     sample's column.
+///  3. Write back `2 ** (log2(value) - center[sample])`. Samples with no valid
+///     log2 value (empty column) are left unshifted.
+pub(crate) fn apply_center_to_peptide_cells(
+    cells: &mut HashMap<CellKey, HashMap<PeptideId, f64>>,
+    allowed_cells: &HashSet<CellKey>,
+    peptide_to_canonical: &HashMap<PeptideId, PeptideId>,
+    stat: CenterStat,
+) {
+    // (1) Collapse to canonical and log2 the strictly-positive sums.
+    let log2_cells = log2_canonical_cells(cells, allowed_cells, peptide_to_canonical);
+    if log2_cells.is_empty() {
+        return;
+    }
+
+    // (2) Per-sample center over the column's log2 values.
+    let mut sample_log_values = HashMap::<SampleId, Vec<f64>>::new();
+    for (cell, peptides) in &log2_cells {
+        let column = sample_log_values.entry(cell.sample).or_default();
+        column.extend(peptides.values().copied());
+    }
+    let centers = sample_log_values
+        .into_iter()
+        .filter_map(|(sample, mut values)| {
+            let center = match stat {
+                CenterStat::Median => median_finite(&mut values),
+                CenterStat::Mean => {
+                    // The values arrive in hash-map order, which changes between
+                    // runs; sum them in a fixed order so the mean is reproducible.
+                    values.sort_by(f64::total_cmp);
+                    mokume_core::stats::mean_finite(&values)
+                }
+            }?;
+            center.is_finite().then_some((sample, center))
+        })
+        .collect::<HashMap<SampleId, f64>>();
+
+    // (3) Write back 2 ** (log2(value) - center[sample]).
+    for (cell, peptides) in cells {
+        if !allowed_cells.contains(cell) {
+            continue;
+        }
+        let Some(log_row) = log2_cells.get(cell) else {
+            continue;
+        };
+        let center = centers.get(&cell.sample).copied().unwrap_or(0.0);
+        peptides.clear();
+        for (peptide, value) in log_row {
+            peptides.insert(*peptide, (value - center).exp2());
+        }
+    }
+}

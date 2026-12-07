@@ -48,6 +48,18 @@ The `features2peptides` command normalizes feature-level mass spectrometry data 
     ])
     ```
 
+## QPX run metadata without SDRF
+
+Use `--run experiment.run.parquet` instead of `--sdrf` to map each
+`(run_file_name, label)` exactly onto `run.samples`. This supports TMT/iTRAQ
+channels and LFQ fractions of the same sample. The run view supplies sample
+accessions, fractions and replicate metadata. Each sample forms its own
+condition (`condition = sample_accession`), including across fractions.
+Python infers technical replicate identifiers from run names, as with SDRF.
+Unmatched measured entries are rejected.
+`--run` and `--sdrf` are mutually exclusive. Omitting both preserves the
+existing metadata inference.
+
 ## Processing Steps
 
 The command performs these steps in order:
@@ -55,7 +67,7 @@ The command performs these steps in order:
 1. Parse protein identifiers and retain unique peptides
 2. Remove entries with empty intensity or condition
 3. Filter peptides by minimum amino acid length
-4. Remove low-confidence proteins (< min unique peptides)
+4. With `--min-unique N` (off by default), remove proteins with fewer than N distinct peptides
 5. Optionally remove decoys, contaminants, and specified proteins
 6. Normalize at feature level between MS runs (`--run-normalization`)
 7. Merge peptidoforms across fractions and technical replicates
@@ -63,6 +75,22 @@ The command performs these steps in order:
 9. Remove low-frequency peptides (optional)
 10. Assemble peptidoforms to peptides
 11. Optional log2 transformation
+
+### Runs and samples
+
+With `--sdrf`, all runs (`comment[data file]`) that carry the same SDRF
+`source name` form one sample. In step 7 the highest intensity of each
+peptidoform and charge across those runs is kept, and step 10 sums the
+peptidoforms into the canonical peptide; `--aggregation-level run` keeps the
+runs apart instead. Sample-level normalization uses every sample, so merging
+runs into one sample also changes the values of the other samples.
+
+mokume logs each source name that maps to more than one data file: at INFO
+level for runs that differ in `comment[technical replicate]` or
+`comment[fraction identifier]` (the normal replicate or fraction design), and as
+a WARNING when those runs also share technical replicate and fraction identifier
+(identical or missing values), which usually indicates a duplicated source name
+rather than technical replicates. Neither message changes the output.
 
 ## Normalization Methods
 
@@ -108,7 +136,7 @@ mokume quantify features2peptides \
 | Option | Default | Description |
 |--------|---------|-------------|
 | `--min-aa` | 7 | Minimum amino acid length |
-| `--min-unique` | 2 | Minimum unique peptides per protein |
+| `--min-unique` | 0 | Opt-in filter: minimum distinct peptides per protein/sample (0 = no filtering) |
 | `--keep-shared-peptides` | off | Keep shared/non-unique peptides and skip the unique-peptide gate |
 | `--remove-decoy-contaminants` | off | Remove decoys and contaminants |
 | `--remove-low-frequency-peptides` | off | Remove peptides in <20% of samples |
@@ -189,14 +217,16 @@ mokume quantify features2peptides \
     unpopulated q-value field is an error rather than a no-op.
     `--filter-score` matches one exact score name and reads its QPX
     `higher_better` flag, so higher-better scores use `>=` and lower-better
-    scores use `<=`. Missing, invalid, or direction-inconsistent scores fail
-    before output is written.
-    In the struct form that `qpxc transform relayout` writes, the score field
-    and its direction come from the `qpx.struct_lists` parquet footer; a struct
-    column without that footer, or a name the footer does not list, is an
-    error. `precursor_qvalue` and `global_qvalue` are read from the top-level
-    QPX 1.3 columns when the parquet statistics show no nulls in any row
-    group, and from the score entry otherwise.
+    scores use `<=`. Rows without the score are dropped and counted in the
+    log; a score that no row holds, a non-finite value (or a null one in a
+    list entry), or inconsistent directions fail before output is written.
+    When `additional_scores` is a struct, the score field and its direction
+    come from the `qpx.struct_lists` parquet footer, and a null field means
+    the row has no such score; a struct column without that footer, or a name
+    the footer does not list, is an error. `peptide_qvalue`,
+    `precursor_qvalue` and `global_qvalue` are read from the top-level QPX
+    1.3 columns whenever the file has them, where a null value fails the
+    filter, and from the score entry otherwise.
     `--filter-exclude-modification` compares each value with the `name` and
     `accession` of the QPX `modifications` list, ignoring case, so
     `Carbamidomethyl` and `UNIMOD:4` remove the same rows. Inputs without that

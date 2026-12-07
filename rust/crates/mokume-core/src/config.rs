@@ -38,18 +38,10 @@ pub struct FeatureToProteinsConfig {
 
 /// Configuration for the standalone `features2peptides` command.
 ///
-/// This mirrors the deterministic core of Python's
-/// `mokume.normalization.peptide.peptide_normalization`: load features, filter,
-/// aggregate to the canonical-peptide x sample level, apply run/sample
-/// normalization, and export the peptide intensity matrix. The CLI builds this
-/// from `Features2PeptidesArgs`; the pipeline routes it through the same
-/// feature-loading and peptide-export machinery that backs
-/// `features2proteins --export-peptides`.
-///
-/// Options that depend on not-yet-ported pieces (parquet output, channel-based
-/// IRS, run-level aggregation, dataset-level sample normalization, the filter
-/// pipeline) are deferred by the pipeline with `MokumeError::NotImplemented`
-/// rather than silently skipped, so they are not represented here.
+/// Load and filter features, aggregate canonical peptide intensities, apply
+/// run and sample normalization, and export the matrix. The CLI builds this
+/// from `Features2PeptidesArgs`. Feature loading and peptide export share
+/// code with `features2proteins --export-peptides`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FeatureToPeptidesConfig {
     pub input: InputConfig,
@@ -58,60 +50,49 @@ pub struct FeatureToPeptidesConfig {
     pub filtering: FilterConfig,
     /// Optional file of exact protein accessions (one per line) to drop.
     pub remove_ids: Option<PathBuf>,
-    /// Remove peptides present in fewer than 20% of samples (Python
-    /// `--remove_low_frequency_peptides`).
+    /// Remove peptides present in fewer than 20% of samples.
     pub remove_low_frequency_peptides: bool,
-    /// Keep shared/non-unique peptide rows and skip the per-protein
-    /// `min_unique` gate (Python `--keep-shared-peptides`).
+    /// Keep shared peptide rows and skip the per-protein `min_unique` gate.
     pub keep_shared_peptides: bool,
-    /// Skip both run- and sample-level normalization (Python
-    /// `--skip_normalization`).
+    /// Skip run and sample normalization.
     pub skip_normalization: bool,
-    /// Run/technical-replicate normalization method (Python
-    /// `--run-normalization`): one of none/mean/median/max/global/max_min/iqr.
+    /// Run normalization can be none, mean, median, max, global, max_min
+    /// or iqr.
     pub run_normalization: String,
-    /// Sample normalization method (Python `--sample-normalization`): one of
-    /// none/globalmedian/conditionmedian/mediancenter/meancenter for the
-    /// deterministic factor path.
+    /// Sample normalization method. The factor-based methods are
+    /// global median and condition median.
     pub sample_normalization: String,
-    /// Apply a base-2 logarithm to the exported peptide intensities (Python
-    /// `--log2`).
+    /// Apply a base-2 logarithm to the exported peptide intensities.
     pub log2: bool,
     /// Also write the peptide intensity matrix to a parquet sibling of the CSV
-    /// output (Python `--save_parquet` / `WriteParquetTask`). The parquet path
-    /// is the output path with its extension replaced by `.parquet`.
+    /// output, with the extension replaced by `.parquet`.
     pub save_parquet: bool,
-    /// Aggregation granularity (Python `--aggregation_level`): `sample`
-    /// (default) sums runs into samples; `run` keeps run-level rows, appending
-    /// `Run` / `TechReplicate` columns.
+    /// The default `sample` level aggregates runs into samples. The `run`
+    /// level keeps run-level rows and adds `Run` and `TechReplicate` columns.
     pub aggregation_level: AggregationLevel,
-    /// Opt-in preprocessing filter pipeline (Python `--filter-config` /
-    /// `--filter-*`). `None` or a configuration with `enabled: false` keeps the
-    /// default load-time filtering; an enabled configuration applies its filters
-    /// on top, mirroring Python's `filter_pipeline.apply` per sample.
+    /// Opt-in preprocessing filters (`--filter-config` / `--filter-*`).
+    /// An enabled configuration adds per-sample filters after load-time
+    /// filtering.
     pub filter_pipeline: Option<PreprocessingFilterConfig>,
-    /// Channel IRS (Internal Reference Scaling) for TMT/iTRAQ
-    /// (Python `--irs_channel` / `--irs_stat` / `--irs_scope`). `None`
-    /// disables IRS. All scopes (`global` / `by_mixture` / `two_stage`) are
-    /// ported; the channel is resolved (including SDRF autodetect) before
-    /// reaching this config.
+    /// Channel IRS (Internal Reference Scaling) for TMT/iTRAQ. `None` disables
+    /// IRS. The reference channel is resolved before this config is built,
+    /// including when autodetected from the SDRF.
     pub irs: Option<IrsChannelConfig>,
 }
 
 /// Statistic used to aggregate reference-channel intensities and to compute the
-/// global center, mirroring Python's `irs_stat` (`feature.py:736`).
+/// global center.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum IrsStat {
-    /// DuckDB `median(intensity)` / pandas `Series.median()`.
+    /// Median intensity.
     #[default]
     Median,
-    /// DuckDB `avg(intensity)` / pandas `Series.mean()`.
+    /// Arithmetic mean intensity.
     Mean,
 }
 
-/// Scope of the IRS center, mirroring Python's `irs_scope`
-/// (`feature.py:779-811`). Selects how the reference-channel `irs_value` per
-/// techreplicate is rescaled to a common center.
+/// Scope of the IRS center used to rescale reference-channel intensities
+/// across technical replicates.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum IrsScope {
     /// One center across every run (`scale = global_center / irs_value`).
@@ -125,23 +106,19 @@ pub enum IrsScope {
     TwoStage,
 }
 
-/// Channel IRS configuration for `features2peptides` (Python
-/// `get_irs_scaling_factors`, `feature.py:711`). All three scopes
-/// (`global` / `by_mixture` / `two_stage`) are implemented; the SDRF-driven
-/// autodetect path resolves the channel before this config is built.
+/// Reference channel, statistic, and scaling scope for `features2peptides` IRS.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IrsChannelConfig {
     /// Reference channel label matched against the raw feature `label`
-    /// (`channel`) before any reformat (Python `channel = ?`).
+    /// (`channel`) before reformatting.
     pub channel: String,
-    /// Aggregation/center statistic (Python `irs_stat`).
+    /// Aggregation and centering statistic.
     pub stat: IrsStat,
-    /// Normalization scope (Python `irs_scope`).
+    /// Normalization scope.
     pub scope: IrsScope,
 }
 
-/// Level at which `features2peptides` aggregates intensities, mirroring Python's
-/// `AGGREGATION_LEVEL_SAMPLE` / `AGGREGATION_LEVEL_RUN` constants.
+/// Level at which `features2peptides` aggregates intensities.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum AggregationLevel {
     #[default]
@@ -156,17 +133,22 @@ impl AggregationLevel {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct InputConfig {
     pub parquet: Option<PathBuf>,
     pub msstats: Option<PathBuf>,
     pub psm: Option<PathBuf>,
     pub sdrf: Option<PathBuf>,
+    pub run: Option<PathBuf>,
     pub fasta: Option<PathBuf>,
     /// QPX features quantified in a run without an identification in that run
     /// (match-between-runs transfers).
     #[serde(default)]
     pub transferred_features: TransferredFeatures,
+    /// Weight in (0, 1] of kept transferred features in MaxLFQ pair medians
+    /// and top-N selection; `None` weighs them like identified features.
+    #[serde(default)]
+    pub transferred_weight: Option<f64>,
 }
 
 /// Whether QPX feature input keeps transferred features. A feature is
@@ -211,6 +193,9 @@ pub struct OutputConfig {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FilterConfig {
     pub min_aa: usize,
+    /// Opt-in filter: keep a (protein, sample) cell only when it has at least
+    /// this many distinct peptides. `0` (the default) keeps every cell; a cell
+    /// always has at least one peptide, so `1` keeps the same cells as `0`.
     pub min_unique_peptides: usize,
     pub remove_contaminants: bool,
 }
@@ -219,20 +204,15 @@ impl Default for FilterConfig {
     fn default() -> Self {
         Self {
             min_aa: 7,
-            min_unique_peptides: 2,
+            min_unique_peptides: 0,
             remove_contaminants: true,
         }
     }
 }
 
 /// The opt-in `features2peptides` preprocessing filter pipeline
-/// (`--filter-config` / `--filter-*`), mirroring Python's
-/// `PreprocessingFilterConfig` (`mokume/model/filters.py`). Field defaults match
-/// the Python dataclasses so a partial YAML/JSON file (or no file at all, just
-/// CLI overrides) fills the rest exactly as `from_dict` does. `#[serde(default)]`
-/// makes every missing key fall back to the corresponding `Default`, matching
-/// Python's `data.get(block, {})` + dataclass defaults. Unknown keys are rejected
-/// so a misspelled filter never degrades to a silent no-op.
+/// (`--filter-config` / `--filter-*`). Missing keys use their defaults.
+/// Unknown keys are rejected.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct PreprocessingFilterConfig {
@@ -333,6 +313,7 @@ pub struct ProteinFilterConfig {
     pub fdr_threshold: Option<f64>,
     pub min_coverage: f64,
     pub min_peptides: usize,
+    /// Opt-in filter on distinct peptides per protein; `0` (the default) is off.
     pub min_unique_peptides: usize,
     pub razor_peptide_handling: String,
     pub protein_grouping: String,
@@ -347,7 +328,7 @@ impl Default for ProteinFilterConfig {
             fdr_threshold: None,
             min_coverage: 0.0,
             min_peptides: 1,
-            min_unique_peptides: 2,
+            min_unique_peptides: 0,
             razor_peptide_handling: "keep".to_string(),
             protein_grouping: "none".to_string(),
             remove_contaminants: true,
@@ -387,6 +368,11 @@ pub struct NormalizationConfig {
     pub run_method: String,
     pub sample_method: String,
     pub normalization_proteins: Option<PathBuf>,
+    /// After protein aggregation (and IRS, when enabled), shift each sample so
+    /// its median over the quantified proteins equals the median of all sample
+    /// medians (`--protein-median-center`).
+    #[serde(default)]
+    pub protein_median_center: bool,
 }
 
 impl Default for NormalizationConfig {
@@ -395,6 +381,7 @@ impl Default for NormalizationConfig {
             run_method: "median".to_string(),
             sample_method: "globalmedian".to_string(),
             normalization_proteins: None,
+            protein_median_center: false,
         }
     }
 }
@@ -694,12 +681,21 @@ impl Default for IrsConfig {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RatioConfig {
     pub fraction_merge: String,
+    /// Centring of each sample's peptide log2 ratios before the protein
+    /// median: `none` or `median` (the sample's median peptide ratio moves to 0).
+    #[serde(default = "default_ratio_normalization")]
+    pub normalization: String,
+}
+
+fn default_ratio_normalization() -> String {
+    "none".to_string()
 }
 
 impl Default for RatioConfig {
     fn default() -> Self {
         Self {
             fraction_merge: "mean".to_string(),
+            normalization: default_ratio_normalization(),
         }
     }
 }
@@ -793,10 +789,4 @@ pub struct RuntimeConfig {
     /// Optional cross-platform soft resident-memory budget (for example `512MB` or `1GB`).
     pub memory: Option<String>,
     pub threads: Option<usize>,
-}
-
-impl RuntimeConfig {
-    pub fn explicit_threads(&self) -> Option<usize> {
-        self.threads
-    }
 }

@@ -14,11 +14,9 @@ const ALPHA: f64 = 0.9;
 /// Cap on the number of difference directions; below this every row pair is
 /// used; above the cap rrcovNA's fixed generator selects 500 pairs.
 const MAX_EXTRADIR_DIRECTIONS: usize = 500;
-/// Numerical floor reused throughout for "effectively zero" magnitudes, matching
-/// the `1e-12` guards in the Python reference.
+/// Numerical floor for effectively zero magnitudes.
 const TINY: f64 = 1e-12;
-/// Consistency constant turning a MAD into a robust standard-deviation estimate
-/// (NumPy `* 1.4826`).
+/// Consistency constant turning a MAD into a robust standard-deviation estimate.
 const MAD_TO_SD: f64 = 1.4826;
 
 pub(crate) fn impseqrob_imputed_values<F>(
@@ -74,7 +72,7 @@ where
     Ok(imputed)
 }
 
-/// Robust sequential imputation core, mirroring Python `_impseqrob_core`.
+/// Robust sequential imputation core.
 ///
 /// Returns a fully filled `n x p` matrix in the original row order. `matrix`
 /// cells are `Some(value)` when observed and `None` when missing.
@@ -252,8 +250,7 @@ fn rotate_rank_pair(a: &mut [Vec<f64>], r: usize, q: usize) {
     a[q][r] = 0.0;
 }
 
-/// Robust sequential imputation over the incomplete rows, mirroring the
-/// main loop of Python `_impseqrob_core` once a robust covariance is available.
+/// Impute incomplete rows sequentially once a robust covariance is available.
 fn robust_sequential_core(
     x: &mut [Vec<Option<f64>>],
     p: usize,
@@ -299,19 +296,17 @@ fn robust_sequential_core(
     for (loop_index, &row_index) in incomplete_rows.iter().enumerate() {
         if loop_index == 0 {
             icovx = invert_matrix(&covx, p);
-        } else if accepted_prev {
-            if let Some(current) = icovx.as_ref() {
-                let denom = (n_update as f64 - 1.0).max(1.0).sqrt();
-                let prev_row = &x_row_values(x, incomplete_rows[loop_index - 1]);
-                let f = prev_row
-                    .iter()
-                    .zip(mxo.iter())
-                    .map(|(value, mean)| (value - mean) / denom)
-                    .collect::<Vec<f64>>();
-                let scale = (n_update as f64 - 1.0) / (n_update as f64 - 2.0).max(1.0);
-                let scaled = scale_matrix(current, scale);
-                icovx = Some(update_invcov(&scaled, &f));
-            }
+        } else if accepted_prev && let Some(current) = icovx.as_ref() {
+            let denom = (n_update as f64 - 1.0).max(1.0).sqrt();
+            let prev_row = &x_row_values(x, incomplete_rows[loop_index - 1]);
+            let f = prev_row
+                .iter()
+                .zip(mxo.iter())
+                .map(|(value, mean)| (value - mean) / denom)
+                .collect::<Vec<f64>>();
+            let scale = (n_update as f64 - 1.0) / (n_update as f64 - 2.0).max(1.0);
+            let scaled = scale_matrix(current, scale);
+            icovx = Some(update_invcov(&scaled, &f));
         }
 
         let inverse = icovx.as_ref().ok_or_else(|| MokumeError::InvalidInput {
@@ -430,8 +425,8 @@ struct RobustCov {
     outlyingness: Vec<f64>,
 }
 
-/// Stahel-Donoho robust covariance over the complete rows, mirroring Python
-/// `_covSD`. Returns `None` when no usable direction survives normalisation.
+/// Stahel-Donoho robust covariance over the complete rows. Returns `None` when
+/// no usable direction survives normalisation.
 fn cov_stahel_donoho(data: &[Vec<f64>], p: usize, h: usize) -> Option<RobustCov> {
     let raw_directions = extradir(data, p);
     let mut directions = Vec::new();
@@ -557,7 +552,7 @@ fn extradir(data: &[Vec<f64>], _p: usize) -> Vec<Vec<f64>> {
         .collect()
 }
 
-/// Sherman-Morrison rank-one inverse update, mirroring `_update_invcov`:
+/// Sherman-Morrison rank-one inverse update
 /// `A - (A f)(A f)^T / (1 + f^T A f)`. Returns `A` unchanged when the
 /// denominator is effectively zero.
 fn update_invcov(a: &[Vec<f64>], f: &[f64]) -> Vec<Vec<f64>> {

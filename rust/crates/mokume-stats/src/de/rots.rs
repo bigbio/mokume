@@ -14,18 +14,17 @@
 //! supported by this two-group entry point.
 
 use super::correct::permutation_fdr;
-use super::{classify, DeResult};
+use super::{DeResult, classify};
 use rayon::prelude::*;
 
-/// Default bootstrap iterations, matching `run_rots(n_boot=100)` (rots.py:268).
+/// Default number of bootstrap iterations.
 const DEFAULT_N_BOOT: usize = 100;
 
 /// Existing public-entrypoint seed; the private seeded path supports controlled
 /// stochastic validation. This stream is independent of the official R stream.
 const PRNG_SEED: u64 = 0x9E37_79B9_7F4A_7C15;
 
-/// Minimum finite observations per group required for a protein to be testable,
-/// matching `filter_testable(min_per_group=2)` (\_helpers.py:59).
+/// Minimum finite observations per group required for testing a protein.
 const MIN_PER_GROUP: usize = 2;
 
 /// A tiny self-contained splitmix64 PRNG (no `unsafe`, no external crate).
@@ -117,8 +116,7 @@ fn compute_d_stat(fc: &[f64], s: &[f64], a1: f64, a2: f64) -> Vec<f64> {
         .collect()
 }
 
-/// Per-protein `(d, s)` from `_group_stats` (rots.py:48): unpaired two-group
-/// difference of nan-means and pooled standard error.
+/// Per-protein `(d, s)`: two-group mean difference and pooled standard error.
 fn group_stats(mat: &[Vec<f64>], n_a: usize) -> (Vec<f64>, Vec<f64>) {
     let mut d = Vec::with_capacity(mat.len());
     let mut s = Vec::with_capacity(mat.len());
@@ -128,7 +126,7 @@ fn group_stats(mat: &[Vec<f64>], n_a: usize) -> (Vec<f64>, Vec<f64>) {
         let (my, ny) = nan_mean_count(y);
 
         if nx < 2 || ny < 2 {
-            // rots.py:70-72 edge: too few finite obs -> d=0, s=1.
+            // Use d=0 and s=1 when a group has too few observations.
             d.push(0.0);
             s.push(1.0);
             continue;
@@ -179,9 +177,7 @@ fn nan_sum_sq_dev(values: &[f64], mean: f64) -> f64 {
     sum + correction
 }
 
-/// Port of `_build_ssq_grid` (rots.py:90): `c((0:20)/100, (11:50)/50, (6:25)/5)`.
-/// numpy `arange(0,21)`/`arange(11,51)`/`arange(6,26)` are end-exclusive, so the
-/// inclusive upper bounds are 20, 50, and 25.
+/// ROTS variance-offset grid: `c((0:20)/100, (11:50)/50, (6:25)/5)`.
 pub(crate) fn build_ssq_grid() -> Vec<f64> {
     let mut grid = Vec::new();
     for i in 0..=20 {
@@ -196,8 +192,7 @@ pub(crate) fn build_ssq_grid() -> Vec<f64> {
     grid
 }
 
-/// Port of `_build_n_grid` (rots.py:101): the top-list grid, keeping entries
-/// strictly below `k_max`. numpy `arange(a,b)` is end-exclusive.
+/// ROTS top-list grid with entries strictly below `k_max`.
 pub(crate) fn build_n_grid(k_max: usize) -> Vec<usize> {
     let mut grid = Vec::new();
     let mut push_block = |start: usize, end_exclusive: usize, mult: usize| {
@@ -212,7 +207,7 @@ pub(crate) fn build_n_grid(k_max: usize) -> Vec<usize> {
     grid.into_iter().filter(|value| *value < k_max).collect()
 }
 
-/// Port of `_calculate_p` (rots.py:230): permutation p-values. For each observed
+/// Compute permutation p-values. For each observed
 /// `|d|` (descending), count how many permuted `|d|` values are `>=` it, divided
 /// by the total permuted count; scatter back to the original protein order.
 fn calculate_p(observed: &[f64], permuted: &[Vec<f64>]) -> Vec<f64> {
@@ -225,7 +220,7 @@ fn calculate_p(observed: &[f64], permuted: &[Vec<f64>]) -> Vec<f64> {
         .map(|&i| observed[i].abs())
         .collect::<Vec<_>>();
 
-    // All permuted |d| flattened and sorted DESCENDING (rots.py:241).
+    // Flatten and sort the permuted |d| values in descending order.
     let mut perm_flat = permuted
         .iter()
         .flat_map(|row| row.iter().map(|value| value.abs()))
@@ -270,8 +265,8 @@ fn permute_columns(mat: &[Vec<f64>], indices: &[usize]) -> Vec<Vec<f64>> {
         .collect()
 }
 
-/// One bootstrap index vector: resample WITH replacement WITHIN each class
-/// (rots.py:144-147). Class 1 is the first `n_a` columns, class 2 the rest.
+/// Resample with replacement within each class. Class 1 is the first `n_a`
+/// columns and class 2 is the rest.
 fn bootstrap_indices(rng: &mut SplitMix64, n_a: usize, n_total: usize) -> Vec<usize> {
     let mut indices = vec![0usize; n_total];
     // Class 1 positions: 0..n_a, resampled from themselves.
@@ -286,9 +281,8 @@ fn bootstrap_indices(rng: &mut SplitMix64, n_a: usize, n_total: usize) -> Vec<us
     indices
 }
 
-/// Find the optimal `(a1, a2, k)` over the reproducibility grid (port of
-/// `_bootstrap_optimize`, rots.py:114). Returns the grid-point parameters the
-/// final d-statistic uses.
+/// Find the optimal `(a1, a2, k)` over the reproducibility grid for the
+/// final d-statistic.
 fn bootstrap_optimize(
     mat: &[Vec<f64>],
     n_a: usize,
@@ -401,7 +395,7 @@ struct ReproRow {
 
 /// Compute one reprotable / reprotable_p / reprotable_sd row for a given ssq
 /// value (`Some(ssq)` divides `D/(ssq+S)`; `None` uses raw `D`, the last-row
-/// branch). Mirrors the inner loop of `_bootstrap_optimize` (rots.py:167-203).
+/// branch).
 fn fill_repro_row(
     ssq: Option<f64>,
     n_boot: usize,
@@ -466,8 +460,7 @@ fn official_overlaps(first: &[f64], second: &[f64], sizes: &[usize]) -> Vec<f64>
         .collect()
 }
 
-/// `D / (ssq + S)` element-wise (rots.py:171), or raw `D` when `ssq` is `None`
-/// (the last-row branch, rots.py:190).
+/// `D / (ssq + S)` element-wise, or raw `D` when `ssq` is `None`.
 fn shrink(d: &[f64], s: &[f64], ssq: Option<f64>) -> Vec<f64> {
     match ssq {
         Some(value) => d.iter().zip(s).map(|(di, si)| di / (value + si)).collect(),
@@ -529,8 +522,8 @@ pub fn rots_two_group(
 }
 
 /// Seedable core of [`rots_two_group`], exposed for deterministic-property tests
-/// that want a fixed `n_boot`/`seed`. The public entry point hardcodes the Python
-/// defaults (`n_boot=100`) and the fixed module PRNG seed.
+/// that want a fixed `n_boot` and `seed`. The public entry point uses 100
+/// bootstrap iterations and the fixed module PRNG seed.
 #[allow(clippy::too_many_arguments)]
 fn rots_two_group_seeded(
     proteins: &[String],
@@ -572,7 +565,7 @@ fn rots_two_group_seeded(
         };
         let (mean_a, count_a) = nan_mean_count(&row[..n_a]);
         let (mean_b, count_b) = nan_mean_count(&row[n_a..]);
-        // log2FC = nanmean(A) - nanmean(B), deterministic (rots.py:313).
+        // log2FC is the difference of the two observed group means.
         let log2_fold_change = mean_a - mean_b;
         let p_value = p_values[position];
         let adj_p_value = adjusted[position];
@@ -606,8 +599,8 @@ fn rots_two_group_seeded(
     results
 }
 
-/// `filter_testable` predicate (\_helpers.py:62-64): at least [`MIN_PER_GROUP`]
-/// finite observations in BOTH groups.
+/// Testability requires at least [`MIN_PER_GROUP`] finite observations in
+/// each group.
 fn testable(row: &[f64], n_a: usize, n_b: usize) -> bool {
     let finite_a = row[..n_a].iter().filter(|value| value.is_finite()).count();
     let finite_b = row[n_a..n_a + n_b]
@@ -620,10 +613,10 @@ fn testable(row: &[f64], n_a: usize, n_b: usize) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        build_n_grid, build_ssq_grid, calculate_p, compute_d_stat, group_stats, rots_two_group,
-        rots_two_group_seeded, SplitMix64,
+        SplitMix64, build_n_grid, build_ssq_grid, calculate_p, compute_d_stat, group_stats,
+        rots_two_group, rots_two_group_seeded,
     };
-    use crate::de::{Significance, DEFAULT_FDR_THRESHOLD, DEFAULT_LOG2FC_THRESHOLD};
+    use crate::de::{DEFAULT_FDR_THRESHOLD, DEFAULT_LOG2FC_THRESHOLD, Significance};
 
     const TOL: f64 = 1e-9;
 
@@ -646,7 +639,7 @@ mod tests {
         );
     }
 
-    // ---- _compute_d_stat (oracle: rots_oracle.py) ----
+    // D-statistic on a frozen fixture from the former Python ROTS port.
     #[test]
     fn compute_d_stat_matches_python_oracle() {
         let fc = [2.0, -1.5, 0.0, 3.3, -4.0];
@@ -671,7 +664,8 @@ mod tests {
         assert!(compute_d_stat(&[1.0], &[0.0], 0.0, 0.0)[0].is_infinite());
     }
 
-    // ---- _group_stats incl. nx<2 edge (oracle: rots_oracle.py) ----
+    // Group statistics with fewer than two observations in a group, using the
+    // frozen reference from the former Python ROTS port.
     #[test]
     fn group_stats_matches_python_oracle() {
         let nan = f64::NAN;
@@ -699,7 +693,7 @@ mod tests {
         }
     }
 
-    // ---- _build_ssq_grid: exact length + values (oracle: rots_oracle.py) ----
+    // Frozen variance-offset grid from the former Python ROTS port.
     #[test]
     fn build_ssq_grid_matches_python_oracle() {
         let grid = build_ssq_grid();
@@ -718,7 +712,7 @@ mod tests {
         }
     }
 
-    // ---- _build_n_grid: exact (oracle: rots_oracle.py) ----
+    // Frozen top-list grid from the former Python ROTS port.
     #[test]
     fn build_n_grid_matches_python_oracle() {
         assert_eq!(
@@ -739,8 +733,8 @@ mod tests {
         assert!(build_n_grid(3).is_empty(), "n_grid kmax=3 empty");
     }
 
-    // ---- _calculate_p with FIXED observed + FIXED permuted matrix (isolates the
-    // deterministic p-computation from the RNG) (oracle: rots_oracle.py) ----
+    // Fixed observed and permuted statistics isolate p-value calculation from
+    // resampling. Expected values come from the former Python ROTS port.
     #[test]
     fn calculate_p_matches_python_oracle() {
         let observed = [3.0, -1.0, 0.5, -2.5, 0.0];
@@ -788,9 +782,8 @@ mod tests {
         assert_eq!(sorted, (0..20).collect::<Vec<_>>(), "permutation bijection");
     }
 
-    // 30-protein, 4-vs-4 fixture from rots_e2e_oracle.py (Bigbio env, seed 123
-    // numpy normal draws). log2FC is the deterministic target; the stochastic
-    // p-values are NOT bit-matched (see module docs).
+    // Frozen 30-protein, 4-vs-4 fixture for the former Python ROTS port.
+    // NumPy seed 123 generated the input. Log2 fold changes are deterministic.
     fn e2e_rows() -> Vec<Vec<f64>> {
         // Captured verbatim from `np.random.default_rng(123).normal(10,1,(30,8))`
         // with +2.0 added to the B half (cols 4..8) of the first 6 proteins.
@@ -798,9 +791,8 @@ mod tests {
         E2E_MATRIX.iter().map(|row| row.to_vec()).collect()
     }
 
-    // Deterministic log2FC oracle (protein, log2FC) from rots_e2e_oracle.py.
-    // log2FC = nanmean(A) - nanmean(B) (rots.py:313), so these are the negation
-    // of the raw nanmean(B) - nanmean(A) draws captured from the oracle.
+    // Frozen log2 fold changes in A-minus-B order, obtained by negating the
+    // B-minus-A reference from the former Python ROTS port.
     const E2E_LOG2FC: &[(usize, f64)] = &[
         (0, -2.3194578965825734),
         (1, -2.931353656903349),
@@ -834,10 +826,8 @@ mod tests {
         (29, 0.44572816568048523),
     ];
 
-    // Stochastic-wrapper property test. NOT bit-exact vs Python: ROTS is RNG-
-    // driven and Python's own output is seed-unstable (the selected a1 and the
-    // adj_pvalues move ~1e-1 between numpy seeds), so we deliberately do not
-    // assert cell equality against numpy's PCG64 stream. We DO assert:
+    // Verify properties of the seeded run. ROTS resampling can change the
+    // selected a1 and adjusted p-values across random streams:
     //   - log2FC cell-exact (it is the deterministic nanmean(A)-nanmean(B));
     //   - every p-value in [0,1] and finite;
     //   - d_stat finite for every protein;
@@ -860,7 +850,7 @@ mod tests {
         );
         assert_eq!(results.len(), 30, "all proteins testable");
 
-        // log2FC cell-exact vs Python (deterministic).
+        // Compare log2 fold changes with the frozen reference.
         for &(idx, expected) in E2E_LOG2FC {
             let name = format!("P{idx:02}");
             let Some(row) = results.iter().find(|r| r.protein == name) else {
@@ -967,8 +957,7 @@ mod tests {
         );
     }
 
-    // The seed-123 numpy draws captured verbatim so the Rust test feeds the same
-    // numbers the Python e2e oracle used (rots_e2e_oracle.py).
+    // Frozen seed-123 NumPy draws from the end-to-end ROTS comparison.
     #[rustfmt::skip]
     const E2E_MATRIX: &[[f64; 8]] = &[
         [9.010878649652149, 9.632213348532117, 11.28792526128925, 10.193974419132614, 12.920230899639858, 12.577103791257251, 11.36353635362902, 12.541952220410293],

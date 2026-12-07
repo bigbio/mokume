@@ -6,7 +6,7 @@ on:
     paths:
       - "docs/**"
       - "mkdocs.yml"
-      - "python/mokume/**"
+      - "rust/python/mokume/**"
   workflow_dispatch:
 
 concurrency:
@@ -30,7 +30,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install MkDocs dependencies
-        run: pip install -r python/requirements-docs.txt
+        run: pip install -r docs/requirements.txt
 
       - name: Build and deploy documentation
         run: |

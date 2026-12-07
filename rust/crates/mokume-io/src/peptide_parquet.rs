@@ -1,11 +1,9 @@
 //! Writer for the `features2peptides --save_parquet` peptide intensity matrix.
 //!
-//! Mirrors Python `mokume.core.write_queue.WriteParquetTask`, which serialises
-//! the exact `dataset_df` that `WriteCSVTask` also writes (the
-//! `sum_peptidoform_intensities` output). The Arrow schema reproduces what
-//! `pa.Schema.from_pandas` infers from that frame:
+//! The parquet output contains the same peptide intensity rows as the
+//! CSV output. The sample-level Arrow schema is:
 //!   * `ProteinName`, `PeptideCanonical`: `string`,
-//!   * `SampleID`, `Condition`: `dictionary<int8, string>` (pandas Categorical),
+//!   * `SampleID`, `Condition`: `dictionary<int8, string>`,
 //!   * `BioReplicate`: `int32`,
 //!   * `NormIntensity`: `float` (float32).
 //!
@@ -19,28 +17,28 @@ use std::path::Path;
 use std::sync::Arc;
 
 use arrow::array::{
-    Array, ArrayRef, DictionaryArray, Float32Array, Float64Array, Int16Array, Int32Array,
-    Int64Array, Int8Array, LargeStringArray, StringArray, StringDictionaryBuilder,
+    Array, ArrayRef, DictionaryArray, Float32Array, Float64Array, Int8Array, Int16Array,
+    Int32Array, Int64Array, LargeStringArray, StringArray, StringDictionaryBuilder,
 };
 use arrow::datatypes::{
-    ArrowDictionaryKeyType, DataType, Field, Int16Type, Int32Type, Int8Type, Schema,
+    ArrowDictionaryKeyType, DataType, Field, Int8Type, Int16Type, Int32Type, Schema,
 };
 use arrow::record_batch::RecordBatch;
 use mokume_core::{MokumeError, Result};
-use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 use parquet::arrow::ArrowWriter;
+use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 
-/// Column header for the protein identifier (Python `PROTEIN_NAME`).
+/// Column header for the protein identifier.
 const PROTEIN_NAME: &str = "ProteinName";
-/// Preferred peptide-sequence column (Python `PEPTIDE_CANONICAL`).
+/// Preferred peptide-sequence column.
 const PEPTIDE_CANONICAL: &str = "PeptideCanonical";
-/// Fallback peptide-sequence column (Python `PEPTIDE_SEQUENCE`).
+/// Fallback peptide-sequence column.
 const PEPTIDE_SEQUENCE: &str = "PeptideSequence";
-/// Column header for the sample identifier (Python `SAMPLE_ID`).
+/// Column header for the sample identifier.
 const SAMPLE_ID: &str = "SampleID";
-/// Optional condition column (Python `CONDITION`).
+/// Optional condition column.
 const CONDITION: &str = "Condition";
-/// Column header for the normalized intensity (Python `NORM_INTENSITY`).
+/// Column header for the normalized intensity.
 const NORM_INTENSITY: &str = "NormIntensity";
 
 /// One row of the peptide intensity matrix shared by the CSV and parquet
@@ -60,10 +58,9 @@ pub struct PeptideParquetRow {
 }
 
 /// One raw row read from a peptide-matrix parquet, before the `peptides2protein`
-/// intensity filtering / condition-default logic is applied. Mirrors what
-/// `pd.read_parquet` yields per row: present cells carry values, null cells are
-/// `None`. The caller applies the same `dropna` + `> 0` filter and `"Empty"`
-/// condition default as the CSV path so both inputs behave identically.
+/// intensity filter and condition default are applied. Null cells are `None`.
+/// The caller handles positive intensities and the `"Empty"` condition default
+/// the same way as for CSV input.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RawPeptideRow {
     pub protein: String,
@@ -71,6 +68,8 @@ pub struct RawPeptideRow {
     pub peptide: Option<String>,
     pub condition: Option<String>,
     pub intensity: Option<f64>,
+    /// Value of the requested weight column; `None` without one or when null.
+    pub weight: Option<f64>,
 }
 
 /// A peptide-matrix parquet parsed into raw rows plus the column-presence flags
@@ -82,27 +81,40 @@ pub struct RawPeptideTable {
     pub has_peptide: bool,
 }
 
-/// Read a peptide-level matrix from a parquet file, mirroring Python's
-/// `pd.read_parquet` on the `peptides2protein` input. Required columns are
-/// `ProteinName`, `SampleID` and `NormIntensity`; the peptide column is
+/// Read a peptide-level matrix from a parquet file. Required columns are
+/// `ProteinName`, `SampleID` and `NormIntensity`. The peptide column is
 /// `PeptideCanonical` (preferred) or `PeptideSequence`; `Condition` is optional.
 ///
-/// `SampleID` and `Condition` are dictionary-encoded (pandas `Categorical`) when
-/// mokume itself wrote the parquet, so string extraction transparently decodes
-/// `Dictionary(int*, Utf8)` as well as plain `Utf8` / `LargeUtf8`. The intensity
-/// is read from `Float32` / `Float64` / `Int32` / `Int64` (or a numeric string,
-/// matching Python's `astype(float)`); null cells become `None`.
+/// Mokume's writer dictionary-encodes `SampleID` and `Condition`. The reader
+/// accepts `Dictionary(int*, Utf8)` as well as plain `Utf8` and `LargeUtf8`.
+/// Intensities may be `Float32`, `Float64`, `Int32`, `Int64` or numeric strings.
+/// Null cells become `None`.
 pub fn read_peptide_parquet(path: &Path) -> Result<RawPeptideTable> {
-    read_peptide_parquet_impl(path, false)
+    read_peptide_parquet_impl(path, false, None)
 }
 
 /// Preserve modification and charge when both species columns are available.
 /// Canonical-only matrices retain their supplied peptide identifiers.
 pub fn read_peptide_parquet_with_species(path: &Path) -> Result<RawPeptideTable> {
-    read_peptide_parquet_impl(path, true)
+    read_peptide_parquet_impl(path, true, None)
 }
 
-fn read_peptide_parquet_impl(path: &Path, preserve_species: bool) -> Result<RawPeptideTable> {
+/// [`read_peptide_parquet`], or [`read_peptide_parquet_with_species`] when
+/// `preserve_species`, that also reads the numeric `weight_column` (which must
+/// exist) into [`RawPeptideRow::weight`].
+pub fn read_peptide_parquet_with_weights(
+    path: &Path,
+    preserve_species: bool,
+    weight_column: Option<&str>,
+) -> Result<RawPeptideTable> {
+    read_peptide_parquet_impl(path, preserve_species, weight_column)
+}
+
+fn read_peptide_parquet_impl(
+    path: &Path,
+    preserve_species: bool,
+    weight_column: Option<&str>,
+) -> Result<RawPeptideTable> {
     let file = File::open(path).map_err(|source| MokumeError::Io {
         path: path.to_path_buf(),
         source,
@@ -111,19 +123,7 @@ fn read_peptide_parquet_impl(path: &Path, preserve_species: bool) -> Result<RawP
         .map_err(|source| parquet_read_error(path, &source.to_string()))?;
 
     let schema = Arc::clone(builder.schema());
-    let protein_index = require_column(&schema, &[PROTEIN_NAME])?;
-    let sample_index = require_column(&schema, &[SAMPLE_ID])?;
-    let intensity_index = require_column(&schema, &[NORM_INTENSITY])?;
-    let condition_index = find_column(&schema, &[CONDITION]);
-    let peptide_index = find_column(&schema, &[PEPTIDE_CANONICAL, PEPTIDE_SEQUENCE]);
-    let species_indices = preserve_species
-        .then(|| {
-            find_column(&schema, &[PEPTIDE_SEQUENCE])
-                .zip(find_column(&schema, &["PrecursorCharge"]))
-        })
-        .flatten();
-    let has_condition = condition_index.is_some();
-    let has_peptide = peptide_index.is_some();
+    let columns = PeptideParquetColumns::new(&schema, preserve_species, weight_column)?;
 
     let reader = builder
         .build()
@@ -132,30 +132,80 @@ fn read_peptide_parquet_impl(path: &Path, preserve_species: bool) -> Result<RawP
     let mut rows = Vec::new();
     for batch in reader {
         let batch = batch.map_err(|source| parquet_read_error(path, &source.to_string()))?;
-        let protein = batch.column(protein_index).as_ref();
-        let sample = batch.column(sample_index).as_ref();
-        let intensity = batch.column(intensity_index).as_ref();
-        let condition = condition_index.map(|index| batch.column(index).as_ref());
+        columns.append_batch(&batch, &mut rows)?;
+    }
+    Ok(RawPeptideTable {
+        rows,
+        has_condition: columns.condition.is_some(),
+        has_peptide: columns.peptide.is_some(),
+    })
+}
+
+struct PeptideParquetColumns<'a> {
+    protein: usize,
+    sample: usize,
+    intensity: usize,
+    condition: Option<usize>,
+    weight: Option<(usize, &'a str)>,
+    peptide: Option<usize>,
+    species: Option<(usize, usize)>,
+}
+
+impl<'a> PeptideParquetColumns<'a> {
+    fn new(
+        schema: &Schema,
+        preserve_species: bool,
+        weight_column: Option<&'a str>,
+    ) -> Result<Self> {
+        let protein = require_column(schema, &[PROTEIN_NAME])?;
+        let sample = require_column(schema, &[SAMPLE_ID])?;
+        let intensity = require_column(schema, &[NORM_INTENSITY])?;
+        let condition = find_column(schema, &[CONDITION]);
+        let weight = weight_column
+            .map(|column| require_column(schema, &[column]).map(|index| (index, column)))
+            .transpose()?;
+        let peptide = find_column(schema, &[PEPTIDE_CANONICAL, PEPTIDE_SEQUENCE]);
+        let species = preserve_species
+            .then(|| {
+                find_column(schema, &[PEPTIDE_SEQUENCE])
+                    .zip(find_column(schema, &["PrecursorCharge"]))
+            })
+            .flatten();
+        Ok(Self {
+            protein,
+            sample,
+            intensity,
+            condition,
+            weight,
+            peptide,
+            species,
+        })
+    }
+
+    fn append_batch(&self, batch: &RecordBatch, rows: &mut Vec<RawPeptideRow>) -> Result<()> {
+        let protein = batch.column(self.protein).as_ref();
+        let sample = batch.column(self.sample).as_ref();
+        let intensity = batch.column(self.intensity).as_ref();
+        let condition = self.condition.map(|index| batch.column(index).as_ref());
 
         for row in 0..batch.num_rows() {
             rows.push(RawPeptideRow {
                 protein: string_value(protein, row, PROTEIN_NAME)?.unwrap_or_default(),
                 sample: string_value(sample, row, SAMPLE_ID)?.unwrap_or_default(),
-                peptide: parquet_peptide_id(&batch, row, peptide_index, species_indices)?,
+                peptide: parquet_peptide_id(batch, row, self.peptide, self.species)?,
                 condition: match condition {
                     Some(array) => string_value(array, row, CONDITION)?,
                     None => None,
                 },
                 intensity: f64_value(intensity, row, NORM_INTENSITY)?,
+                weight: match self.weight {
+                    Some((index, column)) => f64_value(batch.column(index).as_ref(), row, column)?,
+                    None => None,
+                },
             });
         }
+        Ok(())
     }
-
-    Ok(RawPeptideTable {
-        rows,
-        has_condition,
-        has_peptide,
-    })
 }
 
 fn parquet_peptide_id(
@@ -190,8 +240,7 @@ fn find_column(schema: &Schema, candidates: &[&str]) -> Option<usize> {
         .find_map(|name| schema.index_of(name).ok())
 }
 
-/// Like [`find_column`] but errors when none of the candidates is present,
-/// mirroring Python's "Could not find ... column" `UsageError`.
+/// Like [`find_column`], with an error when none of the candidates is present.
 fn require_column(schema: &Schema, candidates: &[&str]) -> Result<usize> {
     find_column(schema, candidates).ok_or_else(|| {
         invalid_input(format!(
@@ -226,9 +275,8 @@ fn string_value(array: &dyn Array, row: usize, column: &str) -> Result<Option<St
 }
 
 /// Decode a single value from a `Dictionary(int*, Utf8)` array, dispatching on
-/// the integer key type. A pandas `Categorical`'s codes are signed `int8` /
-/// `int16` / `int32` chosen by category count (`int8` for the 120-sample matrix
-/// here), which is what `pyarrow` carries into the parquet dictionary index.
+/// the integer key type. This accepts categorical columns written by PyArrow,
+/// which retains the category codes from pandas as dictionary indices.
 fn dictionary_string_value(
     array: &dyn Array,
     row: usize,
@@ -269,7 +317,7 @@ where
 }
 
 /// Extract a numeric cell as `f64`, accepting the float/int encodings a peptide
-/// matrix may use, plus a numeric string (matching Python's `astype(float)`).
+/// matrix may use, plus a numeric string.
 /// Null cells return `None`.
 fn f64_value(array: &dyn Array, row: usize, column: &str) -> Result<Option<f64>> {
     if array.is_null(row) {
@@ -280,6 +328,19 @@ fn f64_value(array: &dyn Array, row: usize, column: &str) -> Result<Option<f64>>
             downcast::<Float32Array>(array, column)?.value(row),
         ))),
         DataType::Float64 => Ok(Some(downcast::<Float64Array>(array, column)?.value(row))),
+        DataType::Utf8 => {
+            parse_numeric_string(downcast::<StringArray>(array, column)?.value(row), column)
+        }
+        DataType::LargeUtf8 => parse_numeric_string(
+            downcast::<LargeStringArray>(array, column)?.value(row),
+            column,
+        ),
+        _ => integer_f64_value(array, row, column),
+    }
+}
+
+fn integer_f64_value(array: &dyn Array, row: usize, column: &str) -> Result<Option<f64>> {
+    match array.data_type() {
         DataType::Int8 => Ok(Some(f64::from(
             downcast::<Int8Array>(array, column)?.value(row),
         ))),
@@ -292,13 +353,6 @@ fn f64_value(array: &dyn Array, row: usize, column: &str) -> Result<Option<f64>>
         DataType::Int64 => Ok(Some(
             downcast::<Int64Array>(array, column)?.value(row) as f64
         )),
-        DataType::Utf8 => {
-            parse_numeric_string(downcast::<StringArray>(array, column)?.value(row), column)
-        }
-        DataType::LargeUtf8 => parse_numeric_string(
-            downcast::<LargeStringArray>(array, column)?.value(row),
-            column,
-        ),
         _ => Err(unsupported_column(column, array)),
     }
 }
@@ -333,10 +387,8 @@ fn parquet_read_error(path: &Path, message: &str) -> MokumeError {
     invalid_input(format!("failed to read `{}`: {message}", path.display()))
 }
 
-/// Write the peptide intensity matrix to a parquet file, matching Python's
-/// `WriteParquetTask` schema and column order. The `run_mode` flag selects the
-/// run-level schema (with `Run` / `TechReplicate` columns) over the sample-level
-/// schema, mirroring Python's `aggregation_level`.
+/// Write the peptide intensity matrix to a parquet file. The `run_mode` flag
+/// selects the run-level schema with `Run` and `TechReplicate` columns.
 pub fn write_peptide_parquet(
     path: &Path,
     rows: &[PeptideParquetRow],
@@ -629,6 +681,7 @@ mod tests {
                     peptide: Some("APEPTIDECK".to_owned()),
                     condition: Some("A".to_owned()),
                     intensity: Some(200.0),
+                    weight: None,
                 },
                 RawPeptideRow {
                     protein: "P2".to_owned(),
@@ -636,6 +689,7 @@ mod tests {
                     peptide: Some("ALYAAEK".to_owned()),
                     condition: Some("B".to_owned()),
                     intensity: Some(50.0),
+                    weight: None,
                 },
             ]
         );
@@ -671,6 +725,7 @@ mod tests {
                 peptide: Some("PEPTIDEAK".to_owned()),
                 condition: Some("A".to_owned()),
                 intensity: Some(300.0),
+                weight: None,
             }]
         );
         Ok(())
@@ -717,6 +772,44 @@ mod tests {
             read_peptide_parquet(&path)?.rows[1].peptide.as_deref(),
             Some("PEPTIDEK")
         );
+        Ok(())
+    }
+
+    #[test]
+    fn read_peptide_parquet_with_weights_reads_the_named_column() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("weights.parquet");
+        let schema = Arc::new(Schema::new(vec![
+            Field::new("ProteinName", DataType::Utf8, false),
+            Field::new("SampleID", DataType::Utf8, false),
+            Field::new("NormIntensity", DataType::Float64, false),
+            Field::new("Weight", DataType::Float64, true),
+        ]));
+        let batch = RecordBatch::try_new(
+            Arc::clone(&schema),
+            vec![
+                Arc::new(StringArray::from(vec!["P", "P"])) as ArrayRef,
+                Arc::new(StringArray::from(vec!["S1", "S2"])),
+                Arc::new(Float64Array::from(vec![1.0, 2.0])),
+                Arc::new(Float64Array::from(vec![Some(0.5), None])),
+            ],
+        )?;
+        let mut writer = ArrowWriter::try_new(File::create(&path)?, schema, None)?;
+        writer.write(&batch)?;
+        writer.close()?;
+        let table = read_peptide_parquet_with_weights(&path, false, Some("Weight"))?;
+        let weights = table.rows.iter().map(|row| row.weight).collect::<Vec<_>>();
+        assert_eq!(weights, [Some(0.5), None]);
+        assert!(
+            read_peptide_parquet(&path)?
+                .rows
+                .iter()
+                .all(|row| row.weight.is_none())
+        );
+        let Err(error) = read_peptide_parquet_with_weights(&path, false, Some("Quality")) else {
+            panic!("a missing weight column was accepted");
+        };
+        assert!(error.to_string().contains("`Quality`"), "{error}");
         Ok(())
     }
 

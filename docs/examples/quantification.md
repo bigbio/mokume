@@ -2,12 +2,11 @@
 
 Aggregate feature-level intensities into a protein x sample matrix. mokume
 supports several quantification methods; you pick one with a single option
-(`--quant-method` on the CLI, `quant_method=` from the wheel, or
-`QuantificationConfig(method=...)` in the package).
+(`--quant-method` on the CLI or `quant_method=` from the wheel).
 
 The examples below run against the shipped fixture
-`python/tests/example/feature_wide.parquet` (500 features, 10 samples) with its
-SDRF `python/tests/example/PXD020192.sdrf.tsv`. Every method writes a wide-format
+`rust/tests/example/feature_wide.parquet` (500 features, 10 samples) with its
+SDRF `rust/tests/example/PXD020192.sdrf.tsv`. Every method writes a wide-format
 CSV: the first column is `ProteinName`, the remaining columns are one per sample.
 
 ## Available methods
@@ -34,37 +33,37 @@ via `--parquet` and requires SDRF; piBAQ is covered on the
     ```bash
     # MaxLFQ (default) — omit --quant-method to get the same result
     mokume quantify features2proteins \
-        -p python/tests/example/feature_wide.parquet \
+        -p rust/tests/example/feature_wide.parquet \
         -o proteins_maxlfq.csv \
-        -s python/tests/example/PXD020192.sdrf.tsv \
+        -s rust/tests/example/PXD020192.sdrf.tsv \
         --quant-method maxlfq
 
     # DirectLFQ (native Rust)
     mokume quantify features2proteins \
-        -p python/tests/example/feature_wide.parquet \
+        -p rust/tests/example/feature_wide.parquet \
         -o proteins_directlfq.csv \
-        -s python/tests/example/PXD020192.sdrf.tsv \
+        -s rust/tests/example/PXD020192.sdrf.tsv \
         --quant-method directlfq
 
     # Top3
     mokume quantify features2proteins \
-        -p python/tests/example/feature_wide.parquet \
+        -p rust/tests/example/feature_wide.parquet \
         -o proteins_top3.csv \
-        -s python/tests/example/PXD020192.sdrf.tsv \
+        -s rust/tests/example/PXD020192.sdrf.tsv \
         --quant-method top3
 
     # Sum
     mokume quantify features2proteins \
-        -p python/tests/example/feature_wide.parquet \
+        -p rust/tests/example/feature_wide.parquet \
         -o proteins_sum.csv \
-        -s python/tests/example/PXD020192.sdrf.tsv \
+        -s rust/tests/example/PXD020192.sdrf.tsv \
         --quant-method sum
 
     # Median
     mokume quantify features2proteins \
-        -p python/tests/example/feature_wide.parquet \
+        -p rust/tests/example/feature_wide.parquet \
         -o proteins_median.csv \
-        -s python/tests/example/PXD020192.sdrf.tsv \
+        -s rust/tests/example/PXD020192.sdrf.tsv \
         --quant-method median
     ```
 
@@ -77,34 +76,11 @@ via `--parquet` and requires SDRF; piBAQ is covered on the
     # and runs the same Rust kernel in-process.
     for method in ["maxlfq", "directlfq", "top3", "sum", "median"]:
         mokume.features2proteins(
-            parquet="python/tests/example/feature_wide.parquet",
+            parquet="rust/tests/example/feature_wide.parquet",
             output=f"proteins_{method}.csv",
-            sdrf="python/tests/example/PXD020192.sdrf.tsv",
+            sdrf="rust/tests/example/PXD020192.sdrf.tsv",
             quant_method=method,
         )
-    ```
-
-=== "Python (package)"
-
-    ```python
-    from mokume.pipeline.features_to_proteins import QuantificationPipeline
-    from mokume.pipeline.config import (
-        PipelineConfig,
-        InputConfig,
-        QuantificationConfig,
-    )
-
-    for method in ["maxlfq", "directlfq", "top3", "sum", "median"]:
-        config = PipelineConfig(
-            input=InputConfig(
-                parquet="python/tests/example/feature_wide.parquet",
-                sdrf="python/tests/example/PXD020192.sdrf.tsv",
-            ),
-            quantification=QuantificationConfig(method=method),
-        )
-        proteins = QuantificationPipeline(config).run()
-        print(method, proteins.shape)
-        proteins.to_csv(f"proteins_{method}.csv", index=False)
     ```
 
 ## What you get
@@ -123,8 +99,8 @@ minimum-evidence requirements on this small slice:
 
 | Method | Output rows (proteins) | Columns |
 |--------|------------------------|---------|
-| `maxlfq` | 6 | `ProteinName` + 10 samples |
-| `directlfq` | 9 | `ProteinName` + 10 samples |
+| `maxlfq` | 5 | `ProteinName` + 10 samples |
+| `directlfq` | 6 | `ProteinName` + 10 samples |
 | `top3` | 11 | `ProteinName` + 10 samples |
 | `sum` | 11 | `ProteinName` + 10 samples |
 | `median` | 11 | `ProteinName` + 10 samples |
@@ -134,8 +110,8 @@ not observed in that sample):
 
 ```text
 ProteinName,PXD020192-Sample-10,PXD020192-Sample-11,...
-P09382,,22623148408.93,21556287461.08,...
-P09417,2266760958.62,,2266760958.62,...
+P09382,,18935163800.37,13235728140.02,...
+P09417,1357373083.30,,1357373083.30,...
 ```
 
 !!! tip "Choosing a method"

@@ -1,7 +1,6 @@
 //! HDBSCAN (EOM variant) for the batch-correction outlier pass.
 //!
-//! Port of `sklearn.cluster.HDBSCAN` as `mokume.postprocessing.batch_correction`
-//! `find_clusters` configures it: `metric="euclidean"`,
+//! Follows `sklearn.cluster.HDBSCAN` with `metric="euclidean"`,
 //! `cluster_selection_method="eom"`, `allow_single_cluster=True`,
 //! `cluster_selection_epsilon=0.01`, with `min_cluster_size`/`min_samples` passed
 //! through. A label of `-1` is the noise/outlier assignment the outlier pass
@@ -491,15 +490,13 @@ fn select_and_label(
         .iter()
         .map(|edge| (edge.child, edge.size))
         .collect();
-    if allow_single_cluster {
-        if let Some(&root) = node_list.last() {
-            let root_size: usize = cluster_tree
-                .iter()
-                .filter(|edge| edge.parent == root)
-                .map(|edge| edge.size)
-                .sum();
-            cluster_sizes.insert(root, root_size);
-        }
+    if allow_single_cluster && let Some(&root) = node_list.last() {
+        let root_size: usize = cluster_tree
+            .iter()
+            .filter(|edge| edge.parent == root)
+            .map(|edge| edge.size)
+            .sum();
+        cluster_sizes.insert(root, root_size);
     }
     let _ = &cluster_sizes; // max_cluster_size is unused (find_clusters passes none).
 
@@ -528,7 +525,7 @@ fn select_and_label(
     if cluster_selection_epsilon != 0.0 && !cluster_tree.is_empty() {
         let eom_clusters: Vec<usize> = is_cluster
             .iter()
-            .filter(|(_, &keep)| keep)
+            .filter(|&(_, &keep)| keep)
             .map(|(&node, _)| node)
             .collect();
         let cluster_tree_root = cluster_tree
@@ -559,7 +556,7 @@ fn select_and_label(
 
     let clusters: HashSet<usize> = is_cluster
         .iter()
-        .filter(|(_, &keep)| keep)
+        .filter(|&(_, &keep)| keep)
         .map(|(&node, _)| node)
         .collect();
     let mut sorted_clusters: Vec<usize> = clusters.iter().copied().collect();
@@ -821,7 +818,7 @@ mod tests {
     #[test]
     fn matches_sklearn_oracle_two_clusters_two_outliers() {
         let points = two_clusters_two_outliers();
-        // sklearn oracle (gen_hdbscan_internals.py): clusters {0,1}, far points -1.
+        // Frozen scikit-learn labels have two clusters and two noise points.
         for &(mcs, ms) in &[(3, 3), (3, 5), (4, 3), (4, 5), (5, 3), (5, 5)] {
             let labels = hdbscan_labels(&points, mcs, ms, 0.01, true);
             // The two far points are always noise.

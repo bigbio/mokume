@@ -1,18 +1,11 @@
 //! Iterative PCA + HDBSCAN outlier removal for batch correction.
 //!
-//! Port of `mokume.postprocessing.batch_correction.iterative_outlier_removal`
-//! (`batch_correction.py:444`). The Python input `df` is a `features x samples`
-//! matrix (proteins are rows, samples are columns). Each iteration:
-//!   1. PCA on `df.T` (`compute_pca`, samples become the points) keeping
-//!      `n_components` components;
-//!   2. HDBSCAN over the PCA score rows (`find_clusters`), whose `-1` labels are
-//!      the outlier samples;
-//!   3. drop the outlier columns from `df`.
+//! Input rows are proteins and columns are samples. Each iteration:
+//!   1. Fit PCA with samples as points, keeping `n_components` components.
+//!   2. Cluster the sample scores with HDBSCAN, which labels outliers `-1`.
+//!   3. Drop the outlier sample columns.
 //!
-//! The loop runs up to `n_iter` times and stops early the first iteration that
-//! finds no outliers. The Python plotting side effect is intentionally omitted
-//! (it is a Python-periphery concern); only the surviving-sample selection is
-//! reproduced here.
+//! Run up to `n_iter` iterations, stopping when an iteration finds no outliers.
 //!
 //! ## Cross-language tolerance
 //!
@@ -47,13 +40,9 @@ pub struct OutlierRemoval {
     pub iterations: Vec<OutlierIteration>,
 }
 
-/// Run the iterative PCA + HDBSCAN outlier removal, mirroring
-/// `iterative_outlier_removal`. `data` is the `features x samples` matrix
-/// (`data[f][s]`); the returned `kept_sample_indices` are the original sample
-/// columns that were never flagged as outliers. `n_components`,
-/// `min_cluster_size`, `min_samples`, and `n_iter` mirror the Python keyword
-/// arguments. A run with fewer than two samples keeps everything (nothing to
-/// cluster).
+/// Run iterative PCA and HDBSCAN outlier removal on `data[feature][sample]`.
+/// `kept_sample_indices` gives the original column indices of surviving samples.
+/// A run with fewer than two samples keeps all its columns.
 pub fn iterative_outlier_removal(
     data: &[Vec<f64>],
     n_components: usize,
@@ -92,7 +81,7 @@ pub fn iterative_outlier_removal(
         let outlier_local_indices: Vec<usize> = labels
             .iter()
             .enumerate()
-            .filter(|(_, &label)| label == -1)
+            .filter(|&(_, &label)| label == -1)
             .map(|(idx, _)| idx)
             .collect();
 
@@ -126,8 +115,8 @@ mod tests {
     use super::*;
 
     /// Build a deterministic features x samples matrix: two tight sample clusters
-    /// plus three far outlier samples, matching the structure of the Python
-    /// oracle (`gen_batch_oracle.py`, separated regime).
+    /// plus three distant outliers. The fixture follows the separated case
+    /// used to compare the former Python pipeline with the Rust kernel.
     fn synthetic_matrix() -> (Vec<Vec<f64>>, Vec<String>) {
         let n_features = 8;
         let mut columns: Vec<(String, Vec<f64>)> = Vec::new();
@@ -172,9 +161,11 @@ mod tests {
         assert!(!kept_names.contains(&"OUT2"));
         // All twelve dense samples survive.
         assert_eq!(kept_names.len(), 12);
-        assert!(kept_names
-            .iter()
-            .all(|name| name.starts_with('A') || name.starts_with('B')));
+        assert!(
+            kept_names
+                .iter()
+                .all(|name| name.starts_with('A') || name.starts_with('B'))
+        );
 
         // Converges: first iteration removes the outliers, second finds none.
         assert!(!result.iterations.is_empty());

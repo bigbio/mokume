@@ -1,6 +1,6 @@
 use mokume_core::{IrsConfig, IrsMissingReference, MokumeError, QuantMethod};
 
-use super::{invalid_input, Features2ProteinsArgs};
+use super::{Features2ProteinsArgs, invalid_input};
 
 pub(super) fn resolve_irs(
     args: &Features2ProteinsArgs,
@@ -88,20 +88,21 @@ fn validate_irs_mode(
     Ok(())
 }
 
-/// Ratio takes its reference samples from the IRS selectors but runs no IRS.
+/// Ratio takes its reference samples and plexes from the IRS options but runs no
+/// IRS; `--irs-missing-reference drop` lets it leave out a plex without reference.
 fn validate_ratio_reference_options(args: &Features2ProteinsArgs) -> mokume_core::Result<()> {
     if args.irs {
         return Err(invalid_input("Ratio quantification cannot also apply IRS"));
     }
-    if args.irs_sdrf_column.is_some()
-        || !args.irs_sdrf_value.is_empty()
-        || args.irs_stat.is_some()
-        || args.irs_remove_reference
-        || args.irs_plex_column.is_some()
-        || args.irs_missing_reference.is_some()
-    {
+    if args.irs_stat.is_some() || args.irs_remove_reference {
         return Err(invalid_input(
-            "Ratio accepts --irs-reference-sample or --irs-reference-regex; IRS-only options require --irs",
+            "--irs-stat and --irs-remove-reference do not apply to --quant-method ratio",
+        ));
+    }
+    let missing_reference = args.irs_missing_reference.as_deref();
+    if missing_reference.is_some_and(|mode| !mode.eq_ignore_ascii_case("drop")) {
+        return Err(invalid_input(
+            "--quant-method ratio accepts only --irs-missing-reference drop, which leaves out the samples of a plex without a reference sample",
         ));
     }
     Ok(())

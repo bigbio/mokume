@@ -4,10 +4,8 @@
 The Rust ``features2proteins`` pipeline owns the numbers: it writes the protein
 intensity matrix (``--output``) and one differential-expression (DE) result CSV
 per contrast (``--de-output`` / the path the CLI synthesizes inside the plot
-directory). This script is the thin "copy-py" glue that reproduces the volcano /
-heatmap / PCA plots the Python ``features_to_proteins`` path emits via
-``mokume/pipeline/stages.py`` ``generate_plots`` (lines 2061-2085) and its
-helpers, calling the same shared plotting functions
+directory). This script draws the volcano / heatmap / PCA plots from those
+tables with the shared plotting functions
 ``mokume.plotting.differential_expression.plot_volcano`` / ``plot_heatmap`` /
 ``plot_pca_conditions``.
 
@@ -21,19 +19,21 @@ argv contract:
 
     mokume plot de \
         -p <proteins.csv> -o <plots/> \
+        [--log2] \
         [--sdrf <sdrf.tsv>] \
         [--volcano] [--heatmap] \
         [--log2fc 0.5] [--fdr 0.05] \
         [--highlight-protein PROTEIN] ... \
         [--contrast <key> <condA> <condB> <de_csv>] ...
 
-    mokume plot pca -p <proteins.csv> -s <sdrf.tsv> -o <pca.png>
+    mokume plot pca -p <proteins.csv> -s <sdrf.tsv> -o <pca.png> [--log2]
 
-Each ``--contrast`` flag carries one contrast: its output-file key (Python's
-``f"{condA}-{condB}"`` or the single-contrast ``--de-output`` stem), the two
+Each ``--contrast`` flag carries one contrast: its output-file key (``{condA}-{condB}``
+or the single-contrast ``--de-output`` stem), the two
 condition labels, and the path to the DE result CSV Rust wrote. Volcano and
 heatmap plots are per-contrast; the PCA plot is one figure over all conditions
-and needs no DE table.
+and needs no DE table. ``--log2`` marks a matrix that already holds log2 values
+(ratio and abd output); others are log2-transformed for the heatmap, PCA and MA.
 
 Exit code 0 on success; non-zero (with a message on stderr) otherwise.
 """
@@ -103,7 +103,7 @@ def _plot_sample_conditions(sample_to_condition, protein_df):
 
 
 def _significant_de_proteins(de_df, log2fc_threshold, fdr_threshold):
-    """Mirror ``stages._significant_de_proteins`` (adj_pvalue + |log2FC| gate)."""
+    """Keep the proteins that pass the adj_pvalue and |log2FC| thresholds."""
     return de_df[
         (de_df["adj_pvalue"] < fdr_threshold)
         & (de_df["log2FC"].abs() > log2fc_threshold)
@@ -111,7 +111,7 @@ def _significant_de_proteins(de_df, log2fc_threshold, fdr_threshold):
 
 
 def _generate_volcano_plots(pd, contrasts, plot_dir, args):
-    """Mirror ``stages._generate_volcano_plots``: one volcano per contrast."""
+    """Draw one volcano plot per contrast."""
     from mokume.plotting.differential_expression import plot_volcano
 
     highlight = args.highlight_protein or None
@@ -133,7 +133,7 @@ def _generate_volcano_plots(pd, contrasts, plot_dir, args):
 def _generate_heatmap_plots(
     pd, contrasts, protein_df, sample_to_condition, plot_dir, args
 ):
-    """Mirror ``stages._generate_heatmap_plots``: per-contrast DE heatmap."""
+    """Draw one DE heatmap per contrast."""
     from mokume.plotting.differential_expression import plot_heatmap
 
     protein_col = protein_df.columns[0]
@@ -172,12 +172,13 @@ def _generate_heatmap_plots(
                 key, len(sig_proteins), len(sig)
             ),
             output_file=output_file,
+            is_log2=args.log2,
         )
         print("Heatmap saved to {0}".format(output_file))
 
 
-def _generate_pca_plot(protein_df, sample_to_condition, output_file):
-    """Mirror ``stages._generate_pca_plot``: one PCA figure over all conditions."""
+def _generate_pca_plot(protein_df, sample_to_condition, output_file, is_log2):
+    """Draw one PCA figure over all conditions."""
     from mokume.plotting.differential_expression import plot_pca_conditions
 
     plot_pca_conditions(
@@ -185,6 +186,7 @@ def _generate_pca_plot(protein_df, sample_to_condition, output_file):
         sample_to_condition,
         title="PCA by Condition",
         output_file=output_file,
+        is_log2=is_log2,
     )
     print("PCA plot saved to {0}".format(output_file))
 
@@ -252,8 +254,8 @@ def main(argv=None, mode="de"):
 
     protein_df = pd.read_csv(args.protein_matrix)
 
-    # Sample -> condition mapping (heatmap annotation + PCA coloring) mirrors
-    # ``stages`` and is restricted to columns present in the protein matrix.
+    # Sample -> condition mapping (heatmap annotation + PCA coloring), restricted
+    # to columns present in the protein matrix.
     sample_to_condition = {}
     if mode == "pca" or args.sdrf:
         from mokume.normalization.irs import detect_condition_from_sdrf
@@ -266,7 +268,7 @@ def main(argv=None, mode="de"):
     if mode == "pca":
         output = Path(args.output)
         output.parent.mkdir(parents=True, exist_ok=True)
-        _generate_pca_plot(protein_df, sample_to_condition, str(output))
+        _generate_pca_plot(protein_df, sample_to_condition, str(output), args.log2)
         return 0
 
     plot_dir = Path(args.outdir)

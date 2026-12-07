@@ -12,9 +12,6 @@ use serde::{Deserialize, Serialize};
 /// `FeatureToProteinsConfig::topn_peptides`. The bare `topn` spelling carries no
 /// N and therefore returns `None`. Matching is case-insensitive, and `top0` is
 /// rejected because N must be at least 1.
-///
-/// This mirrors the Python `_TOPN_METHOD_RE = re.compile(r"^top(\d+)$")` guard
-/// in `mokume.commands.features2proteins`.
 #[must_use]
 pub fn parse_topn_from_method_name(value: &str) -> Option<usize> {
     let lowered = value.trim().to_ascii_lowercase();
@@ -35,6 +32,8 @@ pub enum QuantMethod {
     Sum,
     Median,
     Ratio,
+    /// Median of feature log2 ratios to a per-feature virtual reference.
+    VrefMedian,
     Abd,
     Intensity,
     PeptideCount,
@@ -51,6 +50,7 @@ impl QuantMethod {
             Self::Sum => "sum",
             Self::Median => "median",
             Self::Ratio => "ratio",
+            Self::VrefMedian => "vref_median",
             Self::Abd => "abd",
             Self::Intensity => "intensity",
             Self::PeptideCount => "peptide_count",
@@ -85,6 +85,7 @@ impl FromStr for QuantMethod {
             "sum" | "all" | "allpeptides" => Ok(Self::Sum),
             "median" => Ok(Self::Median),
             "ratio" => Ok(Self::Ratio),
+            "vref_median" | "vrefmedian" => Ok(Self::VrefMedian),
             "abd" | "abundance" | "tmtabundance" => Ok(Self::Abd),
             "intensity" | "reporter" | "tmtreporterintensity" => Ok(Self::Intensity),
             "peptide_count" | "peptidecount" => Ok(Self::PeptideCount),
@@ -98,7 +99,7 @@ impl FromStr for QuantMethod {
 mod tests {
     use std::str::FromStr;
 
-    use super::{parse_topn_from_method_name, QuantMethod};
+    use super::{QuantMethod, parse_topn_from_method_name};
 
     #[test]
     fn parses_topn_family_names() {
@@ -137,6 +138,7 @@ mod tests {
             QuantMethod::Sum,
             QuantMethod::Median,
             QuantMethod::Ratio,
+            QuantMethod::VrefMedian,
             QuantMethod::Abd,
             QuantMethod::Intensity,
             QuantMethod::PeptideCount,

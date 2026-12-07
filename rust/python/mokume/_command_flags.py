@@ -4,7 +4,7 @@ from __future__ import annotations
 
 _ALLOWED = {
     "features2peptides": set(
-        "parquet sdrf min_aa min_unique keep_shared_peptides "
+        "parquet sdrf run min_aa min_unique keep_shared_peptides "
         "remove_ids remove_decoy_contaminants "
         "remove_low_frequency_peptides output skip_normalization run_normalization "
         "sample_normalization log2 save_parquet irs_channel irs_autodetect_regex "
@@ -15,9 +15,10 @@ _ALLOWED = {
         "filter_min_features filter_max_missing_rate".split()
     ),
     "features2proteins": set(
-        "parquet msstats psm output sdrf quant_method min_aa "
-        "min_unique filter_protein_fdr transferred_features keep_contaminants "
-        "run_normalization sample_normalization normalization_proteins "
+        "parquet msstats psm output sdrf run quant_method min_aa "
+        "min_unique filter_protein_fdr transferred_features transferred_weight "
+        "keep_contaminants run_normalization sample_normalization normalization_proteins "
+        "protein_median_center "
         "fasta pibaq_enzyme pibaq_max_aa pibaq_missed_cleavages "
         "pibaq_min_shared pibaq_families pibaq_min_anchors "
         "pibaq_shared pibaq_family_rows pibaq_evidence "
@@ -31,17 +32,18 @@ _ALLOWED = {
         "irs_missing_reference tmt_row_merge tmt_impurity tmt_interference_floor "
         "tmt_floor_quantile "
         "coverage_threshold min_sample_correlation "
-        "ratio_fraction_merge impute_method impute_quantile "
-        "impute_seed impute_tune_sigma impute_shift "
-        "impute_scale impute_n_neighbors de_contrast "
+        "ratio_fraction_merge ratio_normalization impute_method impute_quantile "
+        "impute_seed impute_tune_sigma impute_n_neighbors de_contrast "
         "de_contrast_file de_method de_covariate de_block de_precision_weights "
         "de_ensemble_method de_ensemble_min_k de_log2fc de_effect_size_gate de_fdr "
-        "de_fdr_method de_output memory threads".split()
+        "de_fdr_method de_output memory threads stabilize maxlfq_min_ratio_count "
+        "directlfq_no_sample_normalization".split()
     ),
     "peptides2protein": set(
         "fasta peptides quant_method enzyme normalize min_aa max_aa tpa ruler ploidy "
         "organism cpc output qc_report threads directlfq_min_nonan families "
-        "min_shared min_anchors high_anchor_threshold".split()
+        "min_shared min_anchors high_anchor_threshold weight_column stabilize "
+        "maxlfq_min_ratio_count".split()
     ),
     "correct-batches": set(
         "input pattern comment sep output sample_id_column protein_id_column "
@@ -73,9 +75,10 @@ _BOOLEAN = {
     ),
     "features2proteins": set(
         "keep_contaminants batch_correction batch_nonparametric "
-        "batch_mean_only irs irs_remove_reference de_precision_weights".split()
+        "batch_mean_only irs irs_remove_reference de_precision_weights stabilize "
+        "directlfq_no_sample_normalization protein_median_center".split()
     ),
-    "peptides2protein": {"normalize", "tpa", "ruler"},
+    "peptides2protein": {"normalize", "tpa", "ruler", "stabilize"},
     "correct-batches": {"export_anndata"},
     "visualize": set(),
     "tissuemap": set(),

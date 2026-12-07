@@ -9,14 +9,14 @@
 //!     (`par_prior=false`) prior estimations.
 //!
 //! With no covariates and a one-hot batch design the two least-squares solves
-//! in the reference reduce to per-batch means, so [`combat_parametric`] keeps a
+//! in sva reduce to per-batch means, so [`combat_parametric`] keeps a
 //! solver-free fast path. When covariates are supplied the design becomes dense
 //! ([batch one-hot | covariate columns]) and standardization regresses out
 //! batch + covariates via a Gaussian-elimination solve of the normal equations
-//! `B_hat = solve(design design^T, design data^T)` (`calculate_mean_var` in the
-//! reference). Numeric covariates enter the design unchanged; nominal SDRF
-//! covariates are expanded to k-1 indicator columns before this module is
-//! called, avoiding an artificial ordering between categories.
+//! `B_hat = solve(design design^T, design data^T)` (sva's `B.hat`). Numeric
+//! covariates enter the design unchanged; nominal SDRF covariates are expanded
+//! to k-1 indicator columns before this module is called, avoiding an
+//! artificial ordering between categories.
 //!
 //! Parametric batch and prior variance estimates use sample variance; pooled
 //! residual variance uses the sample count as its divisor, as in sva's complete
@@ -24,17 +24,30 @@
 //! Non-parametric integration uses the same sample variance and likelihood
 //! evaluation as sva, including an undefined (`NaN`) posterior when every
 //! likelihood underflows. It does not replace zero likelihoods with a floor.
+//!
+//! Without covariates or a reference batch, the parametric prior also accepts
+//! missing values (`NaN`). As in sva, one missing value switches every feature
+//! to estimates from its observed cells: batch means and variances skip
+//! missing cells, the pooled residual variance divides by the observed count
+//! minus one, and `it_sol` uses each feature's observed count. Missing cells
+//! stay missing. Where sva stops with an error or returns `NA`, this module
+//! goes on: a batch that does not observe a feature is left out of that
+//! feature's grand mean and of the batch's priors, a feature observed once in a
+//! batch starts `it_sol` from the prior mean variance, and a feature with
+//! missing values that is observed in fewer than two batches or does not vary
+//! within any batch is returned unchanged. A batch in which fewer than two features are observed twice has
+//! no variance prior, and its observed cells come out undefined (`NaN`).
 
-/// `it_sol` relative-change convergence threshold (`conv` in the reference).
+/// `it_sol` relative-change convergence threshold (sva's `conv`).
 const CONVERGENCE: f64 = 1e-4;
-/// Hard iteration cap (`exit_iteration` in the reference).
+/// Iteration cap for `it_sol`; sva iterates until convergence without one.
 const MAX_ITERATIONS: usize = 1_000_000;
 
-/// Options for [`combat`], mirroring the `pycombat_norm` kwargs mokume exposes.
-/// `ref_batch` is a batch *label* (not an index); `mean_only` skips the
-/// multiplicative (variance) batch effect; `par_prior` selects the parametric
-/// empirical-Bayes prior (`true`) versus sva's non-parametric integration
-/// (`false`).
+/// Options for [`combat`], mirroring sva's `ref.batch`, `mean.only` and
+/// `par.prior` arguments. `ref_batch` is a batch *label* (not an index);
+/// `mean_only` skips the multiplicative (variance) batch effect; `par_prior`
+/// selects the parametric empirical-Bayes prior (`true`) versus sva's
+/// non-parametric integration (`false`).
 #[derive(Debug, Clone, Copy)]
 pub struct ComBatParams {
     pub ref_batch: Option<usize>,
@@ -44,7 +57,7 @@ pub struct ComBatParams {
 
 impl Default for ComBatParams {
     fn default() -> Self {
-        // `par_prior` defaults to `true`, matching `pycombat_norm`'s signature.
+        // `par_prior` defaults to `true`, as in sva.
         Self {
             ref_batch: None,
             mean_only: false,
@@ -80,15 +93,16 @@ pub fn combat_parametric(
 /// `data[g]` is feature `g` across all samples; `batch[n]` is the batch label of
 /// sample `n`. `covariates`, when present, is sample-major
 /// (`covariates[n]` is the covariate row for sample `n`, all rows equal length),
-/// matching the `samples x covariates` layout mokume builds from the SDRF before
-/// handing it to `pycombat_norm(covar_mod=...)`. Returns the batch-corrected
-/// matrix in the feature x sample orientation. Batches are processed in
-/// ascending label order. The caller must supply a finite rectangular matrix
-/// and an identifiable design. Both modes leave features constant within
-/// any batch unchanged, drops redundant all-one covariates, and uses mean-only
-/// correction if a batch has one sample, following sva. Missing rows are handled
-/// by the pipeline before this call. An empty matrix or fewer than two batches
-/// is returned unchanged.
+/// the `samples x covariates` layout mokume builds from the SDRF (sva's `mod`).
+/// Returns the batch-corrected matrix in the feature x sample orientation.
+/// Batches are processed in ascending label order. The caller must supply a
+/// rectangular matrix and an identifiable design. Missing values (`NaN`) are
+/// supported without covariates or a reference batch and with the parametric
+/// prior (see the module docs). Other modes need a finite matrix; the pipeline
+/// passes only complete rows. Both modes leave features constant within a fully
+/// observed batch unchanged, drop redundant all-one covariates, and use
+/// mean-only correction if a batch has one sample, following sva. An empty
+/// matrix or fewer than two batches is returned unchanged.
 pub fn combat(
     data: &[Vec<f64>],
     batch: &[usize],
@@ -113,7 +127,9 @@ pub fn combat(
             let constant = batches.values().any(|samples| {
                 samples.len() > 1 && samples.iter().all(|&s| row[s] == row[samples[0]])
             });
-            (!constant).then_some(i)
+            let inestimable = row.iter().any(|value| value.is_nan())
+                && lacks_batch_contrast(row, batches.values());
+            (!constant && !inestimable).then_some(i)
         })
         .collect::<Vec<_>>();
     let covariates = covariates.map(without_intercept);
@@ -127,6 +143,25 @@ pub fn combat(
         result[i] = row;
     }
     result
+}
+
+/// A feature with missing values has no estimable batch effect when fewer than
+/// two batches observe it, or when every batch's observed values are constant
+/// and the pooled variance is zero.
+fn lacks_batch_contrast<'a>(row: &[f64], batches: impl Iterator<Item = &'a Vec<usize>>) -> bool {
+    let mut observed_batches = 0;
+    let mut spread = false;
+    for samples in batches {
+        let mut observed = samples
+            .iter()
+            .map(|&s| row[s])
+            .filter(|value| !value.is_nan());
+        if let Some(first) = observed.next() {
+            observed_batches += 1;
+            spread |= observed.any(|value| value != first);
+        }
+    }
+    observed_batches < 2 || !spread
 }
 
 fn without_intercept(covariates: &[Vec<f64>]) -> Vec<Vec<f64>> {
@@ -322,9 +357,9 @@ struct Standardized {
     cov_mean: Vec<Vec<f64>>,
 }
 
-/// One-hot (no-covariate) standardization: the two reference solves collapse to
-/// per-batch means, so `B_hat[k][g]` is the batch-`k` mean of feature `g`.
-/// Mirrors `calculate_mean_var` / `standardise_data` for a pure batch design.
+/// One-hot (no-covariate) standardization: sva's two least-squares solves
+/// collapse to per-batch means, so `B_hat[k][g]` is the batch-`k` mean of
+/// feature `g` over its observed cells.
 fn standardize_one_hot(
     data: &[Vec<f64>],
     sample_batch: &[usize],
@@ -333,79 +368,90 @@ fn standardize_one_hot(
     n_batch: usize,
     reference: Option<usize>,
 ) -> Standardized {
-    let n_features = data.len();
     let n_samples = sample_batch.len();
-
-    let b_hat = (0..n_batch)
-        .map(|k| {
-            (0..n_features)
-                .map(|g| mean(batches_ind[k].iter().map(|&n| data[g][n])))
-                .collect::<Vec<_>>()
-        })
-        .collect::<Vec<_>>();
-
-    // grand_mean: the reference batch intercept when a reference is set,
-    // otherwise the size-weighted average of the batch intercepts.
-    let grand_mean = (0..n_features)
-        .map(|g| match reference {
-            Some(r) => b_hat[r][g],
-            None => (0..n_batch)
-                .map(|k| batch_sizes[k] as f64 / n_samples as f64 * b_hat[k][g])
-                .sum::<f64>(),
-        })
-        .collect::<Vec<_>>();
-
-    // var_pooled[g]: residual variance (ddof=0) about the batch means, taken
-    // over the reference batch only when a reference is set, otherwise all
-    // samples.
-    let var_pooled = (0..n_features)
-        .map(|g| match reference {
-            Some(r) => {
-                let sum_sq = batches_ind[r]
-                    .iter()
-                    .map(|&n| {
-                        let residual = data[g][n] - b_hat[r][g];
-                        residual * residual
-                    })
-                    .sum::<f64>();
-                sum_sq / batch_sizes[r] as f64
-            }
-            None => {
-                let sum_sq = (0..n_samples)
-                    .map(|n| {
-                        let residual = data[g][n] - b_hat[sample_batch[n]][g];
-                        residual * residual
-                    })
-                    .sum::<f64>();
-                sum_sq / n_samples as f64
-            }
-        })
-        .collect::<Vec<_>>();
-
-    let std_dev = var_pooled.iter().map(|v| v.sqrt()).collect::<Vec<_>>();
-    let s_data = (0..n_features)
-        .map(|g| {
-            (0..n_samples)
-                .map(|n| (data[g][n] - grand_mean[g]) / std_dev[g])
-                .collect::<Vec<_>>()
-        })
-        .collect::<Vec<_>>();
+    // sva switches every feature to its missing-data estimates as soon as any
+    // value is missing; the pooled variance then divides by the observed count
+    // minus one instead of the sample count.
+    let missing = data.iter().flatten().any(|value| value.is_nan());
+    let mut grand_mean = Vec::with_capacity(data.len());
+    let mut std_dev = Vec::with_capacity(data.len());
+    let mut s_data = Vec::with_capacity(data.len());
+    for row in data {
+        let b_hat = (0..n_batch)
+            .map(|k| mean(batches_ind[k].iter().map(|&n| row[n])))
+            .collect::<Vec<_>>();
+        // The reference batch intercept when a reference is set, otherwise the
+        // size-weighted average of the batch intercepts. The residual variance
+        // about the batch means covers the reference batch only when a
+        // reference is set, otherwise all samples.
+        let (centre, var_pooled) = match reference {
+            Some(r) => (
+                b_hat[r],
+                pooled_variance(batches_ind[r].iter().map(|&n| row[n] - b_hat[r]), missing),
+            ),
+            None => (
+                size_weighted_mean(&b_hat, batch_sizes),
+                pooled_variance(
+                    (0..n_samples).map(|n| row[n] - b_hat[sample_batch[n]]),
+                    missing,
+                ),
+            ),
+        };
+        let sd = var_pooled.sqrt();
+        s_data.push(row.iter().map(|&value| (value - centre) / sd).collect());
+        grand_mean.push(centre);
+        std_dev.push(sd);
+    }
 
     Standardized {
         s_data,
         grand_mean,
         std_dev,
-        cov_mean: vec![vec![0.0; n_samples]; n_features],
+        cov_mean: vec![vec![0.0; n_samples]; data.len()],
     }
 }
 
-/// Covariate-aware standardization via the dense normal-equations solve, porting
-/// `calculate_mean_var` / `calculate_stand_mean` / `standardise_data`.
+/// Batch intercepts weighted by batch size over the batches that observe the
+/// feature; with every batch observed this is sva's `grand.mean`.
+fn size_weighted_mean(b_hat: &[f64], batch_sizes: &[usize]) -> f64 {
+    let observed = || {
+        b_hat
+            .iter()
+            .zip(batch_sizes)
+            .filter(|(intercept, _)| !intercept.is_nan())
+    };
+    let total = observed().map(|(_, &size)| size).sum::<usize>() as f64;
+    observed()
+        .map(|(&intercept, &size)| size as f64 / total * intercept)
+        .sum()
+}
+
+/// Mean squared residual over the observed cells. It divides by the observed
+/// count, or by the observed count minus one when the matrix has missing
+/// values, as sva's `rowVars(..., na.rm = TRUE)` does.
+fn pooled_variance(residuals: impl Iterator<Item = f64>, missing: bool) -> f64 {
+    let (sum_sq, count) = observed_sum_sq(residuals);
+    sum_sq / (count as f64 - if missing { 1.0 } else { 0.0 })
+}
+
+/// Sum of squares and count of the observed (non-`NaN`) residuals.
+fn observed_sum_sq(residuals: impl Iterator<Item = f64>) -> (f64, usize) {
+    let mut sum_sq = 0.0;
+    let mut count = 0usize;
+    for residual in residuals.filter(|residual| !residual.is_nan()) {
+        sum_sq += residual * residual;
+        count += 1;
+    }
+    (sum_sq, count)
+}
+
+/// Covariate-aware standardization via the dense normal-equations solve (sva's
+/// `B.hat`, `stand.mean` and `s.data`).
 ///
 /// The design (rows = predictors, columns = samples) is
 /// `[batch one-hot (n_batch rows) | covariate columns]`. When a reference batch
-/// is set its one-hot row is forced to all-ones (matching inmoose's
-/// `batch_mod[:, ref] = 1`). `B_hat = solve(design design^T, design data^T)` is
+/// is set its one-hot row is forced to all-ones (sva's
+/// `batchmod[, ref] <- 1`). `B_hat = solve(design design^T, design data^T)` is
 /// the predictor x feature coefficient matrix. Returns `None` if the normal
 /// equations are singular.
 #[allow(clippy::too_many_arguments)]
@@ -431,11 +477,9 @@ fn standardize_with_covariates(
     for (sample, &k) in sample_batch.iter().enumerate() {
         design[k][sample] = 1.0;
     }
-    // Reference batch row is forced all-ones (inmoose `batch_mod[:, ref] = 1`).
+    // Reference batch row is forced all-ones (sva's `batchmod[, ref] <- 1`).
     if let Some(r) = reference {
-        for value in &mut design[r] {
-            *value = 1.0;
-        }
+        design[r].fill(1.0);
     }
     for c in 0..covar_columns {
         for (sample, row) in covariates.iter().enumerate() {
@@ -490,7 +534,7 @@ fn standardize_with_covariates(
     };
 
     // var_pooled[g]: residual variance about the full fit, over the reference
-    // batch only when set, otherwise all samples (`calculate_mean_var`).
+    // batch only when set, otherwise all samples (sva's `var.pooled`).
     let var_pooled = (0..n_features)
         .map(|g| match reference {
             Some(r) => {
@@ -517,7 +561,7 @@ fn standardize_with_covariates(
     let std_dev = var_pooled.iter().map(|v| v.sqrt()).collect::<Vec<_>>();
 
     // cov_mean[g][n]: the covariate-only contribution to the standardized mean
-    // (`calculate_stand_mean` zeroes the batch rows before the dot product).
+    // (sva's `stand.mean` zeroes the batch columns of the design first).
     let cov_mean = (0..n_features)
         .map(|g| {
             (0..n_samples)
@@ -599,7 +643,8 @@ fn solve_linear_system(a: &[Vec<f64>], b: &[f64]) -> Option<Vec<f64>> {
 }
 
 /// Method-of-moments inverse-gamma prior `(a_prior, b_prior)` from a batch's
-/// per-feature variances (`compute_prior` in the reference).
+/// per-feature variances (sva's `aprior` and `bprior`), over the features the
+/// batch observes at least twice.
 fn inverse_gamma_prior(delta_hat: &[f64]) -> (f64, f64) {
     let m = mean(delta_hat.iter().copied());
     let s2 = variance(delta_hat.iter().copied(), m, 1);
@@ -631,29 +676,33 @@ fn it_sol(
         a_prior,
         b_prior,
     } = priors;
-    let n = samples.len() as f64;
-    let t2_n = t2 * n;
-    let mut g_old = gamma_hat.to_vec();
-    let mut d_old = delta_hat.to_vec();
     let n_features = gamma_hat.len();
+    // Each feature's observed count in the batch (sva's `n`). A feature observed
+    // once has no variance estimate and starts from the prior mean variance.
+    let n = (0..n_features)
+        .map(|g| samples.iter().filter(|&&s| !s_data[g][s].is_nan()).count() as f64)
+        .collect::<Vec<_>>();
+    let mut g_old = gamma_hat.to_vec();
+    let prior_variance = b_prior / (a_prior - 1.0);
+    let mut d_old = delta_hat
+        .iter()
+        .map(|&d| if d.is_nan() { prior_variance } else { d })
+        .collect::<Vec<_>>();
 
     for _ in 0..MAX_ITERATIONS {
         let g_new = (0..n_features)
-            .map(|g| (t2_n * gamma_hat[g] + d_old[g] * gamma_bar) / (t2_n + d_old[g]))
+            .map(|g| (t2 * n[g] * gamma_hat[g] + d_old[g] * gamma_bar) / (t2 * n[g] + d_old[g]))
             .collect::<Vec<_>>();
         let d_new = (0..n_features)
             .map(|g| {
-                let sum_sq = samples
-                    .iter()
-                    .map(|&sample| {
-                        let residual = s_data[g][sample] - g_new[g];
-                        residual * residual
-                    })
-                    .sum::<f64>();
-                (0.5 * sum_sq + b_prior) / (0.5 * n + a_prior - 1.0)
+                let (sum_sq, _) =
+                    observed_sum_sq(samples.iter().map(|&sample| s_data[g][sample] - g_new[g]));
+                (0.5 * sum_sq + b_prior) / (0.5 * n[g] + a_prior - 1.0)
             })
             .collect::<Vec<_>>();
 
+        // f64::max ignores NaN, so a feature the batch never observes (NaN
+        // gamma) drops out of the convergence check.
         let change = (0..n_features)
             .map(|g| {
                 // sva uses the signed old value in the denominator. Taking
@@ -674,8 +723,8 @@ fn it_sol(
 }
 
 /// `int_eprior`: non-parametric empirical-Bayes estimation for one batch's
-/// `(gamma_star, delta_star)`, ported from the reference's deterministic
-/// numerical integration (no Monte Carlo / RNG despite the docstring's wording).
+/// `(gamma_star, delta_star)`, following sva's deterministic numerical
+/// integration.
 ///
 /// For each feature `i` the prior is integrated over all *other* features'
 /// `(gamma_hat, delta_hat)` in this batch: with `x` the standardized batch row
@@ -732,25 +781,27 @@ fn int_eprior(
     (g_star, d_star)
 }
 
+/// Mean of the observed (non-`NaN`) values; `NaN` when none is observed.
 fn mean(values: impl Iterator<Item = f64>) -> f64 {
     let mut sum = 0.0;
     let mut count = 0usize;
-    for value in values {
+    for value in values.filter(|value| !value.is_nan()) {
         sum += value;
         count += 1;
     }
     if count == 0 {
-        0.0
+        f64::NAN
     } else {
         sum / count as f64
     }
 }
 
-/// Variance about a precomputed mean; sva priors use `ddof=1`.
+/// Variance of the observed values about a precomputed mean; sva priors use
+/// `ddof=1`.
 fn variance(values: impl Iterator<Item = f64>, mean: f64, ddof: usize) -> f64 {
     let mut sum_sq = 0.0;
     let mut count = 0usize;
-    for value in values {
+    for value in values.filter(|value| !value.is_nan()) {
         let deviation = value - mean;
         sum_sq += deviation * deviation;
         count += 1;
@@ -764,7 +815,7 @@ fn variance(values: impl Iterator<Item = f64>, mean: f64, ddof: usize) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{combat, combat_parametric, ComBatParams};
+    use super::{ComBatParams, combat, combat_parametric};
 
     #[derive(serde::Deserialize)]
     struct OfficialCase {

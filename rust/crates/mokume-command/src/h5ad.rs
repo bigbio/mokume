@@ -1,9 +1,7 @@
 //! Minimal AnnData `.h5ad` writer used by `correct-batches --export-anndata`.
 //!
-//! This reproduces the on-disk layout that Python's
-//! `anndata.AnnData(...).write(...)` (via `mokume.io.parquet.create_anndata`)
-//! emits for the batch-correction export, so the resulting file round-trips
-//! through `anndata.read_h5ad`. The Python path builds the object as:
+//! The file follows the layout written by `anndata.AnnData.write` and can
+//! be read by `anndata.read_h5ad`. The corresponding AnnData object is:
 //!
 //! ```python
 //! adata = an.AnnData(
@@ -176,8 +174,7 @@ fn write_array_dataset(path: &Path, parent: &Group, name: &str, data: &Array2<f6
 }
 
 /// Write an AnnData dataframe group holding a single string index column.
-/// This mirrors `df.index.to_frame()` / `df.columns.to_frame()` on the Python
-/// side, which produces a one-column frame whose only column is the index.
+/// The sole column also serves as the dataframe index.
 fn write_index_dataframe(
     path: &Path,
     parent: &Group,

@@ -12,7 +12,7 @@ recomputes the numbers).
     Plotting and reports are exposed by the wheel's unified CLI but remain
     implemented in its Python periphery. Install the shared analysis extra:
     ```bash
-    pip install "mokume[analysis]"  # plots, reports, QC, comparison, and missforest
+    pip install "mokume[analysis]"  # plots, reports, QC, and workflow comparison
     pip install "mokume[all]"       # every optional capability
     ```
 
@@ -85,6 +85,10 @@ The `--volcano` / `--heatmap` / `--ma` flags select which plots to render;
 kernel's `--de-log2fc` / `--de-fdr` so the significance cutoffs match. Volcano,
 MA and heatmap require at least one `--contrast`; heatmap requires `--sdrf`.
 Invalid option scopes are rejected instead of producing an empty plot directory.
+
+The plots log2-transform the protein matrix. Pass `--log2` when it already
+holds log2 values, as `--quant-method ratio` and `abd` write it; this applies to
+`plot de`, `plot pca` and `interactive-report`.
 
 Render PCA as a separate command because it produces one output file:
 

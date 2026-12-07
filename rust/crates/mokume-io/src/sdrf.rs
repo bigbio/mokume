@@ -681,7 +681,11 @@ fn extract_label_value(value: &str) -> String {
     let trimmed = value.trim();
     for part in trimmed.split(';') {
         let part = part.trim();
-        if let Some(value) = part.strip_prefix("NT=") {
+        if let Some(value) = part
+            .get(..3)
+            .filter(|marker| marker.eq_ignore_ascii_case("nt="))
+            .map(|_| &part[3..])
+        {
             return value.trim().to_owned();
         }
     }
@@ -837,6 +841,7 @@ mod tests {
         }
         assert_eq!(normalize_file_key("foo.raw.bar.raw"), "foo.raw.bar");
         assert_eq!(normalize_label_key(" TMT127N "), "tmt127n");
+        assert_eq!(normalize_label_key("AC=MS:1002623;nt=TMT127N"), "tmt127n");
     }
 
     #[test]

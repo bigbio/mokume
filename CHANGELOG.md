@@ -71,6 +71,9 @@ removed (see Removed).
   misspelled name dropped samples without a message. A measured sample without
   a plex (no `--irs-plex-column` value in any of its rows) is an error instead
   of being divided by a reference guessed from its name.
+- SDRF label cells such as `AC=MS:1002623;nt=TMT127N` match their channel by
+  the `NT=` name with the marker in any case, as `--irs-sdrf-value` does; a
+  lower-case `nt=` label did not match its channel before.
 - `--irs-sdrf-value` matches an ontology cell such as
   `NT=SILAC light;AC=PRIDE:0000326` on its `NT=` name, for IRS and `ratio`.
   When no requested value matches a row, the error lists the column's values.
@@ -110,6 +113,13 @@ removed (see Removed).
 - `features2proteins --run` and `features2peptides --run` take the samples
   from a QPX run view (`run.samples`, matched by exact run and label) instead
   of an SDRF; each sample is its own condition.
+- `features2proteins` and `features2peptides` log each SDRF `source name` that
+  maps to more than one data file: runs that share a source name are combined
+  into one sample, which also changes the normalization of the other samples.
+  The message is a warning when two of those runs have the same
+  `comment[technical replicate]` and `comment[fraction identifier]`, which
+  usually means a duplicated name, and INFO otherwise. The output does not
+  change.
 
 ### Removed
 

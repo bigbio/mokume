@@ -6,7 +6,7 @@
 ![PyPI - Downloads](https://img.shields.io/pypi/dm/mokume)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-**A Rust-first proteomics quantification toolkit for the quantms ecosystem.**
+**A Rust-powered proteomics quantification toolkit for the quantms ecosystem.**
 
 The name comes from [mokume-gane](https://en.wikipedia.org/wiki/Mokume-gane) (木目金), a Japanese metalworking technique that fuses multiple metal layers into distinctive patterns — similar to how this toolkit melds peptide intensities into unified protein expression profiles.
 
@@ -24,7 +24,7 @@ and an installed `mokume` console command.
 
     ---
 
-    piBAQ (paralog-aware iBAQ with exact shared-peptide allocation), TopN, MaxLFQ, DirectLFQ, Sum, Ratio — choose the right method for your experiment.
+    piBAQ (paralog-aware iBAQ with exact shared-peptide allocation), TopN, MaxLFQ, DirectLFQ, Sum, Ratio (TMT/SILAC), and `vref-median` — choose the right method for your experiment.
 
     [:octicons-arrow-right-24: Quantification methods](concepts/quantification.md)
 
@@ -101,7 +101,7 @@ and an installed `mokume` console command.
 
 - **Standard LFQ / TMT quantification** — start with [`features2proteins`](user-guide/features2proteins.md)
 - **Need more control before protein summarization** — use the two-step path via [`features2peptides`](user-guide/features2peptides.md) and [`peptides2protein`](user-guide/peptides2protein.md)
-- **Tissue atlas analysis** — use the [`tissuemap`](periphery/tissuemap.md) periphery command (wheel only, `tissuemap` extra)
+- **Tissue atlas analysis** — use the [`tissuemap`](periphery/tissuemap.md) periphery command (`tissuemap` extra)
 - **Agent-host method recommendation** — use the [Mokume Plugin](user-guide/agentic-plugin.md)
 
 ## Quick Example
@@ -117,12 +117,12 @@ and an installed `mokume` console command.
         --quant-method maxlfq
     ```
 
-=== "Python (wheel)"
+=== "Python"
 
     ```python
     import mokume
 
-    # The wheel runs the same Rust kernel in-process (no subprocess) and
+    # Runs the same Rust kernel in-process (no subprocess) and
     # validates kwargs against the command's exact CLI schema.
     mokume.features2proteins(
         parquet="features.parquet",

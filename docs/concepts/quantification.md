@@ -20,9 +20,8 @@ mokume supports multiple protein quantification methods, each suited to differen
 | **Spectral Count** | Unique spectra per (protein group, sample) from paired PSM/feature QPX | No | `spectral-count` |
 
 All aggregation methods run in the Rust kernel. piBAQ obtains its theoretical
-peptide map from the base pyOpenMS dependency; the other methods need no Python
-compute dependency. MaxLFQ and DirectLFQ are native Rust ports — DirectLFQ is no
-longer a separate Python dependency.
+peptide map from the base pyOpenMS dependency; all other methods run purely in
+Rust with no extra dependency.
 
 ## Choosing a Method
 
@@ -36,8 +35,8 @@ graph TD
     F -->|Yes| G[MaxLFQ or<br/>DirectLFQ]
     F -->|Simple| H[TopN or Sum]
     C --> I{Multi-plex with<br/>reference channels?}
-    I -->|Yes| J[Ratio + IRS]
-    I -->|No| K[Median or<br/>Sum + IRS]
+    I -->|Yes| J[Ratio or<br/>vref-median / Sum + IRS]
+    I -->|No| K[vref-median, Median,<br/>or Sum]
 ```
 
 ## piBAQ (Paralog-Aware iBAQ)
@@ -148,7 +147,7 @@ piBAQ requires a **FASTA file** to compute theoretical peptide counts via in-sil
         --output proteins-pibaq.tsv
     ```
 
-=== "Python (wheel)"
+=== "Python"
 
     ```python
     import mokume
@@ -334,7 +333,7 @@ unnormalized feature input do provide a concrete future test case for Eq. 1–2.
 
 ## DirectLFQ
 
-**DirectLFQ** (Ammar et al., 2023) uses hierarchical normalization with variance-guided pairwise alignment. When used as the quantification method, it handles both normalization and quantification. It is a native Rust port of the DirectLFQ estimator — no separate Python dependency is needed.
+**DirectLFQ** (Ammar et al., 2023) uses hierarchical normalization with variance-guided pairwise alignment. When used as the quantification method, it handles both normalization and quantification. It runs natively in the Rust kernel with no extra dependency.
 
 !!! note
     When `--quant-method directlfq` is selected, the kernel handles normalization

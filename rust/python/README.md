@@ -1,19 +1,19 @@
-# mokume — Python wheel
+# mokume — Python Package
 
-`pip install mokume` gives you a Rust compute kernel with a Python periphery,
-in the PyO3/maturin layout used by projects such as polars and pydantic-core
-(Python imports a compiled Rust extension).
+`pip install mokume` gives you a Rust compute kernel with a Python API and
+periphery, in the PyO3/maturin layout used by projects such as polars and
+pydantic-core (Python imports a compiled Rust extension).
 
 - The compute-heavy pipeline (expression matrix, normalization, imputation,
   differential expression, batch correction) lives in the Rust crates under
   `crates/` and is exposed in-process through the compiled `mokume._mokume`
   extension that maturin builds from `crates/mokume-py`.
 - The periphery lives here in `mokume/commands/`. Plotting and reporting consume
-  kernel tables, and TissueMap derives downstream atlas outputs from QPX data.
+  kernel tables, and TissueMap derives downstream atlas outputs from QPX data
+  (calling the Rust kernel for ComBat and imputation).
 
-The wheel also installs a `mokume` console command. Both that command and the
-Python API run the compiled extension in-process; the periphery is reached only
-through this wheel.
+The package also installs a `mokume` console command. Both that command and the
+Python API run the compiled extension in-process.
 
 ## Install
 

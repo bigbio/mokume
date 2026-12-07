@@ -1,6 +1,6 @@
 # Visualization & Reports
 
-mokume's plotting and reporting live in the Python periphery of the wheel: static
+mokume's plotting and reporting live in the Python periphery: static
 plots (matplotlib/seaborn) and interactive HTML reports (plotly) for quality
 control and differential expression analysis. The Rust kernel is pure compute —
 it writes the protein matrix and the per-contrast DE result CSVs, and the
@@ -9,8 +9,8 @@ plots always match the cells in the kernel output (the periphery never
 recomputes the numbers).
 
 !!! note "Analysis extra"
-    Plotting and reports are exposed by the wheel's unified CLI but remain
-    implemented in its Python periphery. Install the shared analysis extra:
+    Plotting and reports are exposed by the unified `mokume` CLI and implemented
+    in the Python periphery. Install the shared analysis extra:
     ```bash
     pip install "mokume[analysis]"  # plots, reports, QC, and workflow comparison
     pip install "mokume[all]"       # every optional capability
@@ -296,8 +296,8 @@ This generates a report with:
 ## t-SNE Visualization Command
 
 A standalone periphery command for t-SNE visualization from a folder of protein
-files (`analysis` extra). It is exposed by the wheel CLI while remaining outside
-the Rust compute kernel:
+files (`analysis` extra). It is exposed by the `mokume` CLI while remaining
+outside the Rust compute kernel:
 
 ```bash
 mokume plot tsne \

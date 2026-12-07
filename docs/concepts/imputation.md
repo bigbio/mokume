@@ -7,10 +7,10 @@ detection was stochastic / instrument-dependent (**MAR** / **MCAR**).
 Different downstream analyses (PCA, batch correction, DE) tolerate
 missingness very differently, so imputation is often required.
 
-mokume runs imputation in the native Rust kernel **after** coverage
-filtering and **before** batch correction in the `features2proteins`
-pipeline (selecting `--impute-method` enables it), plus a wheel-only standalone helper
-`mokume.impute` for the methods the kernel does not reproduce.
+mokume runs all imputation methods in the native Rust kernel **after** coverage
+filtering and **before** batch correction in the `features2proteins` pipeline
+(selecting `--impute-method` enables it), as well as through standalone Python
+helpers (`mokume.impute_matrix` and `mokume.impute`).
 
 ## Pipeline Position
 
@@ -22,13 +22,14 @@ LoadingStage → QuantificationStage → IRS → coverage filter
 Linear protein intensities are converted to **log2 space** before
 imputation and back to linear space afterwards. This is essential for
 censored-aware methods (MinProb / MinDet / QRILC) which assume log-normal
-intensities. The Rust `features2proteins` imputes the already-log2 `abd`
-matrix as it is and rejects imputation for `ratio`.
+intensities. `features2proteins` imputes the already-log2 `abd` matrix as it is
+and rejects imputation for `ratio`.
 
 ## Method Categories
 
 | Family | Methods | Assumption |
 |--------|---------|------------|
+| **Simple** | `mean`, `median`, `most_frequent`, `zero` | Sample-wise summary or constant fill |
 | **Censored / MNAR** | `minprob`, `mindet`, `qrilc` | Missing values are systematically low |
 | **Local-similarity (MAR)** | `knn`, `seqknn` | Similar samples / proteins share intensity patterns |
 | **Latent / matrix-completion** | `bpca`, `gms`, `impseq`, `impseqrob` | A low-rank structure underlies the matrix |
@@ -83,8 +84,9 @@ mokume quantify features2proteins -p data.parquet -o out.csv \
 
 ### KNN
 
-`sklearn.impute.KNNImputer` with `nan_euclidean` distance. Works on
-per-protein vectors across samples; suitable when proteins co-vary.
+Runs natively in the Rust kernel, following `sklearn.impute.KNNImputer` with
+uniform `nan_euclidean` distance. Works on per-protein vectors across samples;
+suitable when proteins co-vary.
 
 ```bash
 mokume quantify features2proteins -p data.parquet -o out.csv \
@@ -163,7 +165,7 @@ Practical defaults:
 
 ## Standalone API
 
-The wheel runs the same methods outside the pipeline: `mokume.impute_matrix`
+mokume runs the same Rust methods outside the pipeline: `mokume.impute_matrix`
 takes a row-major linear-intensity matrix, and `mokume.impute` takes a wide
 protein matrix CSV (or DataFrame) and returns a DataFrame:
 

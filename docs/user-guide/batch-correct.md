@@ -24,10 +24,10 @@ running this command. An explicit numeric zero remains a valid observed value.
         -o corrected_pibaq.tsv
     ```
 
-=== "Python (wheel)"
+=== "Python"
 
-    The wheel wrapper validates documented keyword arguments, maps them to the
-    command's exact CLI flags, and runs the same kernel in-process:
+    The Python wrapper validates documented keyword arguments, maps them to the
+    command's exact CLI flags, and runs the same Rust kernel in-process:
 
     ```python
     import mokume

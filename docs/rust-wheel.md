@@ -1,11 +1,12 @@
-# Rust Wheel
+# CLI and Python Interfaces
 
-`mokume` is the Rust distribution of mokume. It packages the compiled
-`mokume._mokume` extension together with a Python API, a `mokume` console
-command, and the Python periphery for plots, tissue maps, and reports. pyOpenMS is a base dependency that supplies runtime FASTA digestion
-for piBAQ. There is no separately distributed Rust binary.
+`mokume` ships as a single Python wheel packaging the compiled
+`mokume._mokume` Rust extension together with a Python API, a `mokume` console
+command, and the Python periphery for plots, tissue maps, and reports. pyOpenMS
+is a base dependency that supplies runtime FASTA digestion for piBAQ. There is
+no separately distributed Rust binary.
 
-## Three interfaces, one installed wheel
+## Three interfaces, one installation
 
 All compute interfaces execute the same Rust kernel in-process. The console
 command starts Python and imports the extension; it does not launch another
@@ -67,13 +68,12 @@ executable.
 | piBAQ with any installed pyOpenMS protease | `mokume.peptides2protein(...)` or `mokume.features2proteins(...)` |
 | Agent-host method recommendation | Mokume Plugin + local MCP service |
 
-The unified wheel CLI groups three Rust-native quantification commands under
+The unified `mokume` CLI groups three Rust-native quantification commands under
 `mokume quantify`, alongside standalone batch correction and the
-optional Python periphery commands. The latter are still part of the installed
-`mokume` command, but they do not move plotting or TissueMap computation into
-Rust. The hidden `mokume mcp serve` service belongs to the `plugin` extra and
-is started by the installed Mokume Plugin; users do not configure or launch it
-manually.
+optional Python periphery commands. Plotting, reports, and TissueMap live in
+Python (TissueMap calls the Rust kernel for ComBat and imputation). The hidden
+`mokume mcp serve` service belongs to the `plugin` extra and is started by the
+installed Mokume Plugin; users do not configure or launch it manually.
 
 ## The kwargs &rarr; flags rule
 

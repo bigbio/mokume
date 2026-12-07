@@ -12,14 +12,13 @@ server manually.
 
 ## Install
 
-Install the default Rust-backed distribution with the plugin dependencies:
+Install `mokume` with the plugin dependencies:
 
 ```bash
 pip install "mokume[plugin]"
 ```
 
-The Rust-backed `mokume` distribution and this optional MCP workflow require
-Python 3.10 or newer.
+`mokume` and this optional MCP workflow require Python 3.10 or newer.
 
 ### Codex
 

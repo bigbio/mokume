@@ -32,7 +32,7 @@ the complete theoretical-peptide map to the Rust aggregation kernel.
         --fasta rust/tests/example/Homo-sapiens-uniprot-reviewed-contaminants-decoy-202210.fasta
     ```
 
-=== "Python (wheel)"
+=== "Python"
 
     ```python
     import mokume
@@ -72,7 +72,7 @@ the histone reference used by the ruler.
         -o proteins_pibaq_absolute.tsv
     ```
 
-=== "Python (wheel)"
+=== "Python"
 
     ```python
     import mokume
@@ -112,7 +112,7 @@ and `PiBAQPpb` is `PiBAQNorm * 1e8`.
         -o proteins_pibaq_normalized.tsv
     ```
 
-=== "Python (wheel)"
+=== "Python"
 
     ```python
     import mokume
@@ -128,8 +128,8 @@ and `PiBAQPpb` is `PiBAQNorm * 1e8`.
 
 The end-to-end function `mokume.quantification.peptides_to_protein` (FASTA +
 peptide table -> absolute table with an optional QC-report PDF) is the machinery
-behind the `peptides2protein` command; drive it through the CLI or wheel wrapper
-shown above rather than calling it directly.
+behind the `peptides2protein` command; drive it through the CLI or Python
+wrapper shown above rather than calling it directly.
 
 ## Computed columns
 

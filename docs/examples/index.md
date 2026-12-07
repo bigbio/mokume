@@ -13,13 +13,13 @@ own data:
 
 Each page uses the same two tabs you saw in the [Quick Start](../quickstart.md):
 
-- **CLI** — the `mokume` console command installed by the wheel.
-- **Python (wheel)** — the thin keyword wrappers exposed by `pip install mokume`
+- **CLI** — the `mokume` console command.
+- **Python** — the thin keyword wrappers exposed by `pip install mokume`
   (`mokume.features2proteins(...)`, `mokume.peptides2protein(...)`). These call
   the same Rust kernel in-process.
 
-See [Rust Wheel](../rust-wheel.md) for the full picture of which surface does
-what.
+See [CLI & Python Interfaces](../rust-wheel.md) for the full picture of which
+surface does what.
 
 ## Analysis pages
 

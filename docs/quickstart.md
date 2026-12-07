@@ -57,12 +57,12 @@ The `features2proteins` command handles everything: loading, filtering, normaliz
         --fasta proteome.fasta
     ```
 
-=== "Python (wheel)"
+=== "Python"
 
     ```python
     import mokume
 
-    # The wheel runs the same Rust kernel in-process (no subprocess) and
+    # Runs the same Rust kernel in-process (no subprocess) and
     # validates kwargs against the command's exact CLI schema.
 
     # Simple MaxLFQ
@@ -117,8 +117,8 @@ mokume quantify peptides2protein \
 ## Tissue Atlas Workflow
 
 Use `tissuemap` when your goal is tissue atlas analysis rather than standard
-protein quantification. It is a wheel CLI command backed by the Python
-periphery, rather than a Rust-native compute command:
+protein quantification. It is a CLI command backed by the Python periphery
+(calling the Rust kernel for ComBat batch correction and imputation):
 
 ```bash
 # Install the optional dependencies first: pip install "mokume[tissuemap]"

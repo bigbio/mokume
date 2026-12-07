@@ -1,14 +1,15 @@
 # tissuemap: Tissue Proteome Atlas
 
-`tissuemap` is a Python periphery command in the mokume wheel. It builds a
-per-dataset tissue proteome atlas from QPX parquet outputs. It is intended for
-atlas-style tissue exploration and tissue-specificity scoring, not for standard
-protein quantification from a single experiment.
+`tissuemap` is a Python periphery command in mokume. It builds a per-dataset
+tissue proteome atlas from QPX parquet outputs, calling the Rust kernel for
+ComBat batch correction and imputation. It is intended for atlas-style tissue
+exploration and tissue-specificity scoring, not for standard protein
+quantification from a single experiment.
 
 !!! note "Python periphery command"
-    `mokume tissuemap` is exposed by the wheel's unified CLI, but it is not a
-    Rust-native compute command. It dispatches to the Python periphery and
-    requires the `tissuemap` extra:
+    `mokume tissuemap` is exposed by the unified `mokume` CLI and orchestrates
+    its downstream workflow in Python (using the Rust kernel for ComBat and
+    imputation). It requires the `tissuemap` extra:
     ```bash
     pip install "mokume[tissuemap]"
     ```

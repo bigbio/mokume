@@ -97,6 +97,11 @@ pub(crate) struct FeatureToProteinState {
     /// A replicate agreement threshold above one rejects every feature because
     /// each filter group contains only one sample.
     pub(crate) replicate_agreement_wipes_all: bool,
+    /// Source rows seen so far, accepted or not. Numbers each feature's row, so
+    /// the reporter channels of one row (one PSM) stay together.
+    pub(crate) feature_rows: u64,
+    /// vref-median only: the run of the current source row.
+    pub(crate) vref_row_run: Option<String>,
 }
 
 /// Per-peptide canonical lookups and the unique canonical peptides of each
@@ -181,6 +186,8 @@ pub(crate) struct IngestRecord {
     charge: i32,
     /// Quantified by match-between-runs without an identification in its run.
     transferred: bool,
+    /// Source row of the feature (see [`FeatureToProteinState::feature_rows`]).
+    row: u64,
 }
 
 impl IngestRecord {
@@ -200,6 +207,7 @@ impl IngestRecord {
             sample_name,
             charge: self.charge,
             transferred: self.transferred,
+            row: self.row,
         }
     }
 }

@@ -75,7 +75,7 @@ so it cannot be combined with `drop`, and it is unavailable for MSstats input.
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `--quant-method` | `maxlfq` | Method: maxlfq, directlfq, pibaq, `top<N>`, sum, median, ratio, abd, intensity, peptide-count, spectral-count |
+| `--quant-method` | `maxlfq` | Method: maxlfq, directlfq, pibaq, `top<N>`, sum, median, ratio, vref-median, abd, intensity, peptide-count, spectral-count |
 | `--maxlfq-min-ratio-count` | `2` | Minimum shared peptide species per sample pair (MaxLFQ only) |
 | `--stabilize` | off | Enable overlap-dependent large-ratio stabilization (MaxLFQ only; may worsen some ratios) |
 | `-f/--fasta` | none | FASTA file (required for piBAQ) |
@@ -104,6 +104,7 @@ so it cannot be combined with `drop`, and it is unavailable for MSstats input.
 | `--run-normalization` | method-dependent | Run-level: median, mean, max, global, max-min, iqr, none |
 | `--sample-normalization` | method-dependent | Sample-level: global-median, condition-median, hierarchical, quantile, median-center, mean-center, rlr, loess, tmm, none |
 | `--normalization-proteins` | none | Protein-ID file for applicable intensity normalizers; unavailable for directlfq, ratio, peptide-count, and spectral-count |
+| `--protein-median-center` | off | After aggregation and IRS, scale each sample so its median over proteins equals the median of all sample medians; unavailable for peptide-count and spectral-count |
 
 DirectLFQ and Ratio manage normalization internally. `peptide-count` and
 `spectral-count` count evidence identities and do not use intensity
@@ -114,20 +115,23 @@ passing a non-`none` value is rejected. Other methods default to `median` /
 `--normalization-proteins` is given): the median of a sample's detected features
 moves with detection depth, match-between-runs transfers and spike-in
 composition, while hierarchical alignment compares the peptides that samples share.
+`vref-median` accepts only `global-median` (default), `condition-median` or
+`none` as sample normalization, because it centres every PSM on its own
+channels before aggregating.
 
 ### IRS (Multi-Plex TMT)
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `--irs` | off | Enable IRS normalization |
+| `--irs` | off | Enable IRS normalization; unavailable for peptide-count and spectral-count |
 | `--irs-reference-sample` | auto | Reference sample name; repeat for multiple samples |
 | `--irs-sdrf-column` | auto | SDRF column for reference detection |
 | `--irs-sdrf-value` | auto | Value indicating a reference sample; repeat for multiple values |
 | `--irs-reference-regex` | `pool\|powder\|ref\|reference\|bridge` | Regex for reference auto-detection |
 | `--irs-stat` | `median` | Plex reference statistic: median or mean |
 | `--irs-remove-reference` | off | Remove reference samples from output |
-| `--irs-plex-column` | auto | SDRF column naming each channel's plex (default: channels sharing data files) |
-| `--irs-missing-reference` | `keep` | A protein with values but no reference value in a plex: `keep` (leave that plex unscaled), `drop` (remove those values), `plex-median` (scale by the plex's median IRS factor) |
+| `--irs-plex-column` | auto | SDRF column naming each channel's plex, for IRS and ratio (default: channels sharing data files) |
+| `--irs-missing-reference` | `keep` | A protein with values but no reference value in a plex: `keep` (leave that plex unscaled), `drop` (remove those values), `plex-median` (scale by the plex's median IRS factor). With `--quant-method ratio` only `drop` is accepted: it leaves out the samples of a plex without a reference sample instead of failing |
 
 ### TMT reporter corrections
 
@@ -179,7 +183,9 @@ These options work on QPX feature rows, which hold every reporter channel of a
 spectrum; they are rejected with `--msstats` input, whose rows hold one channel
 each.
 
-IRS options require `--irs` and an SDRF. Reference detection must find usable
+IRS options require `--irs` and an SDRF; the reference selectors and
+`--irs-plex-column` also serve `--quant-method ratio`, which takes them without
+`--irs`. Reference detection must find usable
 reference samples and plex assignments; otherwise the command fails. IRS is
 rejected for `peptide-count` and `spectral-count` because scaling count evidence
 would no longer represent an integer evidence count.
@@ -196,6 +202,16 @@ would no longer represent an integer evidence count.
 | Option | Default | Description |
 |--------|---------|-------------|
 | `--ratio-fraction-merge` | `mean` | Fraction merge strategy: mean or max |
+| `--ratio-normalization` | `none` | `median` subtracts each sample's median peptide log2 ratio before the protein median |
+
+Ratio takes its reference samples from `--irs-reference-sample`,
+`--irs-sdrf-column` with `--irs-sdrf-value`, `--irs-reference-regex`, or
+`characteristics[pooled sample]`, and its plexes from `--irs-plex-column`,
+without `--irs`. A reference sample must be a `source name` in the SDRF; every
+sample with data needs a plex, and every plex with data needs a reference sample
+with data. `--irs-missing-reference drop` leaves out the samples of a plex
+without one, with a warning, instead of failing. The run also fails when every
+sample with data is a reference sample.
 
 ### Batch Correction
 
@@ -226,7 +242,7 @@ are errors rather than successful uncorrected outputs.
 | `--impute-seed` | 42 | Seed of the MinProb/QRILC draws |
 | `--impute-n-neighbors` | 5 | Number of neighbours for KNN/SeqKNN |
 
-Imputation runs in log2 space (the matrix is transformed before imputation and back to linear afterwards) so that censored-aware methods like MinProb/MinDet/QRILC behave correctly. The imputation step is applied after coverage filtering and before batch correction in the pipeline.
+Imputation runs in log2 space (linear intensities are transformed before imputation and back to linear afterwards; `abd` values are already log2, and `ratio` quantification rejects imputation) so that censored-aware methods like MinProb/MinDet/QRILC behave correctly. The imputation step is applied after coverage filtering and before batch correction in the pipeline.
 
 ### Differential Expression
 

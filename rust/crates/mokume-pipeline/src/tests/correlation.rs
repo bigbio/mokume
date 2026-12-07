@@ -67,6 +67,7 @@ B1\tB1.raw\tB\nB2\tB2.raw\tB\n"
             peptide_counts: HashMap::new(),
             precision: HashMap::new(),
             values: ProteinValues::Cells(cells),
+            values_are_log2: false,
         };
 
         let (log2_correlation, log2_overlap) =
@@ -119,6 +120,7 @@ B1\tB1.raw\tB\nB2\tB2.raw\tB\n"
             peptide_counts: HashMap::new(),
             precision: HashMap::new(),
             values: ProteinValues::Cells(cells),
+            values_are_log2: false,
         };
         Ok((matrix, protein_ids, sample_ids))
     }

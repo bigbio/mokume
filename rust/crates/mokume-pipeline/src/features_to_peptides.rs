@@ -506,6 +506,7 @@ fn peptide_export_config(config: &FeatureToPeptidesConfig) -> FeatureToProteinsC
                 config.sample_normalization.clone()
             },
             normalization_proteins: None,
+            protein_median_center: false,
         },
         quantification: QuantMethod::Sum,
         topn_peptides: 3,

@@ -368,6 +368,11 @@ pub struct NormalizationConfig {
     pub run_method: String,
     pub sample_method: String,
     pub normalization_proteins: Option<PathBuf>,
+    /// After protein aggregation (and IRS, when enabled), shift each sample so
+    /// its median over the quantified proteins equals the median of all sample
+    /// medians (`--protein-median-center`).
+    #[serde(default)]
+    pub protein_median_center: bool,
 }
 
 impl Default for NormalizationConfig {
@@ -376,6 +381,7 @@ impl Default for NormalizationConfig {
             run_method: "median".to_string(),
             sample_method: "globalmedian".to_string(),
             normalization_proteins: None,
+            protein_median_center: false,
         }
     }
 }
@@ -675,12 +681,21 @@ impl Default for IrsConfig {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RatioConfig {
     pub fraction_merge: String,
+    /// Centring of each sample's peptide log2 ratios before the protein
+    /// median: `none` or `median` (the sample's median peptide ratio moves to 0).
+    #[serde(default = "default_ratio_normalization")]
+    pub normalization: String,
+}
+
+fn default_ratio_normalization() -> String {
+    "none".to_string()
 }
 
 impl Default for RatioConfig {
     fn default() -> Self {
         Self {
             fraction_merge: "mean".to_string(),
+            normalization: default_ratio_normalization(),
         }
     }
 }

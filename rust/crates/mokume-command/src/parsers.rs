@@ -5,8 +5,8 @@ use mokume_core::{NamedScoreFilterConfig, QuantMethod, parse_memory_to_bytes};
 
 /// The fixed `--quant-method` names, i.e. every method whose name carries no
 /// parameter. The TopN family is spelled `top<N>` and is not listed here.
-const FIXED_QUANT_METHODS: &str = "directlfq, pibaq, maxlfq, sum, median, ratio, abd, intensity, \
-peptide-count, spectral-count";
+const FIXED_QUANT_METHODS: &str = "directlfq, pibaq, maxlfq, sum, median, ratio, vref-median, abd, \
+intensity, peptide-count, spectral-count";
 
 /// Default `topn_peptides` for methods outside the TopN family. The pipeline
 /// only reads the field when the method is [`QuantMethod::TopN`], in which case
@@ -87,6 +87,7 @@ impl FromStr for QuantMethodArg {
         let internal = match lowered.as_str() {
             "peptide-count" => "peptide_count",
             "spectral-count" => "spectral_count",
+            "vref-median" => "vref_median",
             name if name.contains('_') => return Err(unknown_method_message(value)),
             name => name,
         };

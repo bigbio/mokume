@@ -1404,6 +1404,7 @@ mod tests {
             peptide_counts: HashMap::new(),
             precision: HashMap::new(),
             values: ProteinValues::Cells(values),
+            values_are_log2: false,
         })
     }
 
@@ -1485,6 +1486,7 @@ mod tests {
             peptide_counts,
             precision: HashMap::new(),
             values: ProteinValues::Cells(HashMap::new()),
+            values_are_log2: false,
         };
 
         let order = ["P1", "P2", "P3", "P4"].map(str::to_owned);

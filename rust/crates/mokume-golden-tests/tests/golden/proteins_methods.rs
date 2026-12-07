@@ -556,3 +556,295 @@ fn features2proteins_maxlfq_is_invariant_to_feature_order() -> Result<(), Box<dy
     }
     Ok(())
 }
+
+/// One 4-channel plex. P1 has two concordant PSMs (channels 3 and 4 twice
+/// channels 1 and 2) and one PSM a thousand times brighter with the opposite
+/// profile; P2 has a single PSM.
+fn write_vref_median_plex(root: &Path) -> Result<(PathBuf, PathBuf), Box<dyn Error>> {
+    let parquet = root.join("vref.features.parquet");
+    let sdrf = root.join("vref.sdrf.tsv");
+    let channels = |values: [f32; 4]| -> Vec<(&'static str, f32)> {
+        VREF_LABELS.into_iter().zip(values).collect()
+    };
+    let concordant = channels([100.0, 100.0, 200.0, 200.0]);
+    let faint = channels([10.0, 10.0, 20.0, 20.0]);
+    let bright = channels([100_000.0, 100_000.0, 50_000.0, 50_000.0]);
+    let single = channels([50.0, 100.0, 200.0, 400.0]);
+    let rows = [
+        TmtRow {
+            sequence: "PEPTIDEAK",
+            run_file_name: "plex1",
+            channels: &concordant,
+            accessions: &["P1"],
+        },
+        TmtRow {
+            sequence: "APEPTIDECK",
+            run_file_name: "plex1",
+            channels: &faint,
+            accessions: &["P1"],
+        },
+        TmtRow {
+            sequence: "ASHAEDPEPK",
+            run_file_name: "plex1",
+            channels: &bright,
+            accessions: &["P1"],
+        },
+        TmtRow {
+            sequence: "THIDPEAK",
+            run_file_name: "plex1",
+            channels: &single,
+            accessions: &["P2"],
+        },
+    ];
+    write_qpx_tmt_rows(&parquet, &rows)?;
+    write_vref_sdrf(&sdrf)?;
+    Ok((parquet, sdrf))
+}
+
+/// Samples S1 to S4 on the four channels of `plex1`, groups A, A, B, B.
+fn write_vref_sdrf(sdrf: &Path) -> Result<(), Box<dyn Error>> {
+    let mut text = String::from(
+        "source name\tassay name\tcomment[data file]\tcomment[label]\tcomment[technical replicate]\tfactor value[group]\n",
+    );
+    for (index, label) in VREF_LABELS.iter().enumerate() {
+        let group = if index < 2 { "A" } else { "B" };
+        text.push_str(&format!(
+            "S{}\trun 1 {label}\tplex1\t{label}\t1\t{group}\n",
+            index + 1
+        ));
+    }
+    std::fs::write(sdrf, text)?;
+    Ok(())
+}
+
+const VREF_LABELS: [&str; 4] = ["TMT126", "TMT127N", "TMT127C", "TMT128N"];
+
+/// A peptide whose row observes one channel yields no ratio, so it does not
+/// count towards `--min-unique`.
+#[test]
+fn features2proteins_vref_median_counts_only_centred_peptides() -> Result<(), Box<dyn Error>> {
+    let (_tempdir, root) = temp_root()?;
+    create_dir_all(&root)?;
+    let parquet = root.join("vref_count.features.parquet");
+    let sdrf = root.join("vref_count.sdrf.tsv");
+    let output = root.join("vref_count.protein.csv");
+    let all: Vec<(&str, f32)> = VREF_LABELS
+        .into_iter()
+        .zip([100.0, 100.0, 200.0, 200.0])
+        .collect();
+    let rows = [
+        TmtRow {
+            sequence: "PEPTIDEAK",
+            run_file_name: "plex1",
+            channels: &all,
+            accessions: &["P1"],
+        },
+        TmtRow {
+            sequence: "APEPTIDECK",
+            run_file_name: "plex1",
+            channels: &[("TMT126", 300.0)],
+            accessions: &["P1"],
+        },
+        TmtRow {
+            sequence: "THIDPEAK",
+            run_file_name: "plex1",
+            channels: &all,
+            accessions: &["P2"],
+        },
+        TmtRow {
+            sequence: "ATHIDPECK",
+            run_file_name: "plex1",
+            channels: &all,
+            accessions: &["P2"],
+        },
+    ];
+    write_qpx_tmt_rows(&parquet, &rows)?;
+    write_vref_sdrf(&sdrf)?;
+    let mut config = default_sum_config(parquet, sdrf, output.clone());
+    config.quantification = QuantMethod::VrefMedian;
+    config.filtering.min_unique_peptides = 2;
+    run_features_to_proteins(&config)?;
+    let table = read_csv(&output)?;
+    assert_numeric_cell_close(&table, "P2", "S1", 100.0);
+    let s1 = table
+        .headers
+        .iter()
+        .position(|header| header == "S1")
+        .ok_or("missing S1")?;
+    assert!(
+        table
+            .rows
+            .iter()
+            .all(|row| row[0] != "P1" || row[s1].is_empty()),
+        "P1 has one centred peptide in S1: {table:?}"
+    );
+    Ok(())
+}
+
+/// Label-free rows list one intensity per run; vref-median needs the reporter
+/// channels of one PSM.
+#[test]
+fn features2proteins_vref_median_rejects_rows_across_runs() -> Result<(), Box<dyn Error>> {
+    let (_tempdir, root) = temp_root()?;
+    create_dir_all(&root)?;
+    let parquet = root.join("vref_lfq.features.parquet");
+    let sdrf = root.join("vref_lfq.sdrf.tsv");
+    let output = root.join("vref_lfq.protein.csv");
+    let runs: [(&str, f32); 2] = [("run1", 100.0), ("run2", 200.0)];
+    let rows = [
+        TmtRow {
+            sequence: "PEPTIDEAK",
+            run_file_name: "run1",
+            channels: &runs,
+            accessions: &["P1"],
+        },
+        TmtRow {
+            sequence: "APEPTIDECK",
+            run_file_name: "run1",
+            channels: &runs,
+            accessions: &["P1"],
+        },
+    ];
+    write_qpx_tmt_rows(&parquet, &rows)?;
+    std::fs::write(
+        &sdrf,
+        concat!(
+            "source name\tassay name\tcomment[data file]\tcomment[label]\tfactor value[group]\n",
+            "S1\trun 1\trun1\tAC=MS:1002038;NT=label free sample\tA\n",
+            "S2\trun 2\trun2\tAC=MS:1002038;NT=label free sample\tB\n",
+        ),
+    )?;
+    let mut config = default_sum_config(parquet, sdrf, output.clone());
+    config.filtering.min_unique_peptides = 1;
+    run_features_to_proteins(&config)?;
+    assert_numeric_cell_close(&read_csv(&output)?, "P1", "S2", 400.0);
+    config.quantification = QuantMethod::VrefMedian;
+    let error = run_features_to_proteins(&config)
+        .err()
+        .ok_or("rows across runs must be rejected")?;
+    assert!(error.to_string().contains("several runs"), "{error}");
+    Ok(())
+}
+
+#[test]
+fn features2proteins_vref_median_resists_one_bright_psm() -> Result<(), Box<dyn Error>> {
+    let (_tempdir, root) = temp_root()?;
+    create_dir_all(&root)?;
+    let (parquet, sdrf) = write_vref_median_plex(&root)?;
+    let output = root.join("vref.protein.csv");
+    let mut config = default_sum_config(parquet, sdrf, output.clone());
+    config.filtering.min_unique_peptides = 1;
+    run_features_to_proteins(&config)?;
+    let summed = read_csv(&output)?;
+    // The bright PSM decides the sum: channel 1 comes out above channel 3.
+    assert_numeric_cell_close(&summed, "P1", "S1", 100_110.0);
+    assert_numeric_cell_close(&summed, "P1", "S3", 50_220.0);
+
+    config.quantification = QuantMethod::VrefMedian;
+    run_features_to_proteins(&config)?;
+    let table = read_csv(&output)?;
+    // Each PSM is centred on its own mean log2 intensity; the median of the
+    // centred values follows the two concordant PSMs. The protein's median row
+    // mean (that of the concordant PSM) restores the intensity scale.
+    for (sample, expected) in [("S1", 100.0), ("S2", 100.0), ("S3", 200.0), ("S4", 200.0)] {
+        assert_numeric_cell_close(&table, "P1", sample, expected);
+    }
+    // A single-PSM protein reproduces that PSM's reporter intensities.
+    for (sample, expected) in [("S1", 50.0), ("S2", 100.0), ("S3", 200.0), ("S4", 400.0)] {
+        assert_numeric_cell_close(&table, "P2", sample, expected);
+    }
+    Ok(())
+}
+
+#[test]
+fn features2proteins_vref_median_rejects_peptide_cell_normalization() -> Result<(), Box<dyn Error>>
+{
+    let (_tempdir, root) = temp_root()?;
+    create_dir_all(&root)?;
+    let (parquet, sdrf) = write_vref_median_plex(&root)?;
+    let mut config = default_sum_config(parquet, sdrf, root.join("vref.protein.csv"));
+    config.quantification = QuantMethod::VrefMedian;
+    config.normalization.sample_method = "hierarchical".to_owned();
+    assert!(run_features_to_proteins(&config).is_err());
+    Ok(())
+}
+
+#[test]
+fn features2proteins_protein_median_center_equalizes_sample_medians() -> Result<(), Box<dyn Error>>
+{
+    let (_tempdir, root) = temp_root()?;
+    create_dir_all(&root)?;
+    let (parquet, sdrf) = write_vref_median_plex(&root)?;
+    let output = root.join("vref.protein.csv");
+    let mut config = default_sum_config(parquet, sdrf, output.clone());
+    config.filtering.min_unique_peptides = 1;
+    config.quantification = QuantMethod::VrefMedian;
+    config.normalization.protein_median_center = true;
+    run_features_to_proteins(&config)?;
+    let table = read_csv(&output)?;
+    // Before centring the sample medians (log2, over P1 and P2) differ:
+    // S1 = log2(sqrt(100 * 50)), S4 = log2(sqrt(200 * 400)). Afterwards every
+    // sample has the same median and keeps its within-sample protein ratios.
+    let value = |protein: &str, sample: &str| -> Result<f64, Box<dyn Error>> {
+        let column = table
+            .headers
+            .iter()
+            .position(|header| header == sample)
+            .ok_or("missing sample column")?;
+        let row = table
+            .rows
+            .iter()
+            .find(|row| row[0] == protein)
+            .ok_or("missing protein row")?;
+        Ok(row[column].parse::<f64>()?)
+    };
+    let mut medians = Vec::new();
+    for sample in ["S1", "S2", "S3", "S4"] {
+        let p1 = value("P1", sample)?;
+        let p2 = value("P2", sample)?;
+        medians.push((p1.log2() + p2.log2()) / 2.0);
+    }
+    for median in &medians[1..] {
+        assert!((median - medians[0]).abs() < 1e-9, "{medians:?}");
+    }
+    // Within-sample protein ratios are unchanged: P1 / P2 in S1 stays 100 / 50.
+    assert!((value("P1", "S1")? / value("P2", "S1")? - 2.0).abs() < 1e-9);
+    assert!((value("P1", "S4")? / value("P2", "S4")? - 0.5).abs() < 1e-9);
+    Ok(())
+}
+
+#[test]
+fn features2proteins_ratio_writes_ratios_at_or_below_the_reference() -> Result<(), Box<dyn Error>> {
+    let (_tempdir, root) = temp_root()?;
+    create_dir_all(&root)?;
+    let parquet = root.join("ratio_low.features.parquet");
+    let sdrf = root.join("ratio_low.sdrf.tsv");
+    let output = root.join("ratio_low.protein.csv");
+    write_qpx_rows(
+        &parquet,
+        &[
+            QpxRow::new("PEPTIDEAK", "ref.raw", 200.0, &["P1"]),
+            QpxRow::new("PEPTIDEAK", "case.raw", 100.0, &["P1"]),
+            QpxRow::new("APEPTIDECK", "ref.raw", 400.0, &["P1"]),
+            QpxRow::new("APEPTIDECK", "case.raw", 200.0, &["P1"]),
+            QpxRow::new("THIDPEAK", "ref.raw", 300.0, &["P2"]),
+            QpxRow::new("THIDPEAK", "case.raw", 300.0, &["P2"]),
+            QpxRow::new("ATHIDPECK", "ref.raw", 300.0, &["P2"]),
+            QpxRow::new("ATHIDPECK", "case.raw", 300.0, &["P2"]),
+        ],
+    )?;
+    write_ratio_sdrf(&sdrf)?;
+    let mut config = default_sum_config(parquet, sdrf, output.clone());
+    config.quantification = QuantMethod::Ratio;
+    config.irs.reference_samples = Some(vec!["plexA_1".to_owned()]);
+    run_features_to_proteins(&config)?;
+    let table = read_csv(&output)?;
+    // Ratio values are log2: a case at half the reference is -1, an equal one 0.
+    assert_numeric_cell_close(&table, "P1", "plexA_2", -1.0);
+    assert_numeric_cell_close(&table, "P2", "plexA_2", 0.0);
+    // A ratio equal to the reference is observed by the coverage filter.
+    config.coverage_threshold = Some(1.0);
+    run_features_to_proteins(&config)?;
+    assert_numeric_cell_close(&read_csv(&output)?, "P2", "plexA_2", 0.0);
+    Ok(())
+}

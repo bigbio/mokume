@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use clap::Parser;
-use mokume_core::{MokumeError, PreprocessingFilterConfig};
+use mokume_core::{IrsMissingReference, MokumeError, PreprocessingFilterConfig};
 
 use crate::{Cli, Commands, Features2ProteinsArgs, QuantifyCommands};
 
@@ -151,6 +151,49 @@ fn canonical_kebab_case_values_map_to_internal_config() {
     assert_eq!(config.normalization.run_method, "max_min");
     assert_eq!(config.normalization.sample_method, "mediancenter");
     assert_eq!(config.imputation.method, "most_frequent");
+}
+
+#[test]
+fn ratio_accepts_sdrf_reference_plex_column_and_median_normalization() {
+    let cli = Cli::parse_from([
+        "mokume",
+        "quantify",
+        "features2proteins",
+        "-p",
+        "input.parquet",
+        "-o",
+        "protein.csv",
+        "-s",
+        "input.sdrf.tsv",
+        "--quant-method",
+        "ratio",
+        "--irs-sdrf-column",
+        "comment[label]",
+        "--irs-sdrf-value",
+        "SILAC light",
+        "--ratio-normalization",
+        "MEDIAN",
+        "--irs-plex-column",
+        "factor value[plex]",
+        "--irs-missing-reference",
+        "DROP",
+    ]);
+    let config = match features_to_proteins_args(cli).into_config() {
+        Ok(config) => config,
+        Err(error) => panic!("expected a valid ratio config: {error}"),
+    };
+    assert!(!config.irs.enabled);
+    assert_eq!(config.irs.missing_reference, IrsMissingReference::Drop);
+    assert_eq!(config.irs.sdrf_column.as_deref(), Some("comment[label]"));
+    assert_eq!(
+        config.irs.sdrf_values.as_deref(),
+        Some(&["SILAC light".to_owned()][..])
+    );
+    assert_eq!(config.ratio.normalization, "median");
+    assert_eq!(
+        config.irs.plex_column.as_deref(),
+        Some("factor value[plex]")
+    );
 }
 
 #[test]

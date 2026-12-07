@@ -399,16 +399,29 @@ fn resolve_ratio(
     args: &Features2ProteinsArgs,
     quantification: QuantMethod,
 ) -> mokume_core::Result<RatioConfig> {
-    if args.ratio_fraction_merge.is_some() && quantification != QuantMethod::Ratio {
-        return Err(MokumeError::InvalidInput {
-            message: "--ratio-fraction-merge only applies to --quant-method ratio".to_owned(),
-        });
+    for (flag, given) in [
+        (
+            "--ratio-fraction-merge",
+            args.ratio_fraction_merge.is_some(),
+        ),
+        ("--ratio-normalization", args.ratio_normalization.is_some()),
+    ] {
+        if given && quantification != QuantMethod::Ratio {
+            return Err(MokumeError::InvalidInput {
+                message: format!("{flag} only applies to --quant-method ratio"),
+            });
+        }
     }
+    let defaults = RatioConfig::default();
     Ok(RatioConfig {
         fraction_merge: args
             .ratio_fraction_merge
             .clone()
-            .unwrap_or_else(|| RatioConfig::default().fraction_merge),
+            .unwrap_or(defaults.fraction_merge),
+        normalization: args
+            .ratio_normalization
+            .as_deref()
+            .map_or(defaults.normalization, str::to_ascii_lowercase),
     })
 }
 
@@ -431,6 +444,7 @@ fn build_config(
             run_method: quantification.run_normalization,
             sample_method: quantification.sample_normalization,
             normalization_proteins: args.normalization_proteins.clone(),
+            protein_median_center: args.protein_median_center,
         },
         quantification: quantification.method,
         topn_peptides: quantification.topn_peptides,

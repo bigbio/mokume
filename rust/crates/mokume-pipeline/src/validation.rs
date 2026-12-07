@@ -247,20 +247,31 @@ pub(crate) fn dataset_sample_normalization_method(
     ) {
         return Ok(None);
     }
-    Ok(
-        match parse_sample_normalization_method(&config.normalization.sample_method)? {
-            Some(
-                method @ (SampleNormalizationMethod::Quantile
-                | SampleNormalizationMethod::Rlr
-                | SampleNormalizationMethod::Loess
-                | SampleNormalizationMethod::Hierarchical
-                | SampleNormalizationMethod::MedianCenter
-                | SampleNormalizationMethod::MeanCenter
-                | SampleNormalizationMethod::Tmm),
-            ) => Some(method),
-            _ => None,
-        },
-    )
+    let method = parse_sample_normalization_method(&config.normalization.sample_method)?;
+    if config.quantification == QuantMethod::VrefMedian {
+        // Only the per-sample factors applied at ingest reach feature rows.
+        return match method {
+            None
+            | Some(SampleNormalizationMethod::GlobalMedian)
+            | Some(SampleNormalizationMethod::ConditionMedian) => Ok(None),
+            Some(_) => Err(invalid_input(
+                "vref-median accepts global-median, condition-median or no sample \
+                 normalization; use --protein-median-center to centre the protein matrix",
+            )),
+        };
+    }
+    Ok(match method {
+        Some(
+            method @ (SampleNormalizationMethod::Quantile
+            | SampleNormalizationMethod::Rlr
+            | SampleNormalizationMethod::Loess
+            | SampleNormalizationMethod::Hierarchical
+            | SampleNormalizationMethod::MedianCenter
+            | SampleNormalizationMethod::MeanCenter
+            | SampleNormalizationMethod::Tmm),
+        ) => Some(method),
+        _ => None,
+    })
 }
 
 /// `--filter-protein-fdr`: reject a row whose QPX protein group (as reported, before any renaming) failed.
@@ -353,6 +364,28 @@ pub(crate) fn validate_implemented_subset(config: &FeatureToProteinsConfig) -> R
             "differential expression requires explicit contrasts via --de-contrast \
              or --de-contrast-file",
         ));
+    }
+    Ok(())
+}
+
+/// Protein-matrix steps that do not fit the values a quantification produces:
+/// counts are not rescaled and ratios to a reference are not imputed.
+pub(crate) fn validate_protein_postprocessing(config: &FeatureToProteinsConfig) -> Result<()> {
+    let method = config.quantification;
+    if config.normalization.protein_median_center
+        && matches!(
+            method,
+            QuantMethod::PeptideCount | QuantMethod::SpectralCount
+        )
+    {
+        return Err(invalid_input(format!(
+            "{method} quantification cannot apply --protein-median-center"
+        )));
+    }
+    if config.imputation.enabled && method == QuantMethod::Ratio {
+        return Err(invalid_input(format!(
+            "{method} quantification cannot impute missing values"
+        )));
     }
     Ok(())
 }

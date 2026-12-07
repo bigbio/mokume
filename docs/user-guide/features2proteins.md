@@ -122,6 +122,7 @@ sample its own source name. Neither message changes the output.
 | Sum | `--quant-method sum` | No | Sum of all peptides |
 | Median | `--quant-method median` | No | Median peptide intensity |
 | Ratio | `--quant-method ratio` | No | Log2 sample/reference (TMT) |
+| Virtual-reference median | `--quant-method vref-median` | No | Median of PSM log2 ratios to each PSM's own channel mean (TMT) |
 | TMT Abundance | `--quant-method abd` | No | Median of log2 peptide intensities (TMT) |
 | TMT Reporter Intensity | `--quant-method intensity` | No | Sum of raw reporter intensities (TMT) |
 | Peptide Count | `--quant-method peptide-count` | No | Distinct canonical peptides from feature QPX |
@@ -386,9 +387,11 @@ mokume quantify features2proteins \
 | `--irs-reference-regex` | `pool\|powder\|ref\|reference\|bridge` | Regex for auto-detection |
 | `--irs-stat` | `median` | Statistic for plex reference: median or mean |
 | `--irs-remove-reference` | off | Remove reference samples from output |
-| `--irs-plex-column` | auto | SDRF column naming each channel's plex (default: channels sharing data files) |
+| `--irs-plex-column` | auto | SDRF column naming each channel's plex, for IRS and ratio (default: channels sharing data files) |
 
-Every IRS sub-option requires `--irs` and an SDRF. If reference detection finds
+Every IRS sub-option requires `--irs` and an SDRF, except that ratio
+quantification takes the reference selectors and `--irs-plex-column` without
+`--irs`. If reference detection finds
 no usable sample/plex mapping or no finite scale, the command fails rather than
 returning an unscaled matrix. IRS is not applicable to `peptide-count` or
 `spectral-count` and is rejected for both methods.
@@ -428,6 +431,44 @@ mokume quantify features2proteins \
 !!! info
     Ratio quantification handles cross-plex normalization inherently via
     per-plex reference division. Combining it with `--irs` is rejected.
+
+## Ratio Quantification for SILAC
+
+A SILAC run is a plex of two or three channels. Ratio quantification gives each
+protein the median of its peptides' log2(channel / reference) within the run,
+so a peptide counts only when both channels were measured, and runs need no
+cross-run normalization.
+
+```bash
+mokume quantify features2proteins \
+    -p features.parquet -o ratios.csv -s experiment.sdrf.tsv \
+    --quant-method ratio \
+    --irs-sdrf-column "comment[label]" --irs-sdrf-value "SILAC light" \
+    --ratio-normalization median \
+    --min-unique 2
+```
+
+- The reference is the channel whose `comment[label]` is `SILAC light`. The
+  value is matched on the `NT=` name of an ontology cell such as
+  `NT=SILAC light;AC=PRIDE:0000326`. For label-swapped runs, choose the
+  reference by a condition column instead, for example
+  `--irs-sdrf-column "factor value[treatment]" --irs-sdrf-value control`.
+- A plex is the set of samples that share their data files, so fractions of one
+  SILAC experiment form one plex. Use `--irs-plex-column` when this does not
+  hold. Every sample with data needs a plex, and every plex with data needs a
+  reference sample with data; SDRF rows without data are not checked. Add
+  `--irs-missing-reference drop` to leave out the samples of a plex without a
+  reference, with a warning, instead of stopping the run.
+- `--ratio-normalization median` subtracts each sample's median peptide log2
+  ratio, which removes the mixing error of the run (the same assumption as
+  MaxQuant's normalized ratios: most proteins do not change).
+- `--min-unique` counts the distinct peptide sequences with a ratio in the
+  sample. MaxQuant's ratio count counts every ratio evidence (charge states,
+  fractions, repeated features), so the same threshold keeps fewer proteins in
+  mokume than in MaxQuant.
+- The output holds log2 ratios. A label-swapped design gives every ratio
+  column the same condition, so `--de-contrast` cannot compare two groups of
+  these columns.
 
 ## Batch Correction
 
@@ -607,7 +648,8 @@ mokume quantify features2proteins \
 Proteomics data is sparse. The pipeline can fill missing values on the
 protein matrix after coverage filtering and before batch correction.
 Imputation runs in log2 space so that censored-aware methods (MinProb,
-MinDet, QRILC) behave correctly.
+MinDet, QRILC) behave correctly. `abd` values are already log2 and are
+imputed as they are; `ratio` quantification rejects imputation.
 
 ```bash
 # MinProb low-quantile draw (imputeLCMD)

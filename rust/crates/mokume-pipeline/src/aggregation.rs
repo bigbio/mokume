@@ -1,11 +1,13 @@
 mod feature;
 pub(crate) mod maxlfq;
+mod vref;
 use crate::solvers::DirectLfqCells;
 use crate::state::{CellKey, PeptideCellKey};
 use crate::{
     HashMap, HashSet, PathBuf, PeptideId, PibaqFamilyRows, PibaqSharedMode, ProteinId, QuantMethod,
     RunCellKey, RunNormalizationTransform, SampleId,
 };
+pub(crate) use vref::VrefMedianAggregation;
 
 #[derive(Debug)]
 pub(crate) enum FeatureAggregation {
@@ -15,6 +17,7 @@ pub(crate) enum FeatureAggregation {
     PeptideCount(HashMap<CellKey, HashMap<PeptideId, f64>>),
     Pibaq(Box<PibaqFeatureAggregation>),
     Ratio(RatioAggregation),
+    VrefMedian(VrefMedianAggregation),
     TopN {
         topn: usize,
         cells: HashMap<CellKey, HashMap<PeptideId, f64>>,
@@ -173,10 +176,16 @@ pub(crate) struct RatioAggregation {
     pub(crate) records: Vec<RatioPsm>,
     pub(crate) sample_names: HashMap<SampleId, String>,
     pub(crate) reference_samples: HashSet<String>,
+    /// What selected the reference samples, for messages.
+    pub(crate) reference_source: String,
+    /// Leave out the samples of a plex without a measured reference sample
+    /// instead of failing.
+    pub(crate) drop_plexes_without_reference: bool,
     /// SDRF-driven `source name` -> plex id map, built once via
     /// `sample_to_plex` for the reference and log2-ratio steps.
     pub(crate) sample_to_plex: HashMap<String, String>,
     pub(crate) fraction_merge: RatioFractionMerge,
+    pub(crate) normalization: RatioNormalization,
     pub(crate) min_unique_peptides: usize,
     /// Median log2 ratio per (protein, peptide, sample), reduced from `records`
     /// once ingest ends.
@@ -208,6 +217,16 @@ pub(crate) struct RatioPsm {
 pub(crate) enum RatioFractionMerge {
     Mean,
     Max,
+}
+
+/// Centring of each sample's peptide log2 ratios before the protein median.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RatioNormalization {
+    None,
+    /// Subtract the sample's median peptide log2 ratio, so a ratio offset shared
+    /// by the whole sample (a SILAC mixing error, a loading difference to the
+    /// reference channel) is removed.
+    Median,
 }
 
 #[derive(Debug, Default)]
@@ -271,4 +290,6 @@ pub(crate) struct AggregationMeasurement<'a> {
     pub(crate) charge: i32,
     /// Quantified by match-between-runs without an identification in its run.
     pub(crate) transferred: bool,
+    /// Source row: the reporter channels of one PSM share it.
+    pub(crate) row: u64,
 }

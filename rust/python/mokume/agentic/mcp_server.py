@@ -3,15 +3,37 @@
 from __future__ import annotations
 
 import argparse
+from collections.abc import Iterator
+from contextlib import contextmanager
 import importlib
 from pathlib import Path
 from typing import Any
 
 
+@contextmanager
+def _client_visible_errors(tool_error: type[Exception]) -> Iterator[None]:
+    """Pass the reason for an expected tool failure on to the MCP client.
+
+    MCP 2 sends the client only the tool name for any exception other than its
+    ToolError. Mokume reports invalid input with ValueError, unusable paths with
+    OSError and kernel errors with RuntimeError; anything else stays a crash
+    that the server logs with its traceback.
+    """
+    try:
+        yield
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise tool_error(str(exc)) from exc
+
+
 def create_server(knowledge: str | None = None):
     """Build the MCP server around one immutable knowledge snapshot."""
     try:
-        fast_mcp = getattr(importlib.import_module("mcp.server.fastmcp"), "FastMCP")
+        mcp_server = getattr(
+            importlib.import_module("mcp.server.mcpserver"), "MCPServer"
+        )
+        tool_error = getattr(
+            importlib.import_module("mcp.server.mcpserver.exceptions"), "ToolError"
+        )
         service_module = importlib.import_module("mokume.agentic.service")
         service_type = getattr(service_module, "RecommendationService")
         inspection_type = getattr(service_module, "InspectionRequest")
@@ -28,7 +50,7 @@ def create_server(knowledge: str | None = None):
             "Mokume MCP dependencies are missing; install 'mokume[plugin]'"
         ) from exc
 
-    server = fast_mcp("mokume")
+    server = mcp_server("mokume")
     service = service_type(knowledge)
     # The service loads the same cached snapshot.
     graph = load_graph(knowledge)
@@ -41,21 +63,22 @@ def create_server(knowledge: str | None = None):
         options: dict[str, str | None],
     ) -> dict[str, Any]:
         """Profile a protein matrix and return policy-filtered Mokume evidence."""
-        inspection_options = dict(options)
-        input_scale = inspection_options.pop("input_scale", None)
-        if not isinstance(input_scale, str) or not input_scale:
-            raise ValueError("options.input_scale must be a non-empty string")
-        peptide_counts = inspection_options.pop("peptide_counts", None)
-        return service.inspect_dataset(
-            inspection_type(
-                protein_matrix,
-                sdrf,
-                input_scale,
-                contrast,
-                peptide_counts,
-                inspection_options,
+        with _client_visible_errors(tool_error):
+            inspection_options = dict(options)
+            input_scale = inspection_options.pop("input_scale", None)
+            if not isinstance(input_scale, str) or not input_scale:
+                raise ValueError("options.input_scale must be a non-empty string")
+            peptide_counts = inspection_options.pop("peptide_counts", None)
+            return service.inspect_dataset(
+                inspection_type(
+                    protein_matrix,
+                    sdrf,
+                    input_scale,
+                    contrast,
+                    peptide_counts,
+                    inspection_options,
+                )
             )
-        )
 
     @server.tool()
     def evaluate_recommendation(
@@ -66,20 +89,21 @@ def create_server(knowledge: str | None = None):
         options: dict[str, Any],
     ) -> dict[str, Any]:
         """Validate and run a scoped candidate block with the Rust kernel."""
-        runtime_options = dict(options)
-        output_dir = runtime_options.pop("output_dir", None)
-        if not isinstance(output_dir, str) or not output_dir:
-            raise ValueError("options.output_dir must be a non-empty string")
-        return service.evaluate_recommendation(
-            request_type(
-                protein_matrix,
-                sdrf,
-                contrast,
-                recommendation,
-                output_dir,
-                runtime_options,
+        with _client_visible_errors(tool_error):
+            runtime_options = dict(options)
+            output_dir = runtime_options.pop("output_dir", None)
+            if not isinstance(output_dir, str) or not output_dir:
+                raise ValueError("options.output_dir must be a non-empty string")
+            return service.evaluate_recommendation(
+                request_type(
+                    protein_matrix,
+                    sdrf,
+                    contrast,
+                    recommendation,
+                    output_dir,
+                    runtime_options,
+                )
             )
-        )
 
     @server.tool()
     def search_knowledge(
@@ -92,7 +116,8 @@ def create_server(knowledge: str | None = None):
 
         Results explain choices; they never authorize a configuration.
         """
-        return search(graph, query, data_type=data_type, method=method, limit=limit)
+        with _client_visible_errors(tool_error):
+            return search(graph, query, data_type=data_type, method=method, limit=limit)
 
     return server
 

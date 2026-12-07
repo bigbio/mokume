@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="A Rust-first proteomics quantification toolkit with Rust and pure-Python implementations">
+        <meta name="description" content="A proteomics quantification toolkit with a Rust compute kernel">
       
       
         <meta name="author" content="BigBio Team">
@@ -25,7 +25,7 @@
       
       
       <link rel="icon" href="../../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.0">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
     
     
       
@@ -119,8 +119,6 @@
         <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
       
     
-    
-      <link rel="stylesheet" href="../../assets/_mkdocstrings.css">
     
     <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
@@ -516,8 +514,6 @@
       
         
       
-        
-      
     
     
     
@@ -673,34 +669,6 @@
     
   
     Rust Wheel
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../../maintenance-scope/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Maintenance Scope
   
 
     
@@ -979,6 +947,28 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#virtual-reference-median-tmt" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Virtual-reference median (TMT)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#protein-level-median-centring" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Protein-level median centring
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#tmt-abundance" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1229,8 +1219,6 @@
       
         
       
-        
-      
     
     
     
@@ -1358,34 +1346,6 @@
     
   
     Absolute Expression
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../../examples/pipeline/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Full Pipeline
   
 
     
@@ -1833,7 +1793,7 @@
   <span class="md-ellipsis">
     
   
-    Analysis Fallbacks
+    QC and Comparison Reports
   
 
     
@@ -1865,8 +1825,6 @@
       
         
           
-        
-      
         
       
         
@@ -1946,34 +1904,6 @@
     
   
     CLI Reference
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../../reference/python-api-package/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Python API (package)
   
 
     
@@ -2151,6 +2081,12 @@
 <td>Log2 sample/reference per plex (PS protocol)</td>
 <td style="text-align: center;">No</td>
 <td><code>ratio</code></td>
+</tr>
+<tr>
+<td><strong>Virtual-reference median</strong></td>
+<td>Median of PSM log2 ratios to each PSM's own mean (TMT)</td>
+<td style="text-align: center;">No</td>
+<td><code>vref-median</code></td>
 </tr>
 <tr>
 <td><strong>TMT Abundance</strong></td>
@@ -2400,8 +2336,8 @@ tryptic peptides scales with protein amount.</p>
 <h2 id="maxlfq">MaxLFQ<a class="headerlink" href="#maxlfq" title="Anchor link to this section">&para;</a></h2>
 <p>Mokume implements the <strong>MaxLFQ protein-quantification core</strong> from
 <a href="https://doi.org/10.1074/mcp.M113.031591">Cox et al. (2014), Eq. 3 and Fig. 2</a>.
-Both the native Rust entrypoints and the separate <code>mokume-py</code> package use
-pairwise peptide-species ratios and an unweighted least-squares solve.
+The Rust kernel uses pairwise peptide-species ratios and an unweighted
+least-squares solve.
 MaxLFQ does not call DirectLFQ, regardless of installed optional packages.</p>
 <p>For each protein, the solver:</p>
 <ol>
@@ -2456,14 +2392,11 @@ describe where the rule was applied, not where accuracy improved.</p>
 </span><span id="__span-4-9"><a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a>mokume<span class="w"> </span>quantify<span class="w"> </span>peptides2protein<span class="w"> </span>--quant-method<span class="w"> </span>maxlfq<span class="w"> </span>-p<span class="w"> </span>peptides.csv<span class="w"> </span>-o<span class="w"> </span>proteins.tsv<span class="w"> </span><span class="se">\</span>
 </span><span id="__span-4-10"><a id="__codelineno-4-10" name="__codelineno-4-10" href="#__codelineno-4-10"></a><span class="w">    </span>--stabilize<span class="w"> </span>--threads<span class="w"> </span><span class="m">24</span>
 </span></code></pre></div>
-<p>The old <code>force_builtin</code> API option is retained as a no-op. Python's
-<code>min_peptides</code> argument remains an alias for <code>min_ratio_count</code>; use the latter
-for clarity. Rust's <code>max_lfq</code> and <code>max_lfq_with_samples</code> now return <code>Result</code> so
-numerical failures are propagated rather than replaced with another algorithm.
-The configurable Rust solver is <code>solve_max_lfq_with_stabilization</code>; Python
-accepts <code>MaxLFQQuantification(stabilize=True)</code> and
-<code>QuantificationConfig(stabilize=True)</code>. Older serialized Rust configurations
-without the new field retain disabled stabilization and minimum ratio count 2.</p>
+<p>Rust's <code>max_lfq</code> and <code>max_lfq_with_samples</code> return <code>Result</code> so numerical
+failures are propagated rather than replaced with another algorithm. The
+configurable Rust solver is <code>solve_max_lfq_with_stabilization</code>. Older serialized
+Rust configurations without the new field retain disabled stabilization and
+minimum ratio count 2.</p>
 <p>The independent third-party <a href="https://github.com/tvpham/iq">iq implementation</a>
 is useful for checking within-component log ratios. Its published R solver
 uses a mean-log intensity anchor and quantifies isolated samples by a median;
@@ -2494,10 +2427,9 @@ the maximum relative error was 5.94e-14 and the maximum pairwise log2-ratio
 difference was 1.04e-13 (both rounded upward).</p>
 <p>This check used explicit DuckDB preparation matching native ingestion,
 including its existing policy of retaining null <code>unique</code> annotations. The
-Python feature loader instead requires <code>unique = 1</code> and returns no rows for
-this QPX, whose <code>unique</code> column is entirely null. This pre-existing ingestion
-difference remains unresolved; retaining unknown uniqueness does not establish
-that these are biologically unique peptides. The check establishes solver
+former Python feature loader required <code>unique = 1</code> and returned no rows for
+this QPX, whose <code>unique</code> column is entirely null. Retaining unknown uniqueness
+does not establish that these are biologically unique peptides. The check establishes solver
 agreement on matching input, not full Rust/Python pipeline agreement.</p>
 <p>The local protein table contains unnormalized Top3 results, not original
 MaxQuant LFQ output. The SDRF, RAW manifest and checksum list all omit fraction
@@ -2529,7 +2461,11 @@ unchanged background.</p>
 <div class="language-text highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>PSM intensities → average fractions → divide by reference → log2
 </span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>→ median by peptide → median by protein → wide matrix
 </span></code></pre></div>
-<p>This method requires an SDRF file to detect reference samples and plexes.</p>
+<p>This method requires an SDRF file to detect reference samples and plexes.
+<code>--min-unique</code> applies per (protein, sample) and counts the peptides with a
+ratio there, that is, with a positive intensity in the sample and in its plex
+reference; the charge states of a peptide count once. The DEqMS peptide counts
+of the Rust kernel count the same peptides.</p>
 <p>For replicated conditions, <code>--min-sample-correlation &lt;r&gt;</code> can remove samples
 whose normalized log2 protein profile has mean Pearson correlation below <code>r</code>
 to its same-condition peers. The filter runs before protein coverage,
@@ -2545,37 +2481,90 @@ values can inflate the QC score.</p>
 <p>Ratio quantification handles cross-plex normalization inherently via
 per-plex reference division. Combining it with <code>--irs</code> is rejected.</p>
 </div>
+<h2 id="virtual-reference-median-tmt">Virtual-reference median (TMT)<a class="headerlink" href="#virtual-reference-median-tmt" title="Anchor link to this section">&para;</a></h2>
+<p>For <strong>multiplexed (TMT/iTRAQ) data without a usable reference channel</strong>, the
+<code>vref-median</code> method works on log2 ratios instead of summed intensities. A
+feature row is one PSM with all of its reporter channels.</p>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>for each PSM row r and observed channel c:   d[r, c] = log2 x[r, c] - mean_c' log2 x[r, c']
+</span><span id="__span-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>protein value in channel c = 2 ^ ( median_r d[r, c] + median_r mean_c' log2 x[r, c'] )
+</span></code></pre></div>
+<ol>
+<li>Each PSM is centred on the mean log2 intensity of the channels it observes
+   (a virtual reference), so its absolute intensity cancels and one bright PSM
+   cannot outweigh the others, as it does in <code>sum</code>.</li>
+<li>The protein value in a channel is the median of the centred values over the
+   protein's PSMs that observe that channel.</li>
+<li>The protein's median PSM mean log2 intensity is added back, so the output
+   stays on an intensity scale and downstream steps (IRS, imputation,
+   differential expression) read it like any other intensity matrix. Within a
+   sample, values of different proteins are comparable only roughly.</li>
+</ol>
+<p>Missing channels: a PSM with missing channels is centred on the channels it
+observes, and it does not contribute to the missing ones; a protein channel
+observed by no PSM stays missing. When several channels of one PSM belong to
+the same sample, all of them enter the PSM mean and the sample takes the mean
+of their centred values. PSMs that observe fewer than two samples carry no
+ratio and are skipped; input with no such PSM at all (long-format tables with
+one channel per row such as MSstats) is rejected, and so is label-free input
+whose rows list intensities from several runs. <code>--min-unique</code> applies per
+(protein, sample) and, like the DEqMS peptide counts, counts only the peptides
+of the PSMs that were centred; with <code>--min-unique 1</code>, a single-PSM protein
+reproduces that PSM's reporter intensities.</p>
+<p>Normalization: <code>--run-normalization</code> and the factor-based
+<code>--sample-normalization global-median</code> (default) or <code>condition-median</code> scale
+the reporter intensities before the PSMs are centred, so they equalize the
+channels inside every PSM. Sample normalizations that rewrite peptide cells
+(<code>hierarchical</code>, <code>quantile</code>, <code>median-center</code>, ...) are rejected. To centre the
+protein matrix itself, add <code>--protein-median-center</code> (below).</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>mokume<span class="w"> </span>quantify<span class="w"> </span>features2proteins<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="w">    </span>-p<span class="w"> </span>features.parquet<span class="w"> </span>-s<span class="w"> </span>experiment.sdrf.tsv<span class="w"> </span>-o<span class="w"> </span>proteins.csv<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-9-3"><a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="w">    </span>--quant-method<span class="w"> </span>vref-median<span class="w"> </span>--min-unique<span class="w"> </span><span class="m">2</span><span class="w"> </span><span class="se">\</span>
+</span><span id="__span-9-4"><a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a><span class="w">    </span>--sample-normalization<span class="w"> </span>global-median<span class="w"> </span>--protein-median-center
+</span></code></pre></div>
+<h2 id="protein-level-median-centring">Protein-level median centring<a class="headerlink" href="#protein-level-median-centring" title="Anchor link to this section">&para;</a></h2>
+<p><code>--protein-median-center</code> runs after aggregation and after <code>--irs</code>: each
+sample is scaled so its median over the quantified proteins equals the median
+of all sample medians (a shift in log2 for the log2-valued <code>ratio</code> and <code>abd</code>).
+It does not repeat the feature-level sample normalization: that one equalizes
+the feature intensities that go into the aggregation, this one equalizes the
+protein values that come out of it, and leaves within-sample protein ratios
+unchanged. It runs before the sample-correlation and coverage filters,
+imputation and batch correction. It works with every intensity method;
+<code>peptide-count</code> and <code>spectral-count</code> reject it.</p>
 <h2 id="tmt-abundance">TMT Abundance<a class="headerlink" href="#tmt-abundance" title="Anchor link to this section">&para;</a></h2>
 <p>The <code>abd</code> method computes protein abundance as the <strong>median of log2-transformed peptide intensities</strong> per (protein, sample). Non-positive intensities are treated as missing.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>mokume<span class="w"> </span>quantify<span class="w"> </span>features2proteins<span class="w"> </span>-p<span class="w"> </span>features.parquet<span class="w"> </span>-o<span class="w"> </span>proteins.csv<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="w">    </span>--quant-method<span class="w"> </span>abd
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-10-1"><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>mokume<span class="w"> </span>quantify<span class="w"> </span>features2proteins<span class="w"> </span>-p<span class="w"> </span>features.parquet<span class="w"> </span>-o<span class="w"> </span>proteins.csv<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-10-2"><a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="w">    </span>--quant-method<span class="w"> </span>abd
 </span></code></pre></div>
 <h2 id="tmt-reporter-intensity">TMT Reporter Intensity<a class="headerlink" href="#tmt-reporter-intensity" title="Anchor link to this section">&para;</a></h2>
 <p>The <code>intensity</code> method computes protein abundance as the <strong>sum of raw reporter intensities</strong> per (protein, sample) in linear space — no log transform, no aggregation choice.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>mokume<span class="w"> </span>quantify<span class="w"> </span>features2proteins<span class="w"> </span>-p<span class="w"> </span>features.parquet<span class="w"> </span>-o<span class="w"> </span>proteins.csv<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="w">    </span>--quant-method<span class="w"> </span>intensity
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-11-1"><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>mokume<span class="w"> </span>quantify<span class="w"> </span>features2proteins<span class="w"> </span>-p<span class="w"> </span>features.parquet<span class="w"> </span>-o<span class="w"> </span>proteins.csv<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-11-2"><a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a><span class="w">    </span>--quant-method<span class="w"> </span>intensity
 </span></code></pre></div>
 <h2 id="peptide-and-spectral-counts">Peptide and Spectral Counts<a class="headerlink" href="#peptide-and-spectral-counts" title="Anchor link to this section">&para;</a></h2>
 <p><code>peptide-count</code> is the feature-level identification-depth metric: it counts
 distinct modification-stripped sequences per protein/sample. It requires
 run/sample normalization <code>none</code> and does not accept IRS because intensity
 scaling cannot change peptide membership.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-10-1"><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>mokume<span class="w"> </span>quantify<span class="w"> </span>features2proteins<span class="w"> </span>-p<span class="w"> </span>features.parquet<span class="w"> </span>-o<span class="w"> </span>proteins.csv<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-10-2"><a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="w">    </span>--quant-method<span class="w"> </span>peptide-count
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-12-1"><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>mokume<span class="w"> </span>quantify<span class="w"> </span>features2proteins<span class="w"> </span>-p<span class="w"> </span>features.parquet<span class="w"> </span>-o<span class="w"> </span>proteins.csv<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-12-2"><a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a><span class="w">    </span>--quant-method<span class="w"> </span>peptide-count
 </span></code></pre></div>
 <p><code>spectral-count</code> instead requires matching PSM-level and feature-level QPX
 parquets plus SDRF. A PSM's <code>feature_id</code> resolves its protein group from the
 feature table's <code>pg_accessions</code> (falling back to <code>anchor_protein</code>). Mokume
-removes decoys, maps runs to samples through the SDRF, and counts each unique
-QPX <code>psm_id</code> once. Protein ambiguity within one linked feature remains one
-sorted protein-group key, while distinct PSMs sharing a scan remain separate.
-Duplicate <code>psm_id</code> values are rejected. PSM rows without a matching feature
-link are not counted. As with <code>peptide-count</code>, intensity normalization and IRS
-are rejected.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-11-1"><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>mokume<span class="w"> </span>quantify<span class="w"> </span>features2proteins<span class="w"> </span>--psm<span class="w"> </span>identifications.psm.parquet<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-11-2"><a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a><span class="w">    </span>--parquet<span class="w"> </span>quantified.feature.parquet<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-11-3"><a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a><span class="w">    </span>--sdrf<span class="w"> </span>experiment.sdrf.tsv<span class="w"> </span>-o<span class="w"> </span>spectral_counts.csv<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-11-4"><a id="__codelineno-11-4" name="__codelineno-11-4" href="#__codelineno-11-4"></a><span class="w">    </span>--quant-method<span class="w"> </span>spectral-count
+removes decoys and maps runs to samples through the SDRF. If a PSM has an
+<code>additional_scores</code> entry named <code>rank</code>, only rank 1 is kept. Each distinct
+<code>(run_file_name, scan, sequence)</code> then counts once, using the complete scan
+integer array. Repeated PSMs of the same peptide in one spectrum are collapsed;
+different peptides in a chimeric spectrum each count once. A spectrum/sequence
+key with conflicting protein-group or sample assignments is rejected.
+Protein ambiguity within one linked feature remains one sorted protein-group
+key. PSM rows without a matching feature link are not counted. As with
+<code>peptide-count</code>, intensity normalization and IRS are rejected.</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-13-1"><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>mokume<span class="w"> </span>quantify<span class="w"> </span>features2proteins<span class="w"> </span>--psm<span class="w"> </span>identifications.psm.parquet<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-13-2"><a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a><span class="w">    </span>--parquet<span class="w"> </span>quantified.feature.parquet<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-13-3"><a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a><span class="w">    </span>--sdrf<span class="w"> </span>experiment.sdrf.tsv<span class="w"> </span>-o<span class="w"> </span>spectral_counts.csv<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-13-4"><a id="__codelineno-13-4" name="__codelineno-13-4" href="#__codelineno-13-4"></a><span class="w">    </span>--quant-method<span class="w"> </span>spectral-count
 </span></code></pre></div>
 <h2 id="standard-output-format">Standard Output Format<a class="headerlink" href="#standard-output-format" title="Anchor link to this section">&para;</a></h2>
 <p>All quantification methods produce a standard <code>Intensity</code> column in long format, which the pipeline converts to wide format (proteins x samples) for the final output.</p>
@@ -2720,7 +2709,7 @@ are rejected.</p>
       <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.tabs.sticky", "navigation.sections", "navigation.expand", "navigation.path", "navigation.top", "navigation.footer", "navigation.indexes", "navigation.instant", "navigation.tracking", "search.suggest", "search.highlight", "search.share", "toc.follow", "toc.integrate", "content.code.copy", "content.code.annotate", "content.tabs.link"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
     
     
-      <script src="../../assets/javascripts/bundle.c21346df.min.js"></script>
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
       
     
   </body>

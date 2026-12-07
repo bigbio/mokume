@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="A Rust-first proteomics quantification toolkit with Rust and pure-Python implementations">
+        <meta name="description" content="A proteomics quantification toolkit with a Rust compute kernel">
       
       
         <meta name="author" content="BigBio Team">
@@ -25,7 +25,7 @@
       
       
       <link rel="icon" href="../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.0">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
     
     
       
@@ -119,8 +119,6 @@
         <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
       
     
-    
-      <link rel="stylesheet" href="../assets/_mkdocstrings.css">
     
     <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
@@ -516,8 +514,6 @@
       
         
       
-        
-      
     
     
     
@@ -673,34 +669,6 @@
     
   
     Rust Wheel
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../maintenance-scope/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Maintenance Scope
   
 
     
@@ -1030,8 +998,6 @@
       
         
       
-        
-      
     
     
     
@@ -1159,34 +1125,6 @@
     
   
     Absolute Expression
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../examples/pipeline/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Full Pipeline
   
 
     
@@ -1637,7 +1575,7 @@
   <span class="md-ellipsis">
     
   
-    Analysis Fallbacks
+    QC and Comparison Reports
   
 
     
@@ -1669,8 +1607,6 @@
       
         
           
-        
-      
         
       
         
@@ -1750,34 +1686,6 @@
     
   
     CLI Reference
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../reference/python-api-package/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Python API (package)
   
 
     
@@ -1909,23 +1817,19 @@
 
 <h1 id="python-periphery">Python Periphery<a class="headerlink" href="#python-periphery" title="Anchor link to this section">&para;</a></h1>
 <p>The periphery is the Python half of the toolkit: plotting, tissue maps,
-interactive reports, the piBAQ QC report, and the pure-Python method fallbacks.
+interactive reports, the piBAQ QC report, and the QC / comparison reports.
 It lives in
 <code>rust/python/mokume/commands/</code> (plus <code>rust/python/mokume/reports/</code>,
-<code>rust/python/mokume/normalization/</code>, <code>rust/python/mokume/imputation/</code> for the
-analysis fallbacks) and is reached <strong>only</strong> through the
+<code>rust/python/mokume/plotting/</code> and <code>rust/python/mokume/tissuemap/</code>) and is
+reached <strong>only</strong> through the
 <code>pip install mokume</code> wheel. The Rust compute extension does not import this
 periphery.</p>
-<h2 id="reporting-reads-kernel-output-fallbacks-are-explicit">Reporting reads kernel output; fallbacks are explicit<a class="headerlink" href="#reporting-reads-kernel-output-fallbacks-are-explicit" title="Anchor link to this section">&para;</a></h2>
+<h2 id="reporting-reads-kernel-output">Reporting reads kernel output<a class="headerlink" href="#reporting-reads-kernel-output" title="Anchor link to this section">&para;</a></h2>
 <p>Plotting, QC, and reporting commands consume tables the <strong>kernel</strong> wrote without
 re-running kernel-supported computation. TissueMap instead derives its
 documented downstream normalization, batch correction, tissue-specificity, and
-atlas outputs from QPX data.</p>
-<p>One explicit fallback computes an operation the Rust kernel does not provide:
-<code>mokume.impute(method='missforest')</code> runs the scikit-learn estimator. It is
-documented under <a href="../rust-wheel/">Rust Wheel</a> and
-<a href="analysis-fallbacks/">Analysis Fallbacks</a>, rather than being presented as
-kernel-produced results.</p>
+atlas outputs from QPX data; its imputation and ComBat steps call the Rust
+kernel.</p>
 <h2 id="extras-matrix">Extras matrix<a class="headerlink" href="#extras-matrix" title="Anchor link to this section">&para;</a></h2>
 <p>The base wheel depends on pyOpenMS because both Rust-backed piBAQ commands use
 the installed <code>ProteaseDB</code> catalog for FASTA digestion. pyOpenMS itself installs
@@ -1963,22 +1867,17 @@ libraries. Install just the extra for the command you run.</p>
 <tr>
 <td><code>mokume tissuemap</code></td>
 <td><code>tissuemap</code></td>
-<td>scanpy, anndata, umap-learn, combat, matplotlib, seaborn, pyarrow</td>
+<td>scanpy, anndata, umap-learn, matplotlib, seaborn, pyarrow</td>
 </tr>
 <tr>
 <td><code>mokume.qc_report</code> / <code>mokume.workflow_comparison</code></td>
 <td><code>analysis</code></td>
 <td>numpy, pandas, scipy, scikit-learn</td>
 </tr>
-<tr>
-<td><code>mokume.impute</code></td>
-<td><code>analysis</code></td>
-<td>numpy, pandas, scipy, scikit-learn</td>
-</tr>
 </tbody>
 </table>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>pip<span class="w"> </span>install<span class="w"> </span>mokume<span class="w">                 </span><span class="c1"># compute kernel + Python API</span>
-</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"mokume[analysis]"</span><span class="w">     </span><span class="c1"># + plots, reports, QC, comparison, and missforest</span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"mokume[analysis]"</span><span class="w">     </span><span class="c1"># + plots, reports, QC, and workflow comparison</span>
 </span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"mokume[tissuemap]"</span><span class="w">    </span><span class="c1"># + per-dataset tissue proteome analysis</span>
 </span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"mokume[plugin]"</span><span class="w">       </span><span class="c1"># + local MCP service</span>
 </span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"mokume[all]"</span><span class="w">          </span><span class="c1"># everything</span>
@@ -2009,9 +1908,8 @@ from the wheel console command:</p>
 </span><span id="__span-2-12"><a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a><span class="n">mokume</span><span class="o">.</span><span class="n">de_plots</span><span class="p">([</span><span class="s2">"--protein-matrix"</span><span class="p">,</span> <span class="s2">"proteins.csv"</span><span class="p">,</span> <span class="s2">"--outdir"</span><span class="p">,</span> <span class="s2">"plots"</span><span class="p">,</span>
 </span><span id="__span-2-13"><a id="__codelineno-2-13" name="__codelineno-2-13" href="#__codelineno-2-13"></a>                 <span class="s2">"--volcano"</span><span class="p">,</span> <span class="s2">"--contrast"</span><span class="p">,</span> <span class="s2">"c1"</span><span class="p">,</span> <span class="s2">"A"</span><span class="p">,</span> <span class="s2">"B"</span><span class="p">,</span> <span class="s2">"de.csv"</span><span class="p">])</span>
 </span><span id="__span-2-14"><a id="__codelineno-2-14" name="__codelineno-2-14" href="#__codelineno-2-14"></a>
-</span><span id="__span-2-15"><a id="__codelineno-2-15" name="__codelineno-2-15" href="#__codelineno-2-15"></a><span class="c1"># QC / comparison reports + the pure-Python method fallbacks (analysis extra):</span>
+</span><span id="__span-2-15"><a id="__codelineno-2-15" name="__codelineno-2-15" href="#__codelineno-2-15"></a><span class="c1"># QC / comparison reports (analysis extra):</span>
 </span><span id="__span-2-16"><a id="__codelineno-2-16" name="__codelineno-2-16" href="#__codelineno-2-16"></a><span class="n">mokume</span><span class="o">.</span><span class="n">qc_report</span><span class="p">(</span><span class="n">protein_matrix</span><span class="o">=</span><span class="s2">"proteins.csv"</span><span class="p">,</span> <span class="n">sdrf</span><span class="o">=</span><span class="s2">"x.sdrf.tsv"</span><span class="p">,</span> <span class="n">output</span><span class="o">=</span><span class="s2">"qc.html"</span><span class="p">)</span>
-</span><span id="__span-2-17"><a id="__codelineno-2-17" name="__codelineno-2-17" href="#__codelineno-2-17"></a><span class="n">mokume</span><span class="o">.</span><span class="n">impute</span><span class="p">(</span><span class="s2">"proteins.csv"</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s2">"missforest"</span><span class="p">,</span> <span class="n">output</span><span class="o">=</span><span class="s2">"imputed.csv"</span><span class="p">)</span>
 </span></code></pre></div>
 <p>The kwarg wrappers follow the validated per-command
 <a href="../rust-wheel/">kwargs &rarr; flags rule</a>. <code>de_plots</code> and
@@ -2023,9 +1921,8 @@ flag repeats in a shape keyword arguments cannot express.</p>
   t-SNE / UMAP / AdaTiSS tissue-specificity scoring, markers, atlas plots.</li>
 <li><strong>Visualization &amp; Reports</strong> &rarr;
   <a href="visualization/">t-SNE / DE plots / interactive report</a>.</li>
-<li><strong>Analysis Fallbacks</strong> &rarr; <a href="analysis-fallbacks/"><code>mokume.impute</code>,
-  <code>mokume.qc_report</code>, <code>mokume.workflow_comparison</code></a> —
-  methods the Rust kernel does not reproduce, plus the QC / comparison reports.</li>
+<li><strong>QC and Comparison Reports</strong> &rarr;
+  <a href="analysis-fallbacks/"><code>mokume.qc_report</code>, <code>mokume.workflow_comparison</code></a>.</li>
 </ul>
 
 
@@ -2168,7 +2065,7 @@ flag repeats in a shape keyword arguments cannot express.</p>
       <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.tabs", "navigation.tabs.sticky", "navigation.sections", "navigation.expand", "navigation.path", "navigation.top", "navigation.footer", "navigation.indexes", "navigation.instant", "navigation.tracking", "search.suggest", "search.highlight", "search.share", "toc.follow", "toc.integrate", "content.code.copy", "content.code.annotate", "content.tabs.link"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
     
     
-      <script src="../assets/javascripts/bundle.c21346df.min.js"></script>
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
       
     
   </body>

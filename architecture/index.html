@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="A Rust-first proteomics quantification toolkit with Rust and pure-Python implementations">
+        <meta name="description" content="A proteomics quantification toolkit with a Rust compute kernel">
       
       
         <meta name="author" content="BigBio Team">
@@ -25,7 +25,7 @@
       
       
       <link rel="icon" href="../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.0">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
     
     
       
@@ -119,8 +119,6 @@
         <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
       
     
-    
-      <link rel="stylesheet" href="../assets/_mkdocstrings.css">
     
     <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
@@ -518,8 +516,6 @@
       
         
       
-        
-      
     
     
     
@@ -743,17 +739,6 @@
   
 </li>
       
-        <li class="md-nav__item">
-  <a href="#the-separate-pure-python-package" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        The separate pure-Python package
-      
-    </span>
-  </a>
-  
-</li>
-      
     </ul>
   
 </nav>
@@ -778,34 +763,6 @@
     
   
     Rust Wheel
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../maintenance-scope/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Maintenance Scope
   
 
     
@@ -1135,8 +1092,6 @@
       
         
       
-        
-      
     
     
     
@@ -1264,34 +1219,6 @@
     
   
     Absolute Expression
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../examples/pipeline/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Full Pipeline
   
 
     
@@ -1739,7 +1666,7 @@
   <span class="md-ellipsis">
     
   
-    Analysis Fallbacks
+    QC and Comparison Reports
   
 
     
@@ -1771,8 +1698,6 @@
       
         
           
-        
-      
         
       
         
@@ -1852,34 +1777,6 @@
     
   
     CLI Reference
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../reference/python-api-package/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Python API (package)
   
 
     
@@ -2010,26 +1907,13 @@
 
 
 <h1 id="architecture">Architecture<a class="headerlink" href="#architecture" title="Anchor link to this section">&para;</a></h1>
-<p>mokume is a <strong>toolkit with two installable compute distributions</strong>: the
-leading Rust-backed <code>mokume</code> wheel and the separately maintained pure-Python
-<code>mokume-py</code> package. The Rust
-wheel contains the compiled <code>mokume._mokume</code> extension, a thin Python API, a
-<code>mokume</code> console command, and the Python periphery. It does not ship a separate
-Rust executable.</p>
+<p>mokume ships as one installable distribution, the <code>mokume</code> wheel. It contains
+the compiled <code>mokume._mokume</code> extension, a thin Python API, a <code>mokume</code> console
+command, and the Python periphery. It does not ship a separate Rust executable.</p>
 <p>For Rust-backed commands, computed values are single-sourced in the kernel.
 Plotting, interactive reports, and piBAQ QC read the tables the kernel writes;
-TissueMap derives a downstream atlas from QPX outputs. Explicit Python-only
-method fallbacks compute capabilities that the kernel does not provide. These
-periphery and fallback paths are documented separately below. The pure-Python
-package computes the same capabilities through its own implementation.</p>
-<blockquote>
-<p><strong>Measured performance.</strong> Performance is workload-specific. On the
-2026-10-18 <code>sum</code> parity rerun (PXD003539 / PXD004701, 24 threads, one warm-up,
-median of three measured runs), Rust/Python wall times were 6.43/9.38 seconds
-and 11.84/16.48 seconds; peak memory was 0.73/4.51 GiB and 0.80/6.58 GiB.
-Protein/sample sets and every matrix cell were exact. Quote these measured
-trade-offs rather than an unbounded speed claim.</p>
-</blockquote>
+TissueMap derives a downstream atlas from QPX outputs. These periphery paths are
+documented separately below.</p>
 <h2 id="the-rust-wheel">The Rust wheel<a class="headerlink" href="#the-rust-wheel" title="Anchor link to this section">&para;</a></h2>
 <pre class="mermaid"><code>flowchart TB
     subgraph rust["Rust compute kernel (crates/)"]
@@ -2075,8 +1959,7 @@ imports a compiled Rust extension rather than driving an external program.</p>
 <p class="admonition-title">Why this matters</p>
 <p>There is exactly one Rust implementation of every quantity. The installed
 <code>mokume</code> command, <code>mokume.features2proteins(...)</code>, and <code>mokume.run([...])</code>
-all reach the same Rust code. The separate pure-Python distribution is not
-part of this in-wheel guarantee.</p>
+all reach the same Rust code.</p>
 </div>
 <h2 id="rust-native-compute-and-the-python-periphery">Rust-native compute and the Python periphery<a class="headerlink" href="#rust-native-compute-and-the-python-periphery" title="Anchor link to this section">&para;</a></h2>
 <p>The periphery lives in <code>rust/python/mokume/commands/</code> and is reached <strong>only</strong>
@@ -2091,10 +1974,8 @@ and Python API:</p>
 </ul>
 <p>Plotting and reporting render kernel tables without re-running the
 kernel-supported computation. TissueMap performs its documented downstream
-analysis, while the <code>missforest</code> imputer is an explicit fallback for an operation
-the kernel does not provide (see
-<a href="../rust-wheel/">Rust Wheel</a>, <a href="../periphery/">Python Periphery</a>, and
-<a href="../periphery/analysis-fallbacks/">Analysis Fallbacks</a>).</p>
+analysis and calls the Rust kernel for imputation and ComBat (see
+<a href="../rust-wheel/">Rust Wheel</a> and <a href="../periphery/">Python Periphery</a>).</p>
 <p>piBAQ is a deliberate cross-language path within the base wheel: Python reads the
 installed pyOpenMS <code>ProteaseDB</code> and digests the FASTA, PyO3 transfers the complete
 protein-to-theoretical-peptide map, and Rust performs family discovery,
@@ -2120,29 +2001,6 @@ the Plugin host's model API key.</p>
 Score A; unlabelled datasets remain exploratory and have no winner. The plugin
 starts from a protein matrix, so upstream quantification is provenance rather
 than an executable search axis.</p>
-<h2 id="the-separate-pure-python-package">The separate pure-Python package<a class="headerlink" href="#the-separate-pure-python-package" title="Anchor link to this section">&para;</a></h2>
-<p>Separately from the wheel, the pure-Python <code>pip install mokume-py</code> package carries a
-full OOP compute pipeline: a <code>QpxDataset</code> container, a <code>PluginRegistry</code> of
-quantification / normalization / imputation / harmonization methods, and
-<code>run_pipeline(config) -&gt; QpxDataset</code>. This entry point always uses the
-pure-Python implementation. <code>RuntimeConfig</code> controls its DuckDB memory and
-thread hints; it does not select another computation implementation.</p>
-<p>Rust computation is reached through the default <code>mokume</code> wheel. The two
-distributions both provide the <code>mokume</code> import
-package, so they must not be installed together in one environment. Select the
-implementation at installation time rather than routing one distribution into
-the other at runtime.</p>
-<p>Because the pure-Python package has its <strong>own</strong> implementation of the compute —
-distinct from the Rust kernel — covered overlapping paths agree within their
-documented floating-point tolerance, not bit-for-bit as the wheel's wrappers do
-within the Rust distribution. Selected <code>features2proteins</code> paths are checked against
-frozen compatibility goldens in <code>rust/tests/test_rust_python_equivalence.py</code>.
-The API is documented under
-<a href="../reference/python-api-package/">Python API (package)</a>.</p>
-<p>The Rust kernel is the <strong>leading</strong> implementation of this shared computation and
-the pure-Python package is maintained as added value; which side owns new work,
-and the per-command support table, are set out in
-<a href="../maintenance-scope/">Maintenance scope</a>.</p>
 
 
 
@@ -2284,7 +2142,7 @@ and the per-command support table, are set out in
       <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.tabs", "navigation.tabs.sticky", "navigation.sections", "navigation.expand", "navigation.path", "navigation.top", "navigation.footer", "navigation.indexes", "navigation.instant", "navigation.tracking", "search.suggest", "search.highlight", "search.share", "toc.follow", "toc.integrate", "content.code.copy", "content.code.annotate", "content.tabs.link"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
     
     
-      <script src="../assets/javascripts/bundle.c21346df.min.js"></script>
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
       
     
   </body>

@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="A Rust-first proteomics quantification toolkit with Rust and pure-Python implementations">
+        <meta name="description" content="A proteomics quantification toolkit with a Rust compute kernel">
       
       
         <meta name="author" content="BigBio Team">
@@ -25,7 +25,7 @@
       
       
       <link rel="icon" href="../../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.0">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
     
     
       
@@ -119,8 +119,6 @@
         <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
       
     
-    
-      <link rel="stylesheet" href="../../assets/_mkdocstrings.css">
     
     <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
@@ -516,8 +514,6 @@
       
         
       
-        
-      
     
     
     
@@ -673,34 +669,6 @@
     
   
     Rust Wheel
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../../maintenance-scope/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Maintenance Scope
   
 
     
@@ -1174,8 +1142,6 @@
       
         
       
-        
-      
     
     
     
@@ -1303,34 +1269,6 @@
     
   
     Absolute Expression
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../../examples/pipeline/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Full Pipeline
   
 
     
@@ -1778,7 +1716,7 @@
   <span class="md-ellipsis">
     
   
-    Analysis Fallbacks
+    QC and Comparison Reports
   
 
     
@@ -1810,8 +1748,6 @@
       
         
           
-        
-      
         
       
         
@@ -1891,34 +1827,6 @@
     
   
     CLI Reference
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../../reference/python-api-package/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Python API (package)
   
 
     
@@ -2058,7 +1966,13 @@
 <li>Different reagent lots</li>
 <li>Multi-site studies with different labs</li>
 </ul>
-<p>mokume uses the <strong>ComBat algorithm</strong> to remove batch effects while preserving biological signal. ComBat is a native Rust implementation, oracle-verified against <a href="https://github.com/epigenelabs/inmoose">inmoose</a> (~1e-6 / 1e-9). It needs no third-party Python dependency.</p>
+<p>mokume uses the <strong>ComBat algorithm</strong> to remove batch effects while preserving biological signal. ComBat is a native Rust implementation of Bioconductor <a href="https://bioconductor.org/packages/sva/">sva</a> 3.58.0 <code>ComBat</code>, checked against its output to within 1e-9. It needs no third-party Python dependency.</p>
+<p>Without covariates or a reference batch the kernel also accepts missing values,
+as sva does: each protein's batch effects are estimated from its observed cells
+and missing cells stay missing. Beyond sva, a batch in which a protein is not
+observed is left out of that protein's grand mean and priors, so the protein is
+still corrected in the batches that observe it. TissueMap uses this path; the
+integrated pipeline corrects complete protein rows only (see below).</p>
 <h2 id="key-concepts">Key Concepts<a class="headerlink" href="#key-concepts" title="Anchor link to this section">&para;</a></h2>
 <table>
 <thead>
@@ -2343,7 +2257,7 @@ instead of returning the uncorrected matrix as a successful result.</p>
       <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.tabs.sticky", "navigation.sections", "navigation.expand", "navigation.path", "navigation.top", "navigation.footer", "navigation.indexes", "navigation.instant", "navigation.tracking", "search.suggest", "search.highlight", "search.share", "toc.follow", "toc.integrate", "content.code.copy", "content.code.annotate", "content.tabs.link"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
     
     
-      <script src="../../assets/javascripts/bundle.c21346df.min.js"></script>
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
       
     
   </body>

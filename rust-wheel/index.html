@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="A Rust-first proteomics quantification toolkit with Rust and pure-Python implementations">
+        <meta name="description" content="A proteomics quantification toolkit with a Rust compute kernel">
       
       
         <meta name="author" content="BigBio Team">
@@ -18,14 +18,14 @@
         <link rel="prev" href="../architecture/">
       
       
-        <link rel="next" href="../maintenance-scope/">
+        <link rel="next" href="../concepts/">
       
       
         
       
       
       <link rel="icon" href="../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.0">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
     
     
       
@@ -119,8 +119,6 @@
         <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
       
     
-    
-      <link rel="stylesheet" href="../assets/_mkdocstrings.css">
     
     <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
@@ -518,8 +516,6 @@
       
         
       
-        
-      
     
     
     
@@ -775,34 +771,6 @@
   
 </nav>
       
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../maintenance-scope/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Maintenance Scope
-  
-
-    
-  </span>
-  
-  
-
-      </a>
     </li>
   
 
@@ -1124,8 +1092,6 @@
       
         
       
-        
-      
     
     
     
@@ -1253,34 +1219,6 @@
     
   
     Absolute Expression
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../examples/pipeline/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Full Pipeline
   
 
     
@@ -1728,7 +1666,7 @@
   <span class="md-ellipsis">
     
   
-    Analysis Fallbacks
+    QC and Comparison Reports
   
 
     
@@ -1760,8 +1698,6 @@
       
         
           
-        
-      
         
       
         
@@ -1841,34 +1777,6 @@
     
   
     CLI Reference
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../reference/python-api-package/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Python API (package)
   
 
     
@@ -2001,8 +1909,7 @@
 <h1 id="rust-wheel">Rust Wheel<a class="headerlink" href="#rust-wheel" title="Anchor link to this section">&para;</a></h1>
 <p><code>mokume</code> is the Rust distribution of mokume. It packages the compiled
 <code>mokume._mokume</code> extension together with a Python API, a <code>mokume</code> console
-command, and the Python periphery for plots, tissue maps, reports, and selected
-fallbacks. pyOpenMS is a base dependency that supplies runtime FASTA digestion
+command, and the Python periphery for plots, tissue maps, and reports. pyOpenMS is a base dependency that supplies runtime FASTA digestion
 for piBAQ. There is no separately distributed Rust binary.</p>
 <h2 id="three-interfaces-one-installed-wheel">Three interfaces, one installed wheel<a class="headerlink" href="#three-interfaces-one-installed-wheel" title="Anchor link to this section">&para;</a></h2>
 <p>All compute interfaces execute the same Rust kernel in-process. The console
@@ -2085,8 +1992,8 @@ executable.</p>
 <td><code>mokume.peptides2protein_qc</code></td>
 </tr>
 <tr>
-<td><code>missforest</code> imputation</td>
-<td><code>mokume.impute(method=...)</code></td>
+<td>Imputation of a wide protein-matrix CSV or DataFrame</td>
+<td><code>mokume.impute(...)</code></td>
 </tr>
 <tr>
 <td>piBAQ with any installed pyOpenMS protease</td>
@@ -2214,8 +2121,8 @@ keywords and list values on scalar-only fields raise
 <td>report wrappers</td>
 </tr>
 <tr>
-<td><code>missforest</code> imputation</td>
-<td>Python fallback</td>
+<td>Wide-matrix imputation (CSV or DataFrame)</td>
+<td>Rust kernel</td>
 <td><code>mokume.impute</code></td>
 </tr>
 <tr>
@@ -2227,7 +2134,7 @@ keywords and list values on scalar-only fields raise
 </table>
 <p>DirectLFQ and ComBat are native Rust. pyOpenMS and its numpy, pandas, and
 matplotlib dependencies are installed with the base wheel; install only the
-periphery extras needed for additional presentation or fallback functionality.</p>
+periphery extras needed for additional presentation functionality.</p>
 
 
 
@@ -2282,13 +2189,13 @@ periphery extras needed for additional presentation or fallback functionality.</
         
         
           
-          <a href="../maintenance-scope/" class="md-footer__link md-footer__link--next" aria-label="Next: Maintenance Scope">
+          <a href="../concepts/" class="md-footer__link md-footer__link--next" aria-label="Next: Key Concepts">
             <div class="md-footer__title">
               <span class="md-footer__direction">
                 Next
               </span>
               <div class="md-ellipsis">
-                Maintenance Scope
+                Key Concepts
               </div>
             </div>
             <div class="md-footer__button md-icon">
@@ -2369,7 +2276,7 @@ periphery extras needed for additional presentation or fallback functionality.</
       <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.tabs", "navigation.tabs.sticky", "navigation.sections", "navigation.expand", "navigation.path", "navigation.top", "navigation.footer", "navigation.indexes", "navigation.instant", "navigation.tracking", "search.suggest", "search.highlight", "search.share", "toc.follow", "toc.integrate", "content.code.copy", "content.code.annotate", "content.tabs.link"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
     
     
-      <script src="../assets/javascripts/bundle.c21346df.min.js"></script>
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
       
     
   </body>

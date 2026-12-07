@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="A Rust-first proteomics quantification toolkit with Rust and pure-Python implementations">
+        <meta name="description" content="A proteomics quantification toolkit with a Rust compute kernel">
       
       
         <meta name="author" content="BigBio Team">
@@ -25,7 +25,7 @@
       
       
       <link rel="icon" href="../../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.0">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
     
     
       
@@ -119,8 +119,6 @@
         <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
       
     
-    
-      <link rel="stylesheet" href="../../assets/_mkdocstrings.css">
     
     <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
@@ -516,8 +514,6 @@
       
         
       
-        
-      
     
     
     
@@ -673,34 +669,6 @@
     
   
     Rust Wheel
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../../maintenance-scope/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Maintenance Scope
   
 
     
@@ -1030,8 +998,6 @@
       
         
       
-        
-      
     
     
     
@@ -1159,34 +1125,6 @@
     
   
     Absolute Expression
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../../examples/pipeline/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Full Pipeline
   
 
     
@@ -1479,6 +1417,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#qpx-run-metadata-without-sdrf" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        QPX run metadata without SDRF
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#processing-steps" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1486,6 +1435,23 @@
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Processing Steps">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#runs-and-samples" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Runs and samples
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -1834,7 +1800,7 @@
   <span class="md-ellipsis">
     
   
-    Analysis Fallbacks
+    QC and Comparison Reports
   
 
     
@@ -1866,8 +1832,6 @@
       
         
           
-        
-      
         
       
         
@@ -1947,34 +1911,6 @@
     
   
     CLI Reference
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../../reference/python-api-package/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Python API (package)
   
 
     
@@ -2148,13 +2084,23 @@ command's exact CLI flags, and runs the same kernel in-process:</p>
 </div>
 </div>
 </div>
+<h2 id="qpx-run-metadata-without-sdrf">QPX run metadata without SDRF<a class="headerlink" href="#qpx-run-metadata-without-sdrf" title="Anchor link to this section">&para;</a></h2>
+<p>Use <code>--run experiment.run.parquet</code> instead of <code>--sdrf</code> to map each
+<code>(run_file_name, label)</code> exactly onto <code>run.samples</code>. This supports TMT/iTRAQ
+channels and LFQ fractions of the same sample. The run view supplies sample
+accessions, fractions and replicate metadata. Each sample forms its own
+condition (<code>condition = sample_accession</code>), including across fractions.
+Python infers technical replicate identifiers from run names, as with SDRF.
+Unmatched measured entries are rejected.
+<code>--run</code> and <code>--sdrf</code> are mutually exclusive. Omitting both preserves the
+existing metadata inference.</p>
 <h2 id="processing-steps">Processing Steps<a class="headerlink" href="#processing-steps" title="Anchor link to this section">&para;</a></h2>
 <p>The command performs these steps in order:</p>
 <ol>
 <li>Parse protein identifiers and retain unique peptides</li>
 <li>Remove entries with empty intensity or condition</li>
 <li>Filter peptides by minimum amino acid length</li>
-<li>Remove low-confidence proteins (&lt; min unique peptides)</li>
+<li>With <code>--min-unique N</code> (off by default), remove proteins with fewer than N distinct peptides</li>
 <li>Optionally remove decoys, contaminants, and specified proteins</li>
 <li>Normalize at feature level between MS runs (<code>--run-normalization</code>)</li>
 <li>Merge peptidoforms across fractions and technical replicates</li>
@@ -2163,6 +2109,19 @@ command's exact CLI flags, and runs the same kernel in-process:</p>
 <li>Assemble peptidoforms to peptides</li>
 <li>Optional log2 transformation</li>
 </ol>
+<h3 id="runs-and-samples">Runs and samples<a class="headerlink" href="#runs-and-samples" title="Anchor link to this section">&para;</a></h3>
+<p>With <code>--sdrf</code>, all runs (<code>comment[data file]</code>) that carry the same SDRF
+<code>source name</code> form one sample. In step 7 the highest intensity of each
+peptidoform and charge across those runs is kept, and step 10 sums the
+peptidoforms into the canonical peptide; <code>--aggregation-level run</code> keeps the
+runs apart instead. Sample-level normalization uses every sample, so merging
+runs into one sample also changes the values of the other samples.</p>
+<p>mokume logs each source name that maps to more than one data file: at INFO
+level for runs that differ in <code>comment[technical replicate]</code> or
+<code>comment[fraction identifier]</code> (the normal replicate or fraction design), and as
+a WARNING when those runs also share technical replicate and fraction identifier
+(identical or missing values), which usually indicates a duplicated source name
+rather than technical replicates. Neither message changes the output.</p>
 <h2 id="normalization-methods">Normalization Methods<a class="headerlink" href="#normalization-methods" title="Anchor link to this section">&para;</a></h2>
 <h3 id="feature-level-run-normalization">Feature-Level (<code>--run-normalization</code>)<a class="headerlink" href="#feature-level-run-normalization" title="Anchor link to this section">&para;</a></h3>
 <table>
@@ -2259,8 +2218,8 @@ in <a href="../features2proteins/#normalization-options"><code>features2proteins
 </tr>
 <tr>
 <td><code>--min-unique</code></td>
-<td>2</td>
-<td>Minimum unique peptides per protein</td>
+<td>0</td>
+<td>Opt-in filter: minimum distinct peptides per protein/sample (0 = no filtering)</td>
 </tr>
 <tr>
 <td><code>--keep-shared-peptides</code></td>
@@ -2419,14 +2378,16 @@ FDR keeps groups whose minimum <code>pg_global_qvalue</code> passes. A requested
 unpopulated q-value field is an error rather than a no-op.
 <code>--filter-score</code> matches one exact score name and reads its QPX
 <code>higher_better</code> flag, so higher-better scores use <code>&gt;=</code> and lower-better
-scores use <code>&lt;=</code>. Missing, invalid, or direction-inconsistent scores fail
-before output is written.
-In the struct form that <code>qpxc transform relayout</code> writes, the score field
-and its direction come from the <code>qpx.struct_lists</code> parquet footer; a struct
-column without that footer, or a name the footer does not list, is an
-error. <code>precursor_qvalue</code> and <code>global_qvalue</code> are read from the top-level
-QPX 1.3 columns when the parquet statistics show no nulls in any row
-group, and from the score entry otherwise.
+scores use <code>&lt;=</code>. Rows without the score are dropped and counted in the
+log; a score that no row holds, a non-finite value (or a null one in a
+list entry), or inconsistent directions fail before output is written.
+When <code>additional_scores</code> is a struct, the score field and its direction
+come from the <code>qpx.struct_lists</code> parquet footer, and a null field means
+the row has no such score; a struct column without that footer, or a name
+the footer does not list, is an error. <code>peptide_qvalue</code>,
+<code>precursor_qvalue</code> and <code>global_qvalue</code> are read from the top-level QPX
+1.3 columns whenever the file has them, where a null value fails the
+filter, and from the score entry otherwise.
 <code>--filter-exclude-modification</code> compares each value with the <code>name</code> and
 <code>accession</code> of the QPX <code>modifications</code> list, ignoring case, so
 <code>Carbamidomethyl</code> and <code>UNIMOD:4</code> remove the same rows. Inputs without that
@@ -2639,7 +2600,7 @@ directly:</p>
       <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.tabs.sticky", "navigation.sections", "navigation.expand", "navigation.path", "navigation.top", "navigation.footer", "navigation.indexes", "navigation.instant", "navigation.tracking", "search.suggest", "search.highlight", "search.share", "toc.follow", "toc.integrate", "content.code.copy", "content.code.annotate", "content.tabs.link"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
     
     
-      <script src="../../assets/javascripts/bundle.c21346df.min.js"></script>
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
       
     
   </body>

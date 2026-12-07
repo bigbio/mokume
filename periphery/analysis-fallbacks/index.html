@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="A Rust-first proteomics quantification toolkit with Rust and pure-Python implementations">
+        <meta name="description" content="A proteomics quantification toolkit with a Rust compute kernel">
       
       
         <meta name="author" content="BigBio Team">
@@ -25,11 +25,11 @@
       
       
       <link rel="icon" href="../../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.0">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
     
     
       
-        <title>Analysis Fallbacks - mokume</title>
+        <title>QC and Comparison Reports - mokume</title>
       
     
     
@@ -120,8 +120,6 @@
       
     
     
-      <link rel="stylesheet" href="../../assets/_mkdocstrings.css">
-    
     <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
@@ -147,7 +145,7 @@
     <div data-md-component="skip">
       
         
-        <a href="#analysis-fallbacks" class="md-skip">
+        <a href="#qc-and-comparison-reports" class="md-skip">
           Skip to content
         </a>
       
@@ -183,7 +181,7 @@
         <div class="md-header__topic" data-md-component="header-topic">
           <span class="md-ellipsis">
             
-              Analysis Fallbacks
+              QC and Comparison Reports
             
           </span>
         </div>
@@ -516,8 +514,6 @@
       
         
       
-        
-      
     
     
     
@@ -673,34 +669,6 @@
     
   
     Rust Wheel
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../../maintenance-scope/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Maintenance Scope
   
 
     
@@ -1030,8 +998,6 @@
       
         
       
-        
-      
     
     
     
@@ -1159,34 +1125,6 @@
     
   
     Absolute Expression
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../../examples/pipeline/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Full Pipeline
   
 
     
@@ -1646,7 +1584,7 @@
   <span class="md-ellipsis">
     
   
-    Analysis Fallbacks
+    QC and Comparison Reports
   
 
     
@@ -1664,7 +1602,7 @@
   <span class="md-ellipsis">
     
   
-    Analysis Fallbacks
+    QC and Comparison Reports
   
 
     
@@ -1690,17 +1628,6 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#mokumeimputemethod-missforest" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        mokume.impute(method=...) — missforest
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
   <a href="#mokumeqc_report-single-matrix-qc-report" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1723,10 +1650,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#why-these-are-python-only" class="md-nav__link">
+  <a href="#why-these-stay-in-python" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Why these are Python-only
+        Why these stay in Python
       
     </span>
   </a>
@@ -1760,8 +1687,6 @@
       
         
           
-        
-      
         
       
         
@@ -1841,34 +1766,6 @@
     
   
     CLI Reference
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../../reference/python-api-package/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Python API (package)
   
 
     
@@ -1998,73 +1895,47 @@
   
 
 
-<h1 id="analysis-fallbacks">Analysis Fallbacks<a class="headerlink" href="#analysis-fallbacks" title="Anchor link to this section">&para;</a></h1>
-<p>A handful of methods stay <strong>Python-only</strong>: the Rust kernel does not reproduce
-them, so the wheel ships them and the kernel's errors point here. They all live
-in the <code>analysis</code> extra:</p>
+<h1 id="qc-and-comparison-reports">QC and Comparison Reports<a class="headerlink" href="#qc-and-comparison-reports" title="Anchor link to this section">&para;</a></h1>
+<p>Two HTML reports summarize protein matrices the kernel wrote. Both live in the
+<code>analysis</code> extra:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"mokume[analysis]"</span><span class="w">   </span><span class="c1"># numpy, pandas, scipy, scikit-learn</span>
 </span></code></pre></div>
-<p>This page covers the three <code>analysis</code>-extra entry points:</p>
 <ul>
-<li><code>mokume.impute(method='missforest')</code> — the scikit-learn imputer</li>
 <li><code>mokume.qc_report</code> — single-matrix QC HTML report</li>
 <li><code>mokume.workflow_comparison</code> — multi-workflow comparison HTML report</li>
 </ul>
-<h2 id="mokumeimputemethod-missforest"><code>mokume.impute(method=...)</code> — missforest<a class="headerlink" href="#mokumeimputemethod-missforest" title="Anchor link to this section">&para;</a></h2>
-<p>The pure-Python imputer, reaching <code>missforest</code> (which the Rust kernel does not
-reproduce) plus every other supported method. <code>matrix</code> is a wide protein matrix
-CSV or DataFrame; it writes <code>output</code> if given and returns the imputed DataFrame.</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">mokume</span>
-</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>
-</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="n">mokume</span><span class="o">.</span><span class="n">impute</span><span class="p">(</span><span class="s2">"proteins.csv"</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s2">"missforest"</span><span class="p">,</span> <span class="n">output</span><span class="o">=</span><span class="s2">"imputed.csv"</span><span class="p">)</span>
-</span></code></pre></div>
-<div class="admonition warning">
-<p class="admonition-title">missforest is wheel-only</p>
-<p><code>missforest</code> wraps scikit-learn's <code>IterativeImputer</code>, driven by
-<code>RandomForestRegressor</code>. Its output is the artifact of sklearn's exact
-tree-building internals <strong>plus</strong> its RNG — the model differs structurally,
-not just in RNG draws, so no cross-language tolerance tier is reachable (a
-Rust ML crate would not align either). The Rust <code>features2proteins</code> CLI does
-not advertise <code>missforest</code>; call <code>mokume.impute(..., method="missforest")</code>
-from the Python analysis periphery instead.</p>
-</div>
 <h2 id="mokumeqc_report-single-matrix-qc-report"><code>mokume.qc_report</code> — single-matrix QC report<a class="headerlink" href="#mokumeqc_report-single-matrix-qc-report" title="Anchor link to this section">&para;</a></h2>
 <p>Builds an interactive QC HTML report from one protein matrix: PCA,
 silhouette, variance decomposition, CV, missing-value, and DE-quality metrics.
 <code>sdrf</code> supplies the sample &rarr; condition grouping; <code>de_results</code> is an optional
 DE result CSV. Returns the output path.</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">mokume</span>
-</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>
-</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="n">mokume</span><span class="o">.</span><span class="n">qc_report</span><span class="p">(</span>
-</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>    <span class="n">protein_matrix</span><span class="o">=</span><span class="s2">"proteins.csv"</span><span class="p">,</span>
-</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>    <span class="n">sdrf</span><span class="o">=</span><span class="s2">"experiment.sdrf.tsv"</span><span class="p">,</span>
-</span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a>    <span class="n">output</span><span class="o">=</span><span class="s2">"qc.html"</span><span class="p">,</span>
-</span><span id="__span-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="p">)</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">mokume</span>
+</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>
+</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="n">mokume</span><span class="o">.</span><span class="n">qc_report</span><span class="p">(</span>
+</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>    <span class="n">protein_matrix</span><span class="o">=</span><span class="s2">"proteins.csv"</span><span class="p">,</span>
+</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a>    <span class="n">sdrf</span><span class="o">=</span><span class="s2">"experiment.sdrf.tsv"</span><span class="p">,</span>
+</span><span id="__span-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a>    <span class="n">output</span><span class="o">=</span><span class="s2">"qc.html"</span><span class="p">,</span>
+</span><span id="__span-1-7"><a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a><span class="p">)</span>
 </span></code></pre></div>
 <h2 id="mokumeworkflow_comparison-multi-workflow-comparison-report"><code>mokume.workflow_comparison</code> — multi-workflow comparison report<a class="headerlink" href="#mokumeworkflow_comparison-multi-workflow-comparison-report" title="Anchor link to this section">&para;</a></h2>
 <p>Builds an HTML report comparing several quantification workflows. <code>workflows</code> is
 a list of dicts, one per workflow, each with a <code>name</code> and either a <code>protein_df</code>
 (DataFrame) or a <code>protein_matrix</code> (CSV path); plus optional <code>de_results</code>,
 <code>sample_to_condition</code> or <code>sdrf</code>, and <code>is_log2</code>. Returns the output path.</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">mokume</span>
-</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>
-</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="n">mokume</span><span class="o">.</span><span class="n">workflow_comparison</span><span class="p">(</span>
-</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>    <span class="n">workflows</span><span class="o">=</span><span class="p">[</span>
-</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a>        <span class="p">{</span><span class="s2">"name"</span><span class="p">:</span> <span class="s2">"maxlfq"</span><span class="p">,</span> <span class="s2">"protein_matrix"</span><span class="p">:</span> <span class="s2">"maxlfq.csv"</span><span class="p">,</span> <span class="s2">"sdrf"</span><span class="p">:</span> <span class="s2">"x.sdrf.tsv"</span><span class="p">},</span>
-</span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a>        <span class="p">{</span><span class="s2">"name"</span><span class="p">:</span> <span class="s2">"pibaq"</span><span class="p">,</span>   <span class="s2">"protein_matrix"</span><span class="p">:</span> <span class="s2">"pibaq.csv"</span><span class="p">,</span>   <span class="s2">"sdrf"</span><span class="p">:</span> <span class="s2">"x.sdrf.tsv"</span><span class="p">},</span>
-</span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a>    <span class="p">],</span>
-</span><span id="__span-3-8"><a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a>    <span class="n">output</span><span class="o">=</span><span class="s2">"comparison.html"</span><span class="p">,</span>
-</span><span id="__span-3-9"><a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a><span class="p">)</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">mokume</span>
+</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>
+</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="n">mokume</span><span class="o">.</span><span class="n">workflow_comparison</span><span class="p">(</span>
+</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>    <span class="n">workflows</span><span class="o">=</span><span class="p">[</span>
+</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>        <span class="p">{</span><span class="s2">"name"</span><span class="p">:</span> <span class="s2">"maxlfq"</span><span class="p">,</span> <span class="s2">"protein_matrix"</span><span class="p">:</span> <span class="s2">"maxlfq.csv"</span><span class="p">,</span> <span class="s2">"sdrf"</span><span class="p">:</span> <span class="s2">"x.sdrf.tsv"</span><span class="p">},</span>
+</span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a>        <span class="p">{</span><span class="s2">"name"</span><span class="p">:</span> <span class="s2">"pibaq"</span><span class="p">,</span>   <span class="s2">"protein_matrix"</span><span class="p">:</span> <span class="s2">"pibaq.csv"</span><span class="p">,</span>   <span class="s2">"sdrf"</span><span class="p">:</span> <span class="s2">"x.sdrf.tsv"</span><span class="p">},</span>
+</span><span id="__span-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a>    <span class="p">],</span>
+</span><span id="__span-2-8"><a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a>    <span class="n">output</span><span class="o">=</span><span class="s2">"comparison.html"</span><span class="p">,</span>
+</span><span id="__span-2-9"><a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a><span class="p">)</span>
 </span></code></pre></div>
-<h2 id="why-these-are-python-only">Why these are Python-only<a class="headerlink" href="#why-these-are-python-only" title="Anchor link to this section">&para;</a></h2>
+<h2 id="why-these-stay-in-python">Why these stay in Python<a class="headerlink" href="#why-these-stay-in-python" title="Anchor link to this section">&para;</a></h2>
 <p>The QC and workflow-comparison reports were never a Rust porting target — they
 summarize and visualize the kernel's output rather than computing the
-single-sourced numbers. <code>missforest</code> is different: it is a genuine computation
-method whose <strong>RNG / estimator internals cannot be matched cross-language</strong>
-(scikit-learn's exact tree internals plus RNG). Rather than reproduce a method
-unfaithfully, the Rust kernel fails fast with a <code>NotImplemented</code> error that
-points here, so a requested method never looks applied when it is not. Install
-the <code>analysis</code> extra and run the wheel fallback on the kernel's output matrix.</p>
+single-sourced numbers.</p>
 
 
 
@@ -2206,7 +2077,7 @@ the <code>analysis</code> extra and run the wheel fallback on the kernel's outpu
       <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.tabs.sticky", "navigation.sections", "navigation.expand", "navigation.path", "navigation.top", "navigation.footer", "navigation.indexes", "navigation.instant", "navigation.tracking", "search.suggest", "search.highlight", "search.share", "toc.follow", "toc.integrate", "content.code.copy", "content.code.annotate", "content.tabs.link"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
     
     
-      <script src="../../assets/javascripts/bundle.c21346df.min.js"></script>
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
       
     
   </body>

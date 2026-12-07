@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="A Rust-first proteomics quantification toolkit with Rust and pure-Python implementations">
+        <meta name="description" content="A proteomics quantification toolkit with a Rust compute kernel">
       
       
         <meta name="author" content="BigBio Team">
@@ -25,7 +25,7 @@
       
       
       <link rel="icon" href="../../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.0">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
     
     
       
@@ -119,8 +119,6 @@
         <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
       
     
-    
-      <link rel="stylesheet" href="../../assets/_mkdocstrings.css">
     
     <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
@@ -516,8 +514,6 @@
       
         
       
-        
-      
     
     
     
@@ -673,34 +669,6 @@
     
   
     Rust Wheel
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../../maintenance-scope/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Maintenance Scope
   
 
     
@@ -1229,8 +1197,6 @@
       
         
       
-        
-      
     
     
     
@@ -1358,34 +1324,6 @@
     
   
     Absolute Expression
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../../examples/pipeline/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Full Pipeline
   
 
     
@@ -1833,7 +1771,7 @@
   <span class="md-ellipsis">
     
   
-    Analysis Fallbacks
+    QC and Comparison Reports
   
 
     
@@ -1865,8 +1803,6 @@
       
         
           
-        
-      
         
       
         
@@ -1946,34 +1882,6 @@
     
   
     CLI Reference
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../../reference/python-api-package/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Python API (package)
   
 
     
@@ -2234,16 +2142,21 @@
 </table>
 <div class="admonition tip">
 <p class="admonition-title">When to use hierarchical normalization</p>
-<p>Use <code>--sample-normalization hierarchical</code> when you want DirectLFQ-style normalization <strong>combined with a different quantification method</strong> (e.g., MaxLFQ or Sum; piBAQ accepts only <code>quantile</code> among the dataset-level methods). This gives you the normalization quality of DirectLFQ with the quantification approach of your choice.</p>
+<p>Hierarchical normalization is the default for MaxLFQ, <code>top&lt;N&gt;</code>, <code>sum</code> and <code>median</code>. Pass <code>--sample-normalization hierarchical</code> to combine DirectLFQ-style normalization <strong>with another intensity method</strong> (piBAQ accepts only <code>quantile</code> among the dataset-level methods). This gives you the normalization quality of DirectLFQ with the quantification approach of your choice.</p>
 </div>
 <h3 id="global-median">Global Median<a class="headerlink" href="#global-median" title="Anchor link to this section">&para;</a></h3>
-<p>The default for most intensity methods; MaxLFQ defaults to hierarchical
-normalization (below) unless <code>--normalization-proteins</code> is given. For each
-sample, computes:</p>
+<p>The default for piBAQ, <code>abd</code> and <code>intensity</code>, and for every intensity method
+given <code>--normalization-proteins</code>; MaxLFQ, <code>top&lt;N&gt;</code>, <code>sum</code> and <code>median</code>
+otherwise default to hierarchical normalization (below). For each sample,
+computes:</p>
 <p>$$\text{normalized} = \frac{\text{intensity}}{\text{sample_median} / \text{global_median}}$$</p>
-<p>This ensures all samples have comparable median intensities.</p>
+<p>This ensures all samples have comparable median intensities. The sample
+median is taken over all of a sample's detected features, so it moves with
+detection depth: features that match-between-runs transfers into a run, or
+the weak features that a deeper run detects, lower its median, and
+global-median then scales the run up although its loading did not change.</p>
 <h3 id="hierarchical-normalization">Hierarchical Normalization<a class="headerlink" href="#hierarchical-normalization" title="Anchor link to this section">&para;</a></h3>
-<p>Uses the DirectLFQ hierarchical clustering approach (Ammar et al., 2023) implemented natively in mokume. MaxLFQ uses it by default: a sample with less material loses its weakest features, so the median of its detected features stays high and global-median under-corrects, while hierarchical alignment compares the peptides that samples share.</p>
+<p>Uses the DirectLFQ hierarchical clustering approach (Ammar et al., 2023) implemented natively in mokume. MaxLFQ, <code>top&lt;N&gt;</code>, <code>sum</code> and <code>median</code> use it by default: a sample with less material loses its weakest features, so the median of its detected features stays high and global-median under-corrects, while hierarchical alignment compares the peptides that samples share.</p>
 <ol>
 <li>Convert to log2 scale</li>
 <li>Align samples using variance-guided pairwise normalization</li>
@@ -2298,7 +2211,7 @@ sample, computes a single scaling factor from the trimmed mean of the log2 ratio
 intensity and fold change. Trimming makes the factor <strong>robust to composition bias
 from highly abundant proteins</strong>, so a few dominant proteins do not drag the whole
 sample up or down (the edgeR/limma approach adapted for proteomics). Implemented
-in <code>mokume.normalization.tmm.TMMNormalizer</code>.</p>
+natively in the Rust kernel.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>mokume<span class="w"> </span>quantify<span class="w"> </span>features2proteins<span class="w"> </span>-p<span class="w"> </span>data.parquet<span class="w"> </span>-o<span class="w"> </span>out.csv<span class="w"> </span><span class="se">\</span>
 </span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="w">    </span>--sample-normalization<span class="w"> </span>tmm
 </span></code></pre></div>
@@ -2458,7 +2371,7 @@ being silently ignored.</p>
       <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.tabs.sticky", "navigation.sections", "navigation.expand", "navigation.path", "navigation.top", "navigation.footer", "navigation.indexes", "navigation.instant", "navigation.tracking", "search.suggest", "search.highlight", "search.share", "toc.follow", "toc.integrate", "content.code.copy", "content.code.annotate", "content.tabs.link"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
     
     
-      <script src="../../assets/javascripts/bundle.c21346df.min.js"></script>
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
       
     
   </body>

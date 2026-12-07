@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="A Rust-first proteomics quantification toolkit with Rust and pure-Python implementations">
+        <meta name="description" content="A proteomics quantification toolkit with a Rust compute kernel">
       
       
         <meta name="author" content="BigBio Team">
@@ -25,7 +25,7 @@
       
       
       <link rel="icon" href="../../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.0">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
     
     
       
@@ -119,8 +119,6 @@
         <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
       
     
-    
-      <link rel="stylesheet" href="../../assets/_mkdocstrings.css">
     
     <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
@@ -516,8 +514,6 @@
       
         
       
-        
-      
     
     
     
@@ -673,34 +669,6 @@
     
   
     Rust Wheel
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../../maintenance-scope/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Maintenance Scope
   
 
     
@@ -1032,8 +1000,6 @@
       
         
       
-        
-      
     
     
     
@@ -1197,10 +1163,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#b-python-differentialexpression-and-the-run_-functions" class="md-nav__link">
+  <a href="#b-matrix-level-de-from-python" class="md-nav__link">
     <span class="md-ellipsis">
       
-        (b) Python DifferentialExpression and the run_* functions
+        (b) Matrix-level DE from Python
       
     </span>
   </a>
@@ -1242,34 +1208,6 @@
     
   
     Absolute Expression
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../pipeline/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Full Pipeline
   
 
     
@@ -1717,7 +1655,7 @@
   <span class="md-ellipsis">
     
   
-    Analysis Fallbacks
+    QC and Comparison Reports
   
 
     
@@ -1749,8 +1687,6 @@
       
         
           
-        
-      
         
       
         
@@ -1830,34 +1766,6 @@
     
   
     CLI Reference
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../../reference/python-api-package/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Python API (package)
   
 
     
@@ -1993,8 +1901,8 @@ DE methods — <code>limma</code>, <code>deqms</code>, <code>proda</code>, <code
 <code>auto</code> (pick a method from the data shape) — reachable from three surfaces:</p>
 <ul>
 <li>the kernel's <code>mokume quantify features2proteins</code> DE flags (single-sourced Rust);</li>
-<li>the pure-Python <code>mokume.analysis.DifferentialExpression</code> class and the
-  standalone <code>run_deqms</code> / <code>run_limma</code> / <code>run_limrots</code> / <code>run_proda</code> functions;</li>
+<li>the wheel's matrix-level <code>mokume.differential_expression</code> call, which runs the
+  same Rust methods on an in-memory protein matrix;</li>
 <li>the Mokume Plugin, which binds traceable evidence and evaluates bounded
   preprocessing + DE candidates through the Rust kernel.</li>
 </ul>
@@ -2061,118 +1969,74 @@ header columns (each <code>&lt;TAB&gt;</code> below is a literal tab character):
 </div>
 </div>
 <div class="admonition note">
-<p class="admonition-title">The shipped fixture has only one condition</p>
-<p><code>PXD020192.sdrf.tsv</code> labels every sample as the single condition <code>Brain</code>, so a
-real two-group contrast is not possible from it — the kernel would stop with
-<code>No samples for 'NASH'. Available: ['Brain']</code>. The commands above use the
-same illustrative <code>NASH</code>/<code>HL</code> labels as the <a href="../../quickstart/">Quick Start</a>;
-swap in condition names from your own SDRF. To run DE end-to-end against the
-fixture, use the Python path below, where you assign the sample groups
-yourself.</p>
+<p class="admonition-title">The shipped fixture is too small for a real contrast</p>
+<p><code>PXD020192.sdrf.tsv</code> spreads its 10 samples over six tissues with one or two
+samples each, so no protein in the 500-feature slice is testable between two
+of its conditions. The commands above use the same illustrative <code>NASH</code>/<code>HL</code>
+labels as the <a href="../../quickstart/">Quick Start</a>; swap in condition names from
+your own SDRF. To run DE end-to-end against the fixture, use the matrix-level
+call below, where you assign the sample groups yourself.</p>
 </div>
 <p>The kernel writes one CSV per contrast. The leading columns are shared across
 methods (<code>ProteinName</code>, <code>log2FC</code>, <code>pvalue</code>, <code>adj_pvalue</code>, <code>significance</code>); later
 columns are method-specific. See
 <a href="../../reference/computed-values/#differential-expression-columns">Computed Values</a>
 for the full column reference.</p>
-<h2 id="b-python-differentialexpression-and-the-run_-functions">(b) Python <code>DifferentialExpression</code> and the <code>run_*</code> functions<a class="headerlink" href="#b-python-differentialexpression-and-the-run_-functions" title="Anchor link to this section">&para;</a></h2>
-<p>The pure-Python package (<code>pip install mokume-py</code>) exposes DE directly on an
-in-memory protein matrix, so you control the sample-to-condition mapping. This
-runs fully against the fixture.</p>
-<div class="tabbed-set tabbed-alternate" data-tabs="2:1"><input checked="checked" id="__tabbed_2_1" name="__tabbed_2" type="radio" /><div class="tabbed-labels"><label for="__tabbed_2_1">Python (package)</label></div>
+<h2 id="b-matrix-level-de-from-python">(b) Matrix-level DE from Python<a class="headerlink" href="#b-matrix-level-de-from-python" title="Anchor link to this section">&para;</a></h2>
+<p><code>mokume.differential_expression</code> runs the same Rust DE methods on an in-memory
+protein matrix, so you control the sample-to-condition mapping. The matrix holds
+linear intensities, one row per protein; the first <code>n_a</code> columns are group A
+and the next <code>n_b</code> columns are group B. This runs fully against the fixture.</p>
+<div class="tabbed-set tabbed-alternate" data-tabs="2:1"><input checked="checked" id="__tabbed_2_1" name="__tabbed_2" type="radio" /><div class="tabbed-labels"><label for="__tabbed_2_1">Python (wheel)</label></div>
 <div class="tabbed-content">
 <div class="tabbed-block">
-<div class="language-python highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">warnings</span>
-</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">mokume.pipeline.features_to_proteins</span><span class="w"> </span><span class="kn">import</span> <span class="n">QuantificationPipeline</span>
-</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">mokume.pipeline.config</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
-</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>    <span class="n">PipelineConfig</span><span class="p">,</span>
-</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a>    <span class="n">InputConfig</span><span class="p">,</span>
-</span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a>    <span class="n">QuantificationConfig</span><span class="p">,</span>
-</span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a><span class="p">)</span>
-</span><span id="__span-3-8"><a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a><span class="kn">from</span><span class="w"> </span><span class="nn">mokume.analysis</span><span class="w"> </span><span class="kn">import</span> <span class="n">DifferentialExpression</span>
-</span><span id="__span-3-9"><a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a>
-</span><span id="__span-3-10"><a id="__codelineno-3-10" name="__codelineno-3-10" href="#__codelineno-3-10"></a><span class="n">warnings</span><span class="o">.</span><span class="n">filterwarnings</span><span class="p">(</span><span class="s2">"ignore"</span><span class="p">)</span>
-</span><span id="__span-3-11"><a id="__codelineno-3-11" name="__codelineno-3-11" href="#__codelineno-3-11"></a>
-</span><span id="__span-3-12"><a id="__codelineno-3-12" name="__codelineno-3-12" href="#__codelineno-3-12"></a><span class="c1"># 1. Quantify to a wide protein matrix (ProteinName + one column per sample).</span>
-</span><span id="__span-3-13"><a id="__codelineno-3-13" name="__codelineno-3-13" href="#__codelineno-3-13"></a><span class="n">config</span> <span class="o">=</span> <span class="n">PipelineConfig</span><span class="p">(</span>
-</span><span id="__span-3-14"><a id="__codelineno-3-14" name="__codelineno-3-14" href="#__codelineno-3-14"></a>    <span class="nb">input</span><span class="o">=</span><span class="n">InputConfig</span><span class="p">(</span>
-</span><span id="__span-3-15"><a id="__codelineno-3-15" name="__codelineno-3-15" href="#__codelineno-3-15"></a>        <span class="n">parquet</span><span class="o">=</span><span class="s2">"python/tests/example/feature_wide.parquet"</span><span class="p">,</span>
-</span><span id="__span-3-16"><a id="__codelineno-3-16" name="__codelineno-3-16" href="#__codelineno-3-16"></a>        <span class="n">sdrf</span><span class="o">=</span><span class="s2">"python/tests/example/PXD020192.sdrf.tsv"</span><span class="p">,</span>
-</span><span id="__span-3-17"><a id="__codelineno-3-17" name="__codelineno-3-17" href="#__codelineno-3-17"></a>    <span class="p">),</span>
-</span><span id="__span-3-18"><a id="__codelineno-3-18" name="__codelineno-3-18" href="#__codelineno-3-18"></a>    <span class="n">quantification</span><span class="o">=</span><span class="n">QuantificationConfig</span><span class="p">(</span><span class="n">method</span><span class="o">=</span><span class="s2">"maxlfq"</span><span class="p">),</span>
-</span><span id="__span-3-19"><a id="__codelineno-3-19" name="__codelineno-3-19" href="#__codelineno-3-19"></a><span class="p">)</span>
-</span><span id="__span-3-20"><a id="__codelineno-3-20" name="__codelineno-3-20" href="#__codelineno-3-20"></a><span class="n">proteins</span> <span class="o">=</span> <span class="n">QuantificationPipeline</span><span class="p">(</span><span class="n">config</span><span class="p">)</span><span class="o">.</span><span class="n">run</span><span class="p">()</span>
-</span><span id="__span-3-21"><a id="__codelineno-3-21" name="__codelineno-3-21" href="#__codelineno-3-21"></a>
-</span><span id="__span-3-22"><a id="__codelineno-3-22" name="__codelineno-3-22" href="#__codelineno-3-22"></a><span class="c1"># 2. Assign each sample column to a condition. Here we split the 10 fixture</span>
-</span><span id="__span-3-23"><a id="__codelineno-3-23" name="__codelineno-3-23" href="#__codelineno-3-23"></a><span class="c1">#    samples into two demo groups; use your real conditions in practice.</span>
-</span><span id="__span-3-24"><a id="__codelineno-3-24" name="__codelineno-3-24" href="#__codelineno-3-24"></a><span class="n">samples</span> <span class="o">=</span> <span class="p">[</span><span class="n">c</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">proteins</span><span class="o">.</span><span class="n">columns</span> <span class="k">if</span> <span class="n">c</span> <span class="o">!=</span> <span class="n">proteins</span><span class="o">.</span><span class="n">columns</span><span class="p">[</span><span class="mi">0</span><span class="p">]]</span>
-</span><span id="__span-3-25"><a id="__codelineno-3-25" name="__codelineno-3-25" href="#__codelineno-3-25"></a><span class="n">half</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">samples</span><span class="p">)</span> <span class="o">//</span> <span class="mi">2</span>
-</span><span id="__span-3-26"><a id="__codelineno-3-26" name="__codelineno-3-26" href="#__codelineno-3-26"></a><span class="n">sample_to_condition</span> <span class="o">=</span> <span class="p">{</span>
-</span><span id="__span-3-27"><a id="__codelineno-3-27" name="__codelineno-3-27" href="#__codelineno-3-27"></a>    <span class="n">s</span><span class="p">:</span> <span class="p">(</span><span class="s2">"groupA"</span> <span class="k">if</span> <span class="n">i</span> <span class="o">&lt;</span> <span class="n">half</span> <span class="k">else</span> <span class="s2">"groupB"</span><span class="p">)</span>
-</span><span id="__span-3-28"><a id="__codelineno-3-28" name="__codelineno-3-28" href="#__codelineno-3-28"></a>    <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">s</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">samples</span><span class="p">)</span>
-</span><span id="__span-3-29"><a id="__codelineno-3-29" name="__codelineno-3-29" href="#__codelineno-3-29"></a><span class="p">}</span>
-</span><span id="__span-3-30"><a id="__codelineno-3-30" name="__codelineno-3-30" href="#__codelineno-3-30"></a>
-</span><span id="__span-3-31"><a id="__codelineno-3-31" name="__codelineno-3-31" href="#__codelineno-3-31"></a><span class="c1"># 3. Run a single contrast with the method you want.</span>
-</span><span id="__span-3-32"><a id="__codelineno-3-32" name="__codelineno-3-32" href="#__codelineno-3-32"></a><span class="n">de</span> <span class="o">=</span> <span class="n">DifferentialExpression</span><span class="p">(</span><span class="n">method</span><span class="o">=</span><span class="s2">"limma"</span><span class="p">)</span>
-</span><span id="__span-3-33"><a id="__codelineno-3-33" name="__codelineno-3-33" href="#__codelineno-3-33"></a><span class="n">result</span> <span class="o">=</span> <span class="n">de</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">proteins</span><span class="p">,</span> <span class="n">sample_to_condition</span><span class="p">,</span> <span class="p">(</span><span class="s2">"groupA"</span><span class="p">,</span> <span class="s2">"groupB"</span><span class="p">))</span>
-</span><span id="__span-3-34"><a id="__codelineno-3-34" name="__codelineno-3-34" href="#__codelineno-3-34"></a><span class="nb">print</span><span class="p">(</span><span class="n">result</span><span class="p">[[</span><span class="s2">"ProteinName"</span><span class="p">,</span> <span class="s2">"log2FC"</span><span class="p">,</span> <span class="s2">"pvalue"</span><span class="p">,</span> <span class="s2">"adj_pvalue"</span><span class="p">,</span> <span class="s2">"significance"</span><span class="p">]])</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">mokume</span>
+</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
+</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>
+</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="c1"># 1. Quantify to a wide protein matrix (ProteinName + one column per sample).</span>
+</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="n">mokume</span><span class="o">.</span><span class="n">features2proteins</span><span class="p">(</span>
+</span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a>    <span class="n">parquet</span><span class="o">=</span><span class="s2">"rust/tests/example/feature_wide.parquet"</span><span class="p">,</span>
+</span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a>    <span class="n">output</span><span class="o">=</span><span class="s2">"proteins_maxlfq.csv"</span><span class="p">,</span>
+</span><span id="__span-3-8"><a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a>    <span class="n">sdrf</span><span class="o">=</span><span class="s2">"rust/tests/example/PXD020192.sdrf.tsv"</span><span class="p">,</span>
+</span><span id="__span-3-9"><a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a>    <span class="n">quant_method</span><span class="o">=</span><span class="s2">"maxlfq"</span><span class="p">,</span>
+</span><span id="__span-3-10"><a id="__codelineno-3-10" name="__codelineno-3-10" href="#__codelineno-3-10"></a><span class="p">)</span>
+</span><span id="__span-3-11"><a id="__codelineno-3-11" name="__codelineno-3-11" href="#__codelineno-3-11"></a><span class="n">proteins</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">read_csv</span><span class="p">(</span><span class="s2">"proteins_maxlfq.csv"</span><span class="p">)</span>
+</span><span id="__span-3-12"><a id="__codelineno-3-12" name="__codelineno-3-12" href="#__codelineno-3-12"></a>
+</span><span id="__span-3-13"><a id="__codelineno-3-13" name="__codelineno-3-13" href="#__codelineno-3-13"></a><span class="c1"># 2. Split the 10 fixture samples into two demo groups; use your real</span>
+</span><span id="__span-3-14"><a id="__codelineno-3-14" name="__codelineno-3-14" href="#__codelineno-3-14"></a><span class="c1">#    conditions in practice. Missing cells stay NaN.</span>
+</span><span id="__span-3-15"><a id="__codelineno-3-15" name="__codelineno-3-15" href="#__codelineno-3-15"></a><span class="n">samples</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">proteins</span><span class="o">.</span><span class="n">columns</span><span class="p">[</span><span class="mi">1</span><span class="p">:])</span>
+</span><span id="__span-3-16"><a id="__codelineno-3-16" name="__codelineno-3-16" href="#__codelineno-3-16"></a><span class="n">n_a</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">samples</span><span class="p">)</span> <span class="o">//</span> <span class="mi">2</span>
+</span><span id="__span-3-17"><a id="__codelineno-3-17" name="__codelineno-3-17" href="#__codelineno-3-17"></a><span class="n">n_b</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">samples</span><span class="p">)</span> <span class="o">-</span> <span class="n">n_a</span>
+</span><span id="__span-3-18"><a id="__codelineno-3-18" name="__codelineno-3-18" href="#__codelineno-3-18"></a>
+</span><span id="__span-3-19"><a id="__codelineno-3-19" name="__codelineno-3-19" href="#__codelineno-3-19"></a><span class="c1"># 3. Run one contrast with the method you want.</span>
+</span><span id="__span-3-20"><a id="__codelineno-3-20" name="__codelineno-3-20" href="#__codelineno-3-20"></a><span class="n">rows</span> <span class="o">=</span> <span class="n">mokume</span><span class="o">.</span><span class="n">differential_expression</span><span class="p">(</span>
+</span><span id="__span-3-21"><a id="__codelineno-3-21" name="__codelineno-3-21" href="#__codelineno-3-21"></a>    <span class="n">proteins</span><span class="p">[</span><span class="s2">"ProteinName"</span><span class="p">],</span>
+</span><span id="__span-3-22"><a id="__codelineno-3-22" name="__codelineno-3-22" href="#__codelineno-3-22"></a>    <span class="n">proteins</span><span class="p">[</span><span class="n">samples</span><span class="p">]</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">()</span><span class="o">.</span><span class="n">tolist</span><span class="p">(),</span>
+</span><span id="__span-3-23"><a id="__codelineno-3-23" name="__codelineno-3-23" href="#__codelineno-3-23"></a>    <span class="n">n_a</span><span class="p">,</span>
+</span><span id="__span-3-24"><a id="__codelineno-3-24" name="__codelineno-3-24" href="#__codelineno-3-24"></a>    <span class="n">n_b</span><span class="p">,</span>
+</span><span id="__span-3-25"><a id="__codelineno-3-25" name="__codelineno-3-25" href="#__codelineno-3-25"></a>    <span class="s2">"limma"</span><span class="p">,</span>
+</span><span id="__span-3-26"><a id="__codelineno-3-26" name="__codelineno-3-26" href="#__codelineno-3-26"></a>    <span class="n">condition_a</span><span class="o">=</span><span class="s2">"groupA"</span><span class="p">,</span>
+</span><span id="__span-3-27"><a id="__codelineno-3-27" name="__codelineno-3-27" href="#__codelineno-3-27"></a>    <span class="n">condition_b</span><span class="o">=</span><span class="s2">"groupB"</span><span class="p">,</span>
+</span><span id="__span-3-28"><a id="__codelineno-3-28" name="__codelineno-3-28" href="#__codelineno-3-28"></a><span class="p">)</span>
+</span><span id="__span-3-29"><a id="__codelineno-3-29" name="__codelineno-3-29" href="#__codelineno-3-29"></a><span class="n">result</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">rows</span><span class="p">)</span>
+</span><span id="__span-3-30"><a id="__codelineno-3-30" name="__codelineno-3-30" href="#__codelineno-3-30"></a><span class="nb">print</span><span class="p">(</span><span class="n">result</span><span class="p">[[</span><span class="s2">"ProteinName"</span><span class="p">,</span> <span class="s2">"log2FC"</span><span class="p">,</span> <span class="s2">"pvalue"</span><span class="p">,</span> <span class="s2">"adj_pvalue"</span><span class="p">,</span> <span class="s2">"significance"</span><span class="p">]])</span>
 </span></code></pre></div>
-<p>On the fixture only one protein is fully observed in both groups, so the
-result has a single row:</p>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>  ProteinName    log2FC    pvalue  adj_pvalue significance
-</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>       P09382   -0.8525    0.4226      0.4226    Unchanged
+<p>On the fixture only one protein is observed often enough in both groups, so
+the result has a single row:</p>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>  ProteinName    log2FC   pvalue  adj_pvalue significance
+</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>0      P09382 -0.247486  0.43955     0.43955    Unchanged
 </span></code></pre></div>
 </div>
 </div>
 </div>
-<p>Swap <code>method="limma"</code> for <code>"deqms"</code>, <code>"proda"</code>, <code>"limrots"</code>, or <code>"rots"</code> to use a
-different test. Each method is also callable as a standalone function that takes a
-log2 protein matrix (proteins in the index, samples in the columns) and explicit
-sample lists:</p>
-<div class="tabbed-set tabbed-alternate" data-tabs="3:1"><input checked="checked" id="__tabbed_3_1" name="__tabbed_3" type="radio" /><div class="tabbed-labels"><label for="__tabbed_3_1">Python (package)</label></div>
-<div class="tabbed-content">
-<div class="tabbed-block">
-<div class="language-python highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
-</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">mokume.analysis</span><span class="w"> </span><span class="kn">import</span> <span class="n">run_limma</span><span class="p">,</span> <span class="n">run_deqms</span><span class="p">,</span> <span class="n">run_limrots</span><span class="p">,</span> <span class="n">run_proda</span>
-</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>
-</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="n">protein_col</span> <span class="o">=</span> <span class="n">proteins</span><span class="o">.</span><span class="n">columns</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
-</span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="n">samples</span> <span class="o">=</span> <span class="p">[</span><span class="n">c</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">proteins</span><span class="o">.</span><span class="n">columns</span> <span class="k">if</span> <span class="n">c</span> <span class="o">!=</span> <span class="n">protein_col</span><span class="p">]</span>
-</span><span id="__span-5-6"><a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a><span class="n">half</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">samples</span><span class="p">)</span> <span class="o">//</span> <span class="mi">2</span>
-</span><span id="__span-5-7"><a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a><span class="n">samples_a</span><span class="p">,</span> <span class="n">samples_b</span> <span class="o">=</span> <span class="n">samples</span><span class="p">[:</span><span class="n">half</span><span class="p">],</span> <span class="n">samples</span><span class="p">[</span><span class="n">half</span><span class="p">:]</span>
-</span><span id="__span-5-8"><a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a>
-</span><span id="__span-5-9"><a id="__codelineno-5-9" name="__codelineno-5-9" href="#__codelineno-5-9"></a><span class="c1"># The standalone functions expect a log2-transformed matrix.</span>
-</span><span id="__span-5-10"><a id="__codelineno-5-10" name="__codelineno-5-10" href="#__codelineno-5-10"></a><span class="n">log2_matrix</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">log2</span><span class="p">(</span><span class="n">proteins</span><span class="o">.</span><span class="n">set_index</span><span class="p">(</span><span class="n">protein_col</span><span class="p">)[</span><span class="n">samples</span><span class="p">])</span>
-</span><span id="__span-5-11"><a id="__codelineno-5-11" name="__codelineno-5-11" href="#__codelineno-5-11"></a>
-</span><span id="__span-5-12"><a id="__codelineno-5-12" name="__codelineno-5-12" href="#__codelineno-5-12"></a><span class="c1"># run_limma / run_proda take the condition names positionally:</span>
-</span><span id="__span-5-13"><a id="__codelineno-5-13" name="__codelineno-5-13" href="#__codelineno-5-13"></a><span class="n">limma_res</span> <span class="o">=</span> <span class="n">run_limma</span><span class="p">(</span><span class="n">log2_matrix</span><span class="p">,</span> <span class="n">samples_a</span><span class="p">,</span> <span class="n">samples_b</span><span class="p">,</span> <span class="s2">"groupA"</span><span class="p">,</span> <span class="s2">"groupB"</span><span class="p">)</span>
-</span><span id="__span-5-14"><a id="__codelineno-5-14" name="__codelineno-5-14" href="#__codelineno-5-14"></a><span class="n">proda_res</span> <span class="o">=</span> <span class="n">run_proda</span><span class="p">(</span><span class="n">log2_matrix</span><span class="p">,</span> <span class="n">samples_a</span><span class="p">,</span> <span class="n">samples_b</span><span class="p">,</span> <span class="s2">"groupA"</span><span class="p">,</span> <span class="s2">"groupB"</span><span class="p">)</span>
-</span><span id="__span-5-15"><a id="__codelineno-5-15" name="__codelineno-5-15" href="#__codelineno-5-15"></a>
-</span><span id="__span-5-16"><a id="__codelineno-5-16" name="__codelineno-5-16" href="#__codelineno-5-16"></a><span class="c1"># run_deqms / run_limrots take the contrast as a (name_a, name_b) tuple:</span>
-</span><span id="__span-5-17"><a id="__codelineno-5-17" name="__codelineno-5-17" href="#__codelineno-5-17"></a><span class="n">deqms_res</span> <span class="o">=</span> <span class="n">run_deqms</span><span class="p">(</span><span class="n">log2_matrix</span><span class="p">,</span> <span class="n">samples_a</span><span class="p">,</span> <span class="n">samples_b</span><span class="p">,</span> <span class="p">(</span><span class="s2">"groupA"</span><span class="p">,</span> <span class="s2">"groupB"</span><span class="p">))</span>
-</span><span id="__span-5-18"><a id="__codelineno-5-18" name="__codelineno-5-18" href="#__codelineno-5-18"></a><span class="n">limrots_res</span> <span class="o">=</span> <span class="n">run_limrots</span><span class="p">(</span><span class="n">log2_matrix</span><span class="p">,</span> <span class="n">samples_a</span><span class="p">,</span> <span class="n">samples_b</span><span class="p">,</span> <span class="p">(</span><span class="s2">"groupA"</span><span class="p">,</span> <span class="s2">"groupB"</span><span class="p">))</span>
-</span><span id="__span-5-19"><a id="__codelineno-5-19" name="__codelineno-5-19" href="#__codelineno-5-19"></a>
-</span><span id="__span-5-20"><a id="__codelineno-5-20" name="__codelineno-5-20" href="#__codelineno-5-20"></a><span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">res</span> <span class="ow">in</span> <span class="p">[</span>
-</span><span id="__span-5-21"><a id="__codelineno-5-21" name="__codelineno-5-21" href="#__codelineno-5-21"></a>    <span class="p">(</span><span class="s2">"limma"</span><span class="p">,</span> <span class="n">limma_res</span><span class="p">),</span>
-</span><span id="__span-5-22"><a id="__codelineno-5-22" name="__codelineno-5-22" href="#__codelineno-5-22"></a>    <span class="p">(</span><span class="s2">"proda"</span><span class="p">,</span> <span class="n">proda_res</span><span class="p">),</span>
-</span><span id="__span-5-23"><a id="__codelineno-5-23" name="__codelineno-5-23" href="#__codelineno-5-23"></a>    <span class="p">(</span><span class="s2">"deqms"</span><span class="p">,</span> <span class="n">deqms_res</span><span class="p">),</span>
-</span><span id="__span-5-24"><a id="__codelineno-5-24" name="__codelineno-5-24" href="#__codelineno-5-24"></a>    <span class="p">(</span><span class="s2">"limrots"</span><span class="p">,</span> <span class="n">limrots_res</span><span class="p">),</span>
-</span><span id="__span-5-25"><a id="__codelineno-5-25" name="__codelineno-5-25" href="#__codelineno-5-25"></a><span class="p">]:</span>
-</span><span id="__span-5-26"><a id="__codelineno-5-26" name="__codelineno-5-26" href="#__codelineno-5-26"></a>    <span class="nb">print</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">res</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span>
-</span></code></pre></div>
-<p>All four return a DataFrame whose first four columns are <code>ProteinName</code>,
-<code>log2FC</code>, <code>pvalue</code>, <code>adj_pvalue</code>; the remaining columns are method-specific
-statistics (<code>t_stat</code>/<code>AveExpr</code>/<code>B</code> for limma, <code>sca_t</code> for deqms, <code>d_stat</code> for
-rots-family methods).</p>
-</div>
-</div>
-</div>
-<div class="admonition note">
-<p class="admonition-title">Pure-Python reimplementations</p>
-<p><code>deqms</code>, <code>proda</code>, <code>limma</code>, and <code>limrots</code> are standalone Python reimplementations
-of their R counterparts, built on numpy/scipy. They never call R or rpy2 — there
-is no runtime R dependency and no R-to-Python fallback; the Python path always
-runs.</p>
-</div>
+<p>Swap <code>"limma"</code> for <code>"rots"</code> or <code>"proda"</code> to use a different test.
+<code>"limrots"</code> needs a complete matrix, so impute first with
+<code>mokume.impute_matrix</code>. <code>"deqms"</code> and the default <code>"ensemble"</code>, whose members
+include DEqMS, also need <code>peptide_counts=[...]</code>, one positive count per protein
+row. Each call returns a list of dictionaries whose keys are
+the result columns of the matching kernel table, starting with <code>ProteinName</code>,
+<code>log2FC</code>, <code>pvalue</code>, and <code>adj_pvalue</code>. See
+<a href="../../reference/python-api/#matrix-level-compute">Python API</a> for every option.</p>
 <h2 id="c-mokume-plugin">(c) Mokume Plugin<a class="headerlink" href="#c-mokume-plugin" title="Anchor link to this section">&para;</a></h2>
 <p>Install <code>mokume[plugin]</code> and the <a href="../../user-guide/agentic-plugin/">Mokume Plugin</a>,
 then ask the host to use <code>$mokume:analyze-proteomics</code>. Provide absolute paths
@@ -2328,7 +2192,7 @@ candidate is labelled best.</p>
       <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.tabs.sticky", "navigation.sections", "navigation.expand", "navigation.path", "navigation.top", "navigation.footer", "navigation.indexes", "navigation.instant", "navigation.tracking", "search.suggest", "search.highlight", "search.share", "toc.follow", "toc.integrate", "content.code.copy", "content.code.annotate", "content.tabs.link"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
     
     
-      <script src="../../assets/javascripts/bundle.c21346df.min.js"></script>
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
       
     
   </body>

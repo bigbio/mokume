@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="A Rust-first proteomics quantification toolkit with Rust and pure-Python implementations">
+        <meta name="description" content="A proteomics quantification toolkit with a Rust compute kernel">
       
       
         <meta name="author" content="BigBio Team">
@@ -25,7 +25,7 @@
       
       
       <link rel="icon" href="../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.0">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
     
     
       
@@ -119,8 +119,6 @@
         <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
       
     
-    
-      <link rel="stylesheet" href="../assets/_mkdocstrings.css">
     
     <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
@@ -516,8 +514,6 @@
       
         
       
-        
-      
     
     
     
@@ -673,34 +669,6 @@
     
   
     Rust Wheel
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../maintenance-scope/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Maintenance Scope
   
 
     
@@ -1030,8 +998,6 @@
       
         
       
-        
-      
     
     
     
@@ -1159,34 +1125,6 @@
     
   
     Absolute Expression
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../examples/pipeline/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Full Pipeline
   
 
     
@@ -1637,7 +1575,7 @@
   <span class="md-ellipsis">
     
   
-    Analysis Fallbacks
+    QC and Comparison Reports
   
 
     
@@ -1669,8 +1607,6 @@
       
         
           
-        
-      
         
       
         
@@ -1750,34 +1686,6 @@
     
   
     CLI Reference
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../reference/python-api-package/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Python API (package)
   
 
     
@@ -1911,10 +1819,8 @@
 <p>This section covers the practical usage of each mokume command. The
 <code>mokume</code> wheel installs a <code>mokume</code> console command backed by the compiled
 <code>mokume._mokume</code> extension and the wheel's Python periphery. Compute commands
-run the leading Rust kernel in-process; plotting, reporting, and TissueMap
-commands route to the periphery. The separately maintained pure-Python
-distribution is documented under
-<a href="../reference/python-api-package/">Python API (package)</a>.</p>
+run the Rust kernel in-process; plotting, reporting, and TissueMap commands
+route to the periphery.</p>
 <h2 id="rust-native-compute-commands">Rust-native compute commands<a class="headerlink" href="#rust-native-compute-commands" title="Anchor link to this section">&para;</a></h2>
 <p>The console command exposes exactly four compute subcommands. Each can also be
 driven through a thin keyword wrapper (<code>mokume.&lt;command&gt;(**kwargs)</code>) or with an
@@ -1926,7 +1832,7 @@ explicit argument list (<code>mokume.run([...])</code>).</p>
 <h3 id="peptides2protein-protein-quantification"><a href="peptides2protein/">peptides2protein: Protein Quantification</a><a class="headerlink" href="#peptides2protein-protein-quantification" title="Anchor link to this section">&para;</a></h3>
 <p>Quantifies proteins from normalized peptide data. Supports piBAQ (with TPA and ProteomicRuler), TopN, MaxLFQ, DirectLFQ, and Sum.</p>
 <h3 id="correct-batches-batch-correction"><a href="batch-correct/">correct-batches: Batch Correction</a><a class="headerlink" href="#correct-batches-batch-correction" title="Anchor link to this section">&para;</a></h3>
-<p>Standalone batch correction for already-quantified protein data. Combines multiple files and applies native Rust ComBat (oracle-verified vs inmoose) correction.</p>
+<p>Standalone batch correction for already-quantified protein data. Combines multiple files and applies native Rust ComBat (checked against Bioconductor sva) correction.</p>
 <h2 id="python-periphery-commands">Python periphery commands<a class="headerlink" href="#python-periphery-commands" title="Anchor link to this section">&para;</a></h2>
 <p>The same <code>mokume</code> console command exposes <code>tsne-visualization</code>, <code>tissuemap</code>,
 <code>de-plots</code>, and <code>interactive-report</code>. These commands live in the Python
@@ -2078,7 +1984,7 @@ and the deterministic recommendation service.</p>
       <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.tabs", "navigation.tabs.sticky", "navigation.sections", "navigation.expand", "navigation.path", "navigation.top", "navigation.footer", "navigation.indexes", "navigation.instant", "navigation.tracking", "search.suggest", "search.highlight", "search.share", "toc.follow", "toc.integrate", "content.code.copy", "content.code.annotate", "content.tabs.link"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
     
     
-      <script src="../assets/javascripts/bundle.c21346df.min.js"></script>
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
       
     
   </body>

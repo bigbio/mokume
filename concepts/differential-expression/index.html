@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="A Rust-first proteomics quantification toolkit with Rust and pure-Python implementations">
+        <meta name="description" content="A proteomics quantification toolkit with a Rust compute kernel">
       
       
         <meta name="author" content="BigBio Team">
@@ -25,7 +25,7 @@
       
       
       <link rel="icon" href="../../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.0">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
     
     
       
@@ -119,8 +119,6 @@
         <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
       
     
-    
-      <link rel="stylesheet" href="../../assets/_mkdocstrings.css">
     
     <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
@@ -516,8 +514,6 @@
       
         
       
-        
-      
     
     
     
@@ -673,34 +669,6 @@
     
   
     Rust Wheel
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../../maintenance-scope/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Maintenance Scope
   
 
     
@@ -1274,8 +1242,6 @@
       
         
       
-        
-      
     
     
     
@@ -1403,34 +1369,6 @@
     
   
     Absolute Expression
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../../examples/pipeline/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Full Pipeline
   
 
     
@@ -1878,7 +1816,7 @@
   <span class="md-ellipsis">
     
   
-    Analysis Fallbacks
+    QC and Comparison Reports
   
 
     
@@ -1910,8 +1848,6 @@
       
         
           
-        
-      
         
       
         
@@ -1991,34 +1927,6 @@
     
   
     CLI Reference
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../../reference/python-api-package/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Python API (package)
   
 
     
@@ -2210,36 +2118,34 @@
 <p>All DE methods run in the native Rust kernel. No R, rpy2, or Bioconductor packages are needed. The deterministic kernels (limma / deqms) are cell-exact on real data; the RNG/optimizer-driven methods (rots / limrots / proda) are faithful-not-bit-exact (log2FC cell-exact, p-value rank-level).</p>
 </div>
 <h2 id="from-python">From Python<a class="headerlink" href="#from-python" title="Anchor link to this section">&para;</a></h2>
-<p>The pure-Python package exposes the same methods through the
-<code>DifferentialExpression</code> class. Pass a protein matrix (proteins × samples) and a
-sample → condition mapping; it returns one result table per contrast:</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">from</span><span class="w"> </span><span class="nn">mokume.analysis</span><span class="w"> </span><span class="kn">import</span> <span class="n">DifferentialExpression</span>
+<p>The wheel runs the same Rust methods on an in-memory protein matrix through
+<code>mokume.differential_expression</code>. Pass the protein identifiers, a row-major
+linear-intensity matrix whose first <code>n_a</code> columns are group A and next <code>n_b</code>
+columns are group B, and the method; it returns one dictionary per protein:</p>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">mokume</span>
 </span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>
-</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="c1"># protein_df: a DataFrame with ProteinName + one intensity column per sample</span>
-</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="c1"># sample_to_condition: {"sampleA": "Treatment", "sampleB": "Control", ...}</span>
-</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="n">de</span> <span class="o">=</span> <span class="n">DifferentialExpression</span><span class="p">(</span><span class="n">method</span><span class="o">=</span><span class="s2">"limrots"</span><span class="p">,</span> <span class="n">fdr_method</span><span class="o">=</span><span class="s2">"bh"</span><span class="p">)</span>
-</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="n">results</span> <span class="o">=</span> <span class="n">de</span><span class="o">.</span><span class="n">run_comparisons</span><span class="p">(</span>
-</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>    <span class="n">protein_df</span><span class="p">,</span>
-</span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>    <span class="n">sample_to_condition</span><span class="p">,</span>
-</span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>    <span class="n">contrasts</span><span class="o">=</span><span class="p">[(</span><span class="s2">"Treatment"</span><span class="p">,</span> <span class="s2">"Control"</span><span class="p">)],</span>
-</span><span id="__span-0-10"><a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a><span class="p">)</span>
-</span><span id="__span-0-11"><a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>
-</span><span id="__span-0-12"><a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a><span class="c1"># results["Treatment-Control"] -&gt; ProteinName, log2FC, pvalue, adj_pvalue, significance</span>
-</span><span id="__span-0-13"><a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a><span class="n">table</span> <span class="o">=</span> <span class="n">results</span><span class="p">[</span><span class="s2">"Treatment-Control"</span><span class="p">]</span>
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="n">rows</span> <span class="o">=</span> <span class="n">mokume</span><span class="o">.</span><span class="n">differential_expression</span><span class="p">(</span>
+</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>    <span class="n">protein_ids</span><span class="p">,</span>   <span class="c1"># one unique identifier per matrix row</span>
+</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    <span class="n">values</span><span class="p">,</span>        <span class="c1"># values[protein][sample]; None or NaN marks a missing cell</span>
+</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    <span class="n">n_a</span><span class="p">,</span>
+</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>    <span class="n">n_b</span><span class="p">,</span>
+</span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>    <span class="s2">"limrots"</span><span class="p">,</span>
+</span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>    <span class="n">condition_a</span><span class="o">=</span><span class="s2">"Treatment"</span><span class="p">,</span>
+</span><span id="__span-0-10"><a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>    <span class="n">condition_b</span><span class="o">=</span><span class="s2">"Control"</span><span class="p">,</span>
+</span><span id="__span-0-11"><a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a><span class="p">)</span>
+</span><span id="__span-0-12"><a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a><span class="c1"># rows[0] -&gt; {"ProteinName": ..., "log2FC": ..., "pvalue": ..., "adj_pvalue": ..., ...}</span>
 </span></code></pre></div>
-<p><code>method</code> accepts any of <code>limrots</code>, <code>deqms</code>, <code>proda</code>, <code>limma</code>, or <code>rots</code>
-(the <code>ensemble</code> consensus is exposed through the CLI / <code>run_ensemble</code>,
-not this class); <code>fdr_method</code> is <code>bh</code> (default), <code>ihw</code>, <code>bky</code>, or <code>storey</code>.
+<p><code>method</code> accepts <code>limma</code>, <code>deqms</code>, <code>rots</code>, <code>limrots</code>, <code>proda</code>, or
+<code>ensemble</code>; <code>fdr_method</code> is <code>bh</code> (default), <code>ihw</code>, <code>bky</code>, or <code>storey</code>.
 BKY and Storey fall back to BH when pi0 is not reliable. LimROTS and ROTS report
-their own permutation-based FDR, which another FDR request leaves untouched.
-<code>log2fc_threshold="auto"</code> estimates a mixture-model effect-size gate; the Rust
-CLI exposes the same behavior as <code>--de-log2fc auto</code>. For <code>deqms</code>,
-<code>precision=</code> takes a matrix of <a href="#precision-weights">precision weights</a> in the
-protein matrix's layout (protein names in the first column); the pure-Python
-<code>features2proteins --de-precision-weights</code> builds it during MaxLFQ or DirectLFQ
-quantification. The
-Rust build runs the same methods through the CLI shown below (and the in-process
-wheel binding).</p>
+their own permutation-based FDR and reject an <code>fdr_method</code> option. LimROTS
+needs a complete matrix. <code>deqms</code> and ensembles containing it need
+<code>peptide_counts=[...]</code>, and for <code>deqms</code>, <code>precision=</code> takes a matrix of
+<a href="#precision-weights">precision weights</a> shaped like <code>values</code>, as written by
+<code>features2proteins --export-precision</code>; <code>features2proteins
+--de-precision-weights</code> applies the same weights during MaxLFQ or DirectLFQ
+quantification. See <a href="../../reference/python-api/#matrix-level-compute">Python API</a>
+for every option.</p>
 <h2 id="limrots">LimROTS<a class="headerlink" href="#limrots" title="Anchor link to this section">&para;</a></h2>
 <p><strong>Reproducibility-Optimized Test Statistic</strong> (Suomi et al., 2017) uses bootstrapped resampling to find the optimal balance between fold-change and variance in a moderated t-statistic.</p>
 <p>$$t_{\text{ROTS}} = \frac{\bar{x}_A - \bar{x}_B}{\alpha_1 + \alpha_2 \cdot s}$$</p>
@@ -2286,7 +2192,7 @@ wheel binding).</p>
 <p>Peptide counts are supplied automatically by the pipeline.</p>
 <p>The quadratic LOESS count prior needs at least four valid proteins. Fewer
 points, identical counts, or a non-finite trend caused by heavily tied counts
-use standard limma eBayes instead. The Python path logs this fallback.</p>
+use standard limma eBayes instead.</p>
 <h3 id="precision-weights">Precision weights<a class="headerlink" href="#precision-weights" title="Anchor link to this section">&para;</a></h3>
 <p><code>--de-precision-weights</code> gives DEqMS an observation weight for every protein
 value of a MaxLFQ or DirectLFQ matrix. For each protein, the quantification
@@ -2379,6 +2285,9 @@ with it. The per-protein correlations match limma 3.66.0 and statmod 1.5.2 to
 rounding. A protein whose residual variance lies entirely between blocks is
 the exception: R gives it either NA or the clamped correlation depending on
 rounding, so the consensus can then differ from R.</p>
+<p>In both designs, a sample whose factor value is <code>not applicable</code> or
+<code>not available</code>, as on an empty TMT channel, has no condition and stays out of
+the fit.</p>
 <h2 id="rots">ROTS<a class="headerlink" href="#rots" title="Anchor link to this section">&para;</a></h2>
 <p><strong>ROTS</strong> (Suomi et al., 2017) optimizes a test statistic for maximal reproducibility across bootstrap resamples. Unlike LimROTS (which also incorporates limma empirical Bayes), ROTS uses only the bootstrap-optimized statistic without shrinkage priors.</p>
 <p><strong>Strengths:</strong></p>
@@ -2749,7 +2658,7 @@ combined rows have no IHW covariate.</p>
       <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.tabs.sticky", "navigation.sections", "navigation.expand", "navigation.path", "navigation.top", "navigation.footer", "navigation.indexes", "navigation.instant", "navigation.tracking", "search.suggest", "search.highlight", "search.share", "toc.follow", "toc.integrate", "content.code.copy", "content.code.annotate", "content.tabs.link"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
     
     
-      <script src="../../assets/javascripts/bundle.c21346df.min.js"></script>
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
       
     
   </body>

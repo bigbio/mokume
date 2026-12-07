@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="A Rust-first proteomics quantification toolkit with Rust and pure-Python implementations">
+        <meta name="description" content="A proteomics quantification toolkit with a Rust compute kernel">
       
       
         <meta name="author" content="BigBio Team">
@@ -15,7 +15,7 @@
         <link rel="canonical" href="https://mokume.quantms.org/reference/python-api/">
       
       
-        <link rel="prev" href="../python-api-package/">
+        <link rel="prev" href="../cli/">
       
       
         <link rel="next" href="../computed-values/">
@@ -25,7 +25,7 @@
       
       
       <link rel="icon" href="../../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.0">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
     
     
       
@@ -119,8 +119,6 @@
         <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
       
     
-    
-      <link rel="stylesheet" href="../../assets/_mkdocstrings.css">
     
     <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
@@ -516,8 +514,6 @@
       
         
       
-        
-      
     
     
     
@@ -673,34 +669,6 @@
     
   
     Rust Wheel
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../../maintenance-scope/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Maintenance Scope
   
 
     
@@ -1030,8 +998,6 @@
       
         
       
-        
-      
     
     
     
@@ -1159,34 +1125,6 @@
     
   
     Absolute Expression
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../../examples/pipeline/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Full Pipeline
   
 
     
@@ -1634,7 +1572,7 @@
   <span class="md-ellipsis">
     
   
-    Analysis Fallbacks
+    QC and Comparison Reports
   
 
     
@@ -1668,8 +1606,6 @@
       
         
           
-        
-      
         
       
         
@@ -1750,34 +1686,6 @@
     
   
     CLI Reference
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../python-api-package/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Python API (package)
   
 
     
@@ -1942,17 +1850,6 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#pure-python-method-fallback" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Pure-Python method fallback
-      
-    </span>
-  </a>
-  
-</li>
-        
-          <li class="md-nav__item">
   <a href="#runtime-pibaq-protease-catalog" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2079,19 +1976,17 @@
 <h1 id="python-api">Python API<a class="headerlink" href="#python-api" title="Anchor link to this section">&para;</a></h1>
 <p><code>pip install mokume</code> gives you a thin Python wheel over the Rust compute
 kernel, in the PyO3/maturin layout used by projects such as polars and
-pydantic-core (Python imports a compiled Rust extension). This wheel does not
-expose the separately installed pure-Python package's rich class-based API. Its
+pydantic-core (Python imports a compiled Rust extension). Its
 kernel-supported compute runs in-process through the <code>mokume._mokume</code> extension;
-plotting and reporting read the kernel's tables, TissueMap derives downstream
-atlas outputs from QPX data, and explicitly documented Python-only fallbacks
-compute operations the kernel does not provide.</p>
+plotting and reporting read the kernel's tables, and TissueMap derives
+downstream atlas outputs from QPX data.</p>
 <p>The package has two layers:</p>
 <ul>
 <li><strong>Compute wrappers</strong> — full commands such as <code>mokume.features2proteins(...)</code>
   plus matrix-level <code>normalize_matrix</code>, <code>impute_matrix</code>, and
   <code>differential_expression</code> calls. They run <strong>in-process, with no subprocess</strong>.</li>
-<li><strong>Periphery and fallbacks</strong> — plotting, tissue maps, DE plots, interactive
-  reports, piBAQ QC, and explicit pure-Python fallbacks such as <code>missforest</code>.
+<li><strong>Periphery</strong> — plotting, tissue maps, DE plots, interactive reports, and
+  piBAQ QC.
   These live in <code>mokume.commands.*</code> / <code>mokume.reports.*</code> and are reached through
   the ergonomic wrappers below. Each needs an
   <a href="#install-extras">install extra</a>.</li>
@@ -2213,12 +2108,14 @@ missing cell. Every call accepts an explicit thread count.</p>
 </span></code></pre></div>
 <p><code>normalize_matrix</code> supports <code>none</code>, <code>median</code>, <code>mean</code>, <code>quantile</code>, <code>rlr</code>,
 <code>loess</code>, <code>hierarchical</code>, and <code>tmm</code>. <code>impute_matrix</code> supports every native Rust
-imputer; <code>missforest</code> remains the explicit Python fallback. The DE call supports
+imputer, and <code>mokume.impute(matrix, method, output=None, **options)</code> applies it
+to a wide protein-matrix CSV path or DataFrame (rows are proteins, columns are
+samples), returning the imputed DataFrame and writing <code>output</code> if given. The DE call supports
 <code>limma</code>, <code>deqms</code>, <code>rots</code>, <code>limrots</code>, <code>proda</code>, and <code>ensemble</code>, returning a list
 of dictionaries with the same result-column names as the corresponding command
 table. Because matrix-level DE has no quantification context, it requires a
 concrete method and rejects <code>auto</code>. Protein identifiers must be non-empty and
-unique. <code>deqms</code> and ensembles containing <code>deqms</code> also require
+unique. <code>limrots</code> requires a complete matrix. <code>deqms</code> and ensembles containing <code>deqms</code> also require
 <code>peptide_counts=[...]</code>, aligned one-to-one with the protein rows and containing
 finite positive integers. For two-group <code>deqms</code>, <code>precision=[...]</code> adds the
 <a href="../../concepts/differential-expression/#precision-weights">precision weights</a>:
@@ -2228,8 +2125,7 @@ cell and <code>None</code> elsewhere, as written by <code>--export-precision</co
 <h2 id="periphery">Periphery<a class="headerlink" href="#periphery" title="Anchor link to this section">&para;</a></h2>
 <p>The plotting and reporting periphery reads the tables the kernel wrote without
 recomputing them, so the cells in its plots match the kernel output. TissueMap
-derives downstream atlas outputs from QPX data, while explicit fallbacks compute
-operations unsupported by the Rust kernel. Each command lives in
+derives downstream atlas outputs from QPX data. Each command lives in
 <code>mokume.commands.&lt;name&gt;</code> with a <code>main(argv)</code> entry point, is routed by the
 unified <code>mokume</code> console command, and usually has an ergonomic wrapper on the
 top-level package.</p>
@@ -2281,15 +2177,9 @@ top-level package.</p>
 <p>Both need the <code>analysis</code> extra. <code>qc_report</code> also accepts <code>highlight_genes</code> and the
 optional <code>peptides</code>, <code>unnormalized_peptides</code> and <code>unimputed_matrix</code> exports
 (see <a href="../../periphery/visualization/#single-matrix-qc-report">Visualization</a>).</p>
-<h3 id="pure-python-method-fallback">Pure-Python method fallback<a class="headerlink" href="#pure-python-method-fallback" title="Anchor link to this section">&para;</a></h3>
-<p>A method not reproducible bit-for-bit in the Rust kernel: the kernel's <code>features2proteins</code> errors point here (needs the <code>analysis</code> extra):</p>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="c1"># missforest — wraps scikit-learn's IterativeImputer</span>
-</span><span id="__span-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="n">mokume</span><span class="o">.</span><span class="n">impute</span><span class="p">(</span><span class="s2">"proteins.csv"</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s2">"missforest"</span><span class="p">,</span> <span class="n">output</span><span class="o">=</span><span class="s2">"imputed.csv"</span><span class="p">)</span>
-</span></code></pre></div>
-<p><code>mokume.impute</code> also reaches every other supported method (<code>knn</code>, <code>minprob</code>, <code>qrilc</code>, ...); it accepts a wide protein-matrix CSV path or a DataFrame and returns the imputed DataFrame, writing <code>output</code> if given.</p>
 <h3 id="runtime-pibaq-protease-catalog">Runtime piBAQ protease catalog<a class="headerlink" href="#runtime-pibaq-protease-catalog" title="Anchor link to this section">&para;</a></h3>
-<div class="language-python highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="n">catalog</span> <span class="o">=</span> <span class="n">mokume</span><span class="o">.</span><span class="n">protease_catalog</span><span class="p">()</span>
-</span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="nb">print</span><span class="p">([(</span><span class="n">entry</span><span class="p">[</span><span class="s2">"name"</span><span class="p">],</span> <span class="n">entry</span><span class="p">[</span><span class="s2">"regex"</span><span class="p">])</span> <span class="k">for</span> <span class="n">entry</span> <span class="ow">in</span> <span class="n">catalog</span><span class="p">])</span>
+<div class="language-python highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="n">catalog</span> <span class="o">=</span> <span class="n">mokume</span><span class="o">.</span><span class="n">protease_catalog</span><span class="p">()</span>
+</span><span id="__span-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="nb">print</span><span class="p">([(</span><span class="n">entry</span><span class="p">[</span><span class="s2">"name"</span><span class="p">],</span> <span class="n">entry</span><span class="p">[</span><span class="s2">"regex"</span><span class="p">])</span> <span class="k">for</span> <span class="n">entry</span> <span class="ow">in</span> <span class="n">catalog</span><span class="p">])</span>
 </span></code></pre></div>
 <p>This reads the installed pyOpenMS <code>ProteaseDB</code> at call time. Both Rust-backed
 piBAQ commands accept every entry in this catalog; Python supplies the complete
@@ -2299,11 +2189,11 @@ theoretical-peptide map and Rust performs the aggregation.</p>
 <p>pyOpenMS is a base dependency used by both piBAQ commands and itself depends on
 numpy, pandas, and matplotlib. Install only the extra for any additional
 periphery command you run:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-10-1"><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>pip<span class="w"> </span>install<span class="w"> </span>mokume<span class="w">                 </span><span class="c1"># compute kernel + Python API</span>
-</span><span id="__span-10-2"><a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"mokume[analysis]"</span><span class="w">     </span><span class="c1"># + plots, reports, QC, comparison, and missforest</span>
-</span><span id="__span-10-3"><a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"mokume[tissuemap]"</span><span class="w">    </span><span class="c1"># + per-dataset tissue proteome analysis</span>
-</span><span id="__span-10-4"><a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"mokume[plugin]"</span><span class="w">       </span><span class="c1"># + local MCP service for the Mokume Plugin</span>
-</span><span id="__span-10-5"><a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"mokume[all]"</span><span class="w">          </span><span class="c1"># everything</span>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>pip<span class="w"> </span>install<span class="w"> </span>mokume<span class="w">                 </span><span class="c1"># compute kernel + Python API</span>
+</span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"mokume[analysis]"</span><span class="w">     </span><span class="c1"># + plots, reports, QC, and workflow comparison</span>
+</span><span id="__span-9-3"><a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"mokume[tissuemap]"</span><span class="w">    </span><span class="c1"># + per-dataset tissue proteome analysis</span>
+</span><span id="__span-9-4"><a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"mokume[plugin]"</span><span class="w">       </span><span class="c1"># + local MCP service for the Mokume Plugin</span>
+</span><span id="__span-9-5"><a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"mokume[all]"</span><span class="w">          </span><span class="c1"># everything</span>
 </span></code></pre></div>
 <table>
 <thead>
@@ -2337,7 +2227,7 @@ periphery command you run:</p>
 <tr>
 <td><code>mokume.tissuemap</code></td>
 <td><code>tissuemap</code></td>
-<td>scanpy, anndata, umap-learn, combat, matplotlib, seaborn, pyarrow</td>
+<td>scanpy, anndata, umap-learn, matplotlib, seaborn, pyarrow</td>
 </tr>
 <tr>
 <td><code>mokume.qc_report</code> / <code>mokume.workflow_comparison</code></td>
@@ -2345,14 +2235,9 @@ periphery command you run:</p>
 <td>numpy, pandas, scipy, scikit-learn</td>
 </tr>
 <tr>
-<td><code>mokume.impute</code></td>
-<td><code>analysis</code></td>
-<td>numpy, pandas, scipy, scikit-learn</td>
-</tr>
-<tr>
 <td>Mokume Plugin MCP service</td>
 <td><code>plugin</code></td>
-<td>mcp, numpy, pandas, scipy, scikit-learn, statsmodels, PyYAML</td>
+<td>mcp, numpy, pandas, scipy, scikit-learn, PyYAML</td>
 </tr>
 </tbody>
 </table>
@@ -2395,7 +2280,7 @@ are native Rust, while pyOpenMS-backed digestion is part of the base piBAQ path.
       <nav class="md-footer__inner md-grid" aria-label="Footer" >
         
           
-          <a href="../python-api-package/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Python API (package)">
+          <a href="../cli/" class="md-footer__link md-footer__link--prev" aria-label="Previous: CLI Reference">
             <div class="md-footer__button md-icon">
               
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
@@ -2405,7 +2290,7 @@ are native Rust, while pyOpenMS-backed digestion is part of the base piBAQ path.
                 Previous
               </span>
               <div class="md-ellipsis">
-                Python API (package)
+                CLI Reference
               </div>
             </div>
           </a>
@@ -2499,7 +2384,7 @@ are native Rust, while pyOpenMS-backed digestion is part of the base piBAQ path.
       <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.tabs.sticky", "navigation.sections", "navigation.expand", "navigation.path", "navigation.top", "navigation.footer", "navigation.indexes", "navigation.instant", "navigation.tracking", "search.suggest", "search.highlight", "search.share", "toc.follow", "toc.integrate", "content.code.copy", "content.code.annotate", "content.tabs.link"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
     
     
-      <script src="../../assets/javascripts/bundle.c21346df.min.js"></script>
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
       
     
   </body>

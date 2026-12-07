@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="A Rust-first proteomics quantification toolkit with Rust and pure-Python implementations">
+        <meta name="description" content="A proteomics quantification toolkit with a Rust compute kernel">
       
       
         <meta name="author" content="BigBio Team">
@@ -25,7 +25,7 @@
       
       
       <link rel="icon" href="../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.0">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
     
     
       
@@ -119,8 +119,6 @@
         <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
       
     
-    
-      <link rel="stylesheet" href="../assets/_mkdocstrings.css">
     
     <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
@@ -516,8 +514,6 @@
       
         
       
-        
-      
     
     
     
@@ -673,34 +669,6 @@
     
   
     Rust Wheel
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../maintenance-scope/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Maintenance Scope
   
 
     
@@ -1030,8 +998,6 @@
       
         
       
-        
-      
     
     
     
@@ -1159,34 +1125,6 @@
     
   
     Absolute Expression
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../examples/pipeline/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Full Pipeline
   
 
     
@@ -1634,7 +1572,7 @@
   <span class="md-ellipsis">
     
   
-    Analysis Fallbacks
+    QC and Comparison Reports
   
 
     
@@ -1668,8 +1606,6 @@
       
         
           
-        
-      
         
       
         
@@ -1750,34 +1686,6 @@
     
   
     CLI Reference
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="python-api-package/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Python API (package)
   
 
     
@@ -1908,19 +1816,13 @@
 
 
 <h1 id="reference">Reference<a class="headerlink" href="#reference" title="Anchor link to this section">&para;</a></h1>
-<p>Reference documentation for the unified wheel CLI, its Rust-wheel and
-pure-Python APIs, output columns, and periphery workflows.</p>
+<p>Reference documentation for the unified wheel CLI, its Python API, output
+columns, and periphery workflows.</p>
 <h2 id="cli-reference"><a href="cli/">CLI Reference</a><a class="headerlink" href="#cli-reference" title="Anchor link to this section">&para;</a></h2>
 <p>The Rust-native compute commands and Python periphery commands exposed by
 <code>pip install mokume</code>, with their options and dependency extras.</p>
 <h2 id="python-api-wheel"><a href="python-api/">Python API (wheel)</a><a class="headerlink" href="#python-api-wheel" title="Anchor link to this section">&para;</a></h2>
-<p>The thin <code>pip install mokume</code> wheel: the in-process compute wrappers (<code>mokume.features2proteins(...)</code>, <code>mokume.run([...])</code>, ...) and the Python periphery functions (t-SNE, tissue maps, DE plots, interactive reports, QC, the missforest fallback).</p>
-<h2 id="python-api-package"><a href="python-api-package/">Python API (package)</a><a class="headerlink" href="#python-api-package" title="Anchor link to this section">&para;</a></h2>
-<p>The separately maintained pure-Python <code>mokume</code> package: its class-based
-pipeline, <code>QpxDataset</code>, plugin registry, differential-expression API, and
-runtime resource controls.</p>
-<p>Evidence-bound recommendation is provided by the default Rust-backed wheel
-through the <a href="../user-guide/agentic-plugin/">Mokume Plugin</a>, not by <code>mokume-py</code>.</p>
+<p>The thin <code>pip install mokume</code> wheel: the in-process compute wrappers (<code>mokume.features2proteins(...)</code>, <code>mokume.run([...])</code>, ...) and the Python periphery functions (t-SNE, tissue maps, DE plots, interactive reports, QC).</p>
 <h2 id="computed-values"><a href="computed-values/">Computed Values</a><a class="headerlink" href="#computed-values" title="Anchor link to this section">&para;</a></h2>
 <p>Column names and formulas for all output values (piBAQ, TopN, MaxLFQ, TPA, CopyNumber, etc.).</p>
 
@@ -1960,7 +1862,7 @@ through the <a href="../user-guide/agentic-plugin/">Mokume Plugin</a>, not by <c
       <nav class="md-footer__inner md-grid" aria-label="Footer" >
         
           
-          <a href="../periphery/analysis-fallbacks/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Analysis Fallbacks">
+          <a href="../periphery/analysis-fallbacks/" class="md-footer__link md-footer__link--prev" aria-label="Previous: QC and Comparison Reports">
             <div class="md-footer__button md-icon">
               
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
@@ -1970,7 +1872,7 @@ through the <a href="../user-guide/agentic-plugin/">Mokume Plugin</a>, not by <c
                 Previous
               </span>
               <div class="md-ellipsis">
-                Analysis Fallbacks
+                QC and Comparison Reports
               </div>
             </div>
           </a>
@@ -2064,7 +1966,7 @@ through the <a href="../user-guide/agentic-plugin/">Mokume Plugin</a>, not by <c
       <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.tabs", "navigation.tabs.sticky", "navigation.sections", "navigation.expand", "navigation.path", "navigation.top", "navigation.footer", "navigation.indexes", "navigation.instant", "navigation.tracking", "search.suggest", "search.highlight", "search.share", "toc.follow", "toc.integrate", "content.code.copy", "content.code.annotate", "content.tabs.link"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
     
     
-      <script src="../assets/javascripts/bundle.c21346df.min.js"></script>
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
       
     
   </body>

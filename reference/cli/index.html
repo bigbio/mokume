@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="A Rust-first proteomics quantification toolkit with Rust and pure-Python implementations">
+        <meta name="description" content="A proteomics quantification toolkit with a Rust compute kernel">
       
       
         <meta name="author" content="BigBio Team">
@@ -18,14 +18,14 @@
         <link rel="prev" href="../">
       
       
-        <link rel="next" href="../python-api-package/">
+        <link rel="next" href="../python-api/">
       
       
         
       
       
       <link rel="icon" href="../../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.0">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
     
     
       
@@ -119,8 +119,6 @@
         <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
       
     
-    
-      <link rel="stylesheet" href="../../assets/_mkdocstrings.css">
     
     <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
@@ -516,8 +514,6 @@
       
         
       
-        
-      
     
     
     
@@ -673,34 +669,6 @@
     
   
     Rust Wheel
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../../maintenance-scope/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Maintenance Scope
   
 
     
@@ -1030,8 +998,6 @@
       
         
       
-        
-      
     
     
     
@@ -1159,34 +1125,6 @@
     
   
     Absolute Expression
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../../examples/pipeline/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Full Pipeline
   
 
     
@@ -1634,7 +1572,7 @@
   <span class="md-ellipsis">
     
   
-    Analysis Fallbacks
+    QC and Comparison Reports
   
 
     
@@ -1668,8 +1606,6 @@
       
         
           
-        
-      
         
       
         
@@ -2082,34 +2018,6 @@
   
   
     <li class="md-nav__item">
-      <a href="../python-api-package/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Python API (package)
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
       <a href="../python-api/" class="md-nav__link">
         
   
@@ -2298,7 +2206,12 @@ PSM-level QPX evidence and does not accept MSstats feature tables.</p>
 <tr>
 <td><code>-s/--sdrf</code></td>
 <td>none</td>
-<td>SDRF file for sample metadata</td>
+<td>SDRF file for sample metadata; conflicts with <code>--run</code></td>
+</tr>
+<tr>
+<td><code>--run</code></td>
+<td>none</td>
+<td>QPX run.parquet sample mapping; conflicts with <code>--sdrf</code></td>
 </tr>
 <tr>
 <td><code>--min-aa</code></td>
@@ -2316,9 +2229,14 @@ PSM-level QPX evidence and does not accept MSstats feature tables.</p>
 <td><code>drop</code> removes QPX features without an identification in their own run before normalization and quantification; see the rules below</td>
 </tr>
 <tr>
+<td><code>--transferred-weight</code></td>
+<td>off</td>
+<td>Weight in (0, 1] of QPX features without an identification in their own run: MaxLFQ takes weighted pair medians and <code>top&lt;N&gt;</code> takes identified peptides first (MaxLFQ and <code>top&lt;N&gt;</code> only)</td>
+</tr>
+<tr>
 <td><code>--min-unique</code></td>
-<td>2</td>
-<td>Minimum unique peptides per protein/sample; piBAQ uses its method-specific value 0 and rejects this option</td>
+<td>0</td>
+<td>Opt-in filter: keep a protein/sample cell only with at least N distinct peptides. 0 keeps every cell; a cell always has at least one peptide, so 1 keeps the same cells as 0. piBAQ rejects this option</td>
 </tr>
 <tr>
 <td><code>--keep-contaminants</code></td>
@@ -2327,11 +2245,13 @@ PSM-level QPX evidence and does not accept MSstats feature tables.</p>
 </tr>
 </tbody>
 </table>
-<p>For <code>--transferred-features drop</code>, <code>identification_type=transferred</code> marks a
-transfer. Rows without a type use <code>id_run_file_name</code>: null or another run
-marks a transfer. QPX input must have at least one of those columns. Removing
-every feature is an error. <code>drop</code> is unavailable for MSstats input and
-<code>spectral-count</code>; explicit <code>keep</code> is accepted and has no effect there.</p>
+<p>For <code>--transferred-features drop</code> and <code>--transferred-weight</code>,
+<code>identification_type=transferred</code> marks a transfer. Rows without a type use
+<code>id_run_file_name</code>: null or another run marks a transfer. QPX input must have
+at least one of those columns. Removing every feature is an error. <code>drop</code> is
+unavailable for MSstats input and <code>spectral-count</code>; explicit <code>keep</code> is accepted
+and has no effect there. <code>--transferred-weight</code> keeps the transferred features,
+so it cannot be combined with <code>drop</code>, and it is unavailable for MSstats input.</p>
 <h3 id="quantification">Quantification<a class="headerlink" href="#quantification" title="Anchor link to this section">&para;</a></h3>
 <table>
 <thead>
@@ -2345,7 +2265,7 @@ every feature is an error. <code>drop</code> is unavailable for MSstats input an
 <tr>
 <td><code>--quant-method</code></td>
 <td><code>maxlfq</code></td>
-<td>Method: maxlfq, directlfq, pibaq, <code>top&lt;N&gt;</code>, sum, median, ratio, abd, intensity, peptide-count, spectral-count</td>
+<td>Method: maxlfq, directlfq, pibaq, <code>top&lt;N&gt;</code>, sum, median, ratio, vref-median, abd, intensity, peptide-count, spectral-count</td>
 </tr>
 <tr>
 <td><code>--maxlfq-min-ratio-count</code></td>
@@ -2459,16 +2379,25 @@ every feature is an error. <code>drop</code> is unavailable for MSstats input an
 <td>none</td>
 <td>Protein-ID file for applicable intensity normalizers; unavailable for directlfq, ratio, peptide-count, and spectral-count</td>
 </tr>
+<tr>
+<td><code>--protein-median-center</code></td>
+<td>off</td>
+<td>After aggregation and IRS, scale each sample so its median over proteins equals the median of all sample medians; unavailable for peptide-count and spectral-count</td>
+</tr>
 </tbody>
 </table>
 <p>DirectLFQ and Ratio manage normalization internally. <code>peptide-count</code> and
 <code>spectral-count</code> count evidence identities and do not use intensity
 normalization. All four therefore default both normalization layers to <code>none</code>;
 passing a non-<code>none</code> value is rejected. Other methods default to <code>median</code> /
-<code>global-median</code>, except that MaxLFQ's sample normalization defaults to
-<code>hierarchical</code> (<code>global-median</code> when <code>--normalization-proteins</code> is given): the
-median of a sample's detected features moves with detection depth and spike-in
-composition, while hierarchical alignment compares the peptides that samples share.</p>
+<code>global-median</code>, except that the sample normalization of MaxLFQ, <code>top&lt;N&gt;</code>,
+<code>sum</code> and <code>median</code> defaults to <code>hierarchical</code> (<code>global-median</code> when
+<code>--normalization-proteins</code> is given): the median of a sample's detected features
+moves with detection depth, match-between-runs transfers and spike-in
+composition, while hierarchical alignment compares the peptides that samples share.
+<code>vref-median</code> accepts only <code>global-median</code> (default), <code>condition-median</code> or
+<code>none</code> as sample normalization, because it centres every PSM on its own
+channels before aggregating.</p>
 <h3 id="irs-multi-plex-tmt">IRS (Multi-Plex TMT)<a class="headerlink" href="#irs-multi-plex-tmt" title="Anchor link to this section">&para;</a></h3>
 <table>
 <thead>
@@ -2482,7 +2411,7 @@ composition, while hierarchical alignment compares the peptides that samples sha
 <tr>
 <td><code>--irs</code></td>
 <td>off</td>
-<td>Enable IRS normalization</td>
+<td>Enable IRS normalization; unavailable for peptide-count and spectral-count</td>
 </tr>
 <tr>
 <td><code>--irs-reference-sample</code></td>
@@ -2517,12 +2446,12 @@ composition, while hierarchical alignment compares the peptides that samples sha
 <tr>
 <td><code>--irs-plex-column</code></td>
 <td>auto</td>
-<td>SDRF column naming each channel's plex (default: channels sharing data files)</td>
+<td>SDRF column naming each channel's plex, for IRS and ratio (default: channels sharing data files)</td>
 </tr>
 <tr>
 <td><code>--irs-missing-reference</code></td>
 <td><code>keep</code></td>
-<td>A protein with values but no reference value in a plex: <code>keep</code> (leave that plex unscaled), <code>drop</code> (remove those values), <code>plex-median</code> (scale by the plex's median IRS factor)</td>
+<td>A protein with values but no reference value in a plex: <code>keep</code> (leave that plex unscaled), <code>drop</code> (remove those values), <code>plex-median</code> (scale by the plex's median IRS factor). With <code>--quant-method ratio</code> only <code>drop</code> is accepted: it leaves out the samples of a plex without a reference sample instead of failing</td>
 </tr>
 </tbody>
 </table>
@@ -2546,7 +2475,7 @@ normalization and quantification. Label-free rows are untouched.</p>
 <tr>
 <td><code>--tmt-impurity</code></td>
 <td>none</td>
-<td>Isotope-impurity table for reporter correction (non-negative least squares per row)</td>
+<td>Isotope-impurity table for reporter correction; rejected when companion QPX provenance declares <code>isotope_corrected=true</code></td>
 </tr>
 <tr>
 <td><code>--tmt-interference-floor</code></td>
@@ -2572,6 +2501,12 @@ certificate of analysis), e.g.</p>
 <p>Fields may be separated by tabs, spaces, commas or semicolons. Lines that do
 not start with a channel name (such as the header) are skipped; every channel
 line needs exactly four numbers, otherwise the table is rejected.</p>
+<p>Before applying <code>--tmt-impurity</code>, Mokume checks the sibling
+<code>&lt;prefix&gt;.provenance.parquet</code> for <code>&lt;prefix&gt;.feature.parquet</code>. If any tool step
+has a <code>parameters</code> entry <code>isotope_corrected=true</code>, the command fails and names
+the provenance file and tool: another correction would subtract impurities
+twice. A value of <code>false</code>, an absent key, or a missing provenance file leaves
+correction enabled.</p>
 <p>Channel names may carry a <code>TMT</code> prefix; <code>N</code>/<code>C</code> channels leak into the next
 channel of the same type (126 counts as <code>C</code>). With
 <code>--tmt-interference-floor</code>, each channel <code>c</code> of a row becomes
@@ -2585,7 +2520,9 @@ half of complete rows.</p>
 <p>These options work on QPX feature rows, which hold every reporter channel of a
 spectrum; they are rejected with <code>--msstats</code> input, whose rows hold one channel
 each.</p>
-<p>IRS options require <code>--irs</code> and an SDRF. Reference detection must find usable
+<p>IRS options require <code>--irs</code> and an SDRF; the reference selectors and
+<code>--irs-plex-column</code> also serve <code>--quant-method ratio</code>, which takes them without
+<code>--irs</code>. Reference detection must find usable
 reference samples and plex assignments; otherwise the command fails. IRS is
 rejected for <code>peptide-count</code> and <code>spectral-count</code> because scaling count evidence
 would no longer represent an integer evidence count.</p>
@@ -2626,8 +2563,24 @@ would no longer represent an integer evidence count.</p>
 <td><code>mean</code></td>
 <td>Fraction merge strategy: mean or max</td>
 </tr>
+<tr>
+<td><code>--ratio-normalization</code></td>
+<td><code>none</code></td>
+<td><code>median</code> subtracts each sample's median peptide log2 ratio before the protein median</td>
+</tr>
 </tbody>
 </table>
+<p>Ratio takes its reference samples from <code>--irs-reference-sample</code>,
+<code>--irs-sdrf-column</code> with <code>--irs-sdrf-value</code>, <code>--irs-reference-regex</code>, or
+<code>characteristics[pooled sample]</code>, and its plexes from <code>--irs-plex-column</code>,
+without <code>--irs</code>. A reference sample must be a <code>source name</code> in the SDRF; every
+sample with data needs a plex, and every plex with data needs a reference sample
+with data. Runs that share a <code>source name</code> form one sample in one plex, so give
+each separate experiment (not each fraction) its own source names; see
+<a href="../../user-guide/features2proteins/#ratio-quantification-for-silac">Ratio Quantification for SILAC</a>.
+<code>--irs-missing-reference drop</code> leaves out the samples of a plex without one,
+with a warning, instead of failing. The run also fails when every sample with
+data is a reference sample.</p>
 <h3 id="batch-correction">Batch Correction<a class="headerlink" href="#batch-correction" title="Anchor link to this section">&para;</a></h3>
 <table>
 <thead>
@@ -2675,8 +2628,8 @@ would no longer represent an integer evidence count.</p>
 </tr>
 </tbody>
 </table>
-<p>ComBat is a native Rust implementation, oracle-verified against inmoose
-(parametric ~1e-6, covariate / non-parametric / <code>ref_batch</code> / <code>mean_only</code>
+<p>ComBat is a native Rust implementation, checked against Bioconductor sva 3.58.0
+(within 1e-9; covariate / non-parametric / <code>ref_batch</code> / <code>mean_only</code>
 paths included). Numeric covariates keep their values, while nominal covariates
 use k-1 one-hot indicators. It runs on proteins with no missing cells; the rest
 are kept uncorrected. Invalid batch layouts and an empty complete-protein subset
@@ -2718,10 +2671,7 @@ are errors rather than successful uncorrected outputs.</p>
 </tr>
 </tbody>
 </table>
-<p>Imputation runs in log2 space (the matrix is transformed before imputation and back to linear afterwards) so that censored-aware methods like MinProb/MinDet/QRILC behave correctly. The imputation step is applied after coverage filtering and before batch correction in the pipeline.</p>
-<p><code>missforest</code> is intentionally absent from this Rust compute command because it
-wraps scikit-learn. Install <code>mokume[analysis]</code> and call the wheel's Python
-<code>mokume.impute</code> API when that method is required.</p>
+<p>Imputation runs in log2 space (linear intensities are transformed before imputation and back to linear afterwards; <code>abd</code> values are already log2, and <code>ratio</code> quantification rejects imputation) so that censored-aware methods like MinProb/MinDet/QRILC behave correctly. The imputation step is applied after coverage filtering and before batch correction in the pipeline.</p>
 <h3 id="differential-expression">Differential Expression<a class="headerlink" href="#differential-expression" title="Anchor link to this section">&para;</a></h3>
 <table>
 <thead>
@@ -2820,6 +2770,9 @@ subject column. Values are looked up like the conditions (source name, then data
 file). A constant, missing, or confounded covariate is rejected. With covariates
 <code>auto</code> selects <code>deqms</code>, and the other methods reject the option. Without
 covariates each contrast keeps the two-group fit on its own samples.</p>
+<p>A sample whose factor value is <code>not applicable</code> or <code>not available</code>, as on an
+empty TMT channel, has no condition and stays out of the fit, also with
+<code>--de-block</code>.</p>
 <p><code>--de-block</code> treats the levels of an SDRF column as random blocks of that
 design, as limma's <code>duplicateCorrelation</code> and <code>lmFit(block =, correlation =)</code>
 do: one intra-block correlation is estimated from all proteins and design
@@ -2885,12 +2838,12 @@ including for four-column peptide exports.</p>
 <tr>
 <td><code>--export-unnormalized-peptides</code></td>
 <td>none</td>
-<td>Rust only: export the same peptide rows before sample normalization, after run normalization and feature filtering</td>
+<td>Export the same peptide rows before sample normalization, after run normalization and feature filtering</td>
 </tr>
 <tr>
 <td><code>--export-unimputed</code></td>
 <td>none</td>
-<td>Rust only: export the protein matrix after IRS and sample/coverage filtering, before imputation; requires <code>--impute-method</code></td>
+<td>Export the protein matrix after IRS and sample/coverage filtering, before imputation; requires <code>--impute-method</code></td>
 </tr>
 <tr>
 <td><code>--export-ions</code></td>
@@ -2900,7 +2853,7 @@ including for four-column peptide exports.</p>
 <tr>
 <td><code>--export-precision</code></td>
 <td>none</td>
-<td>Rust only: export each cell's quantification precision in the protein matrix's layout (MaxLFQ/DirectLFQ only)</td>
+<td>Export each cell's quantification precision in the protein matrix's layout (MaxLFQ/DirectLFQ only)</td>
 </tr>
 </tbody>
 </table>
@@ -2969,7 +2922,12 @@ pipeline and therefore lies outside this soft budget.</p>
 <tr>
 <td><code>-s/--sdrf</code></td>
 <td>none</td>
-<td>SDRF file for metadata</td>
+<td>SDRF file for metadata; conflicts with <code>--run</code></td>
+</tr>
+<tr>
+<td><code>--run</code></td>
+<td>none</td>
+<td>QPX run.parquet sample mapping; conflicts with <code>--sdrf</code></td>
 </tr>
 <tr>
 <td><code>-o/--output</code></td>
@@ -2983,8 +2941,8 @@ pipeline and therefore lies outside this soft budget.</p>
 </tr>
 <tr>
 <td><code>--min-unique</code></td>
-<td>2</td>
-<td>Minimum unique peptides per protein</td>
+<td>0</td>
+<td>Opt-in filter: minimum distinct peptides per protein/sample (0 = no filtering)</td>
 </tr>
 <tr>
 <td><code>--keep-shared-peptides</code></td>
@@ -3141,7 +3099,7 @@ conflicts with IRS. SDRF-driven multi-plex IRS is also available in
 <tr>
 <td><code>--filter-score NAME=THRESHOLD</code></td>
 <td>none</td>
-<td>Named QPX score threshold; direction comes from <code>higher_better</code>, or from the <code>qpx.struct_lists</code> footer for struct scores; complete top-level <code>precursor_qvalue</code>/<code>global_qvalue</code> columns are read directly</td>
+<td>Named QPX score threshold; direction comes from <code>higher_better</code>, or from the <code>qpx.struct_lists</code> footer for struct scores; typed <code>peptide_qvalue</code>/<code>precursor_qvalue</code>/<code>global_qvalue</code> columns take precedence, including partial nulls</td>
 </tr>
 <tr>
 <td><code>--filter-exclude-modification</code></td>
@@ -3172,6 +3130,10 @@ disabled by default and requires populated <code>peptide_qvalue</code> or
 Named-score filtering is applied before normalization and aggregation, matches
 <code>additional_scores.score_name</code> exactly, and fails if the requested score is
 missing or has inconsistent <code>higher_better</code> values.
+Rows without the requested score still fail the filter. An INFO message
+reports their count and the transferred count; Python reports only the total
+when the file has no <code>identification_type</code> column. <code>match_qvalue</code> is not used
+as a substitute for the requested score.
 Active unsupported filter-config values are rejected instead of being logged and
 ignored.</p>
 <hr />
@@ -3212,6 +3174,11 @@ ignored.</p>
 <td><code>--stabilize</code></td>
 <td>off</td>
 <td>Enable overlap-dependent large-ratio stabilization (MaxLFQ only; may worsen some ratios)</td>
+</tr>
+<tr>
+<td><code>--weight-column</code></td>
+<td>none</td>
+<td>Column of per-row weights in (0, 1]: MaxLFQ takes weighted pair medians and <code>top&lt;N&gt;</code> takes the highest-weight rows first (MaxLFQ and <code>top&lt;N&gt;</code> only)</td>
 </tr>
 <tr>
 <td><code>--enzyme</code></td>
@@ -3380,7 +3347,7 @@ plots from those exact values. Install <code>mokume[analysis]</code> to use this
 </tr>
 </tbody>
 </table>
-<p>ComBat here is the native Rust implementation, oracle-verified against inmoose.
+<p>ComBat here is the native Rust implementation, checked against Bioconductor sva 3.58.0.
 The combined protein × sample matrix must be complete and finite; structural
 gaps, blanks, <code>NaN</code>, and infinities fail instead of being silently filled with
 zero. Explicit numeric zero remains a valid observation. The <code>.h5ad</code> written by
@@ -3454,13 +3421,13 @@ in-process functions and the full periphery surface.</p>
         
         
           
-          <a href="../python-api-package/" class="md-footer__link md-footer__link--next" aria-label="Next: Python API (package)">
+          <a href="../python-api/" class="md-footer__link md-footer__link--next" aria-label="Next: Python API (wheel)">
             <div class="md-footer__title">
               <span class="md-footer__direction">
                 Next
               </span>
               <div class="md-ellipsis">
-                Python API (package)
+                Python API (wheel)
               </div>
             </div>
             <div class="md-footer__button md-icon">
@@ -3541,7 +3508,7 @@ in-process functions and the full periphery surface.</p>
       <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.tabs.sticky", "navigation.sections", "navigation.expand", "navigation.path", "navigation.top", "navigation.footer", "navigation.indexes", "navigation.instant", "navigation.tracking", "search.suggest", "search.highlight", "search.share", "toc.follow", "toc.integrate", "content.code.copy", "content.code.annotate", "content.tabs.link"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
     
     
-      <script src="../../assets/javascripts/bundle.c21346df.min.js"></script>
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
       
     
   </body>

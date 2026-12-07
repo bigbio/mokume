@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="A Rust-first proteomics quantification toolkit with Rust and pure-Python implementations">
+        <meta name="description" content="A proteomics quantification toolkit with a Rust compute kernel">
       
       
         <meta name="author" content="BigBio Team">
@@ -25,7 +25,7 @@
       
       
       <link rel="icon" href="../../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.0">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
     
     
       
@@ -119,8 +119,6 @@
         <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
       
     
-    
-      <link rel="stylesheet" href="../../assets/_mkdocstrings.css">
     
     <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
@@ -516,8 +514,6 @@
       
         
       
-        
-      
     
     
     
@@ -673,34 +669,6 @@
     
   
     Rust Wheel
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../../maintenance-scope/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Maintenance Scope
   
 
     
@@ -1069,34 +1037,6 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#iterative-model-methods" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        Iterative Model Methods
-      
-    </span>
-  </a>
-  
-    <nav class="md-nav" aria-label="Iterative Model Methods">
-      <ul class="md-nav__list">
-        
-          <li class="md-nav__item">
-  <a href="#missforest" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        missForest
-      
-    </span>
-  </a>
-  
-</li>
-        
-      </ul>
-    </nav>
-  
-</li>
-      
-        <li class="md-nav__item">
   <a href="#latent-matrix-completion-methods" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1302,8 +1242,6 @@
       
         
       
-        
-      
     
     
     
@@ -1431,34 +1369,6 @@
     
   
     Absolute Expression
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../../examples/pipeline/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Full Pipeline
   
 
     
@@ -1906,7 +1816,7 @@
   <span class="md-ellipsis">
     
   
-    Analysis Fallbacks
+    QC and Comparison Reports
   
 
     
@@ -1938,8 +1848,6 @@
       
         
           
-        
-      
         
       
         
@@ -2019,34 +1927,6 @@
     
   
     CLI Reference
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../../reference/python-api-package/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Python API (package)
   
 
     
@@ -2191,9 +2071,11 @@ pipeline (selecting <code>--impute-method</code> enables it), plus a wheel-only 
 <div class="language-text highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>LoadingStage → QuantificationStage → IRS → coverage filter
 </span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>             → ImputationStage → BatchCorrection → DE
 </span></code></pre></div>
-<p>The protein matrix is converted to <strong>log2 space</strong> before imputation and
-back to linear space afterwards. This is essential for censored-aware
-methods (MinProb / MinDet / QRILC) which assume log-normal intensities.</p>
+<p>Linear protein intensities are converted to <strong>log2 space</strong> before
+imputation and back to linear space afterwards. This is essential for
+censored-aware methods (MinProb / MinDet / QRILC) which assume log-normal
+intensities. The Rust <code>features2proteins</code> imputes the already-log2 <code>abd</code>
+matrix as it is and rejects imputation for <code>ratio</code>.</p>
 <h2 id="method-categories">Method Categories<a class="headerlink" href="#method-categories" title="Anchor link to this section">&para;</a></h2>
 <table>
 <thead>
@@ -2213,11 +2095,6 @@ methods (MinProb / MinDet / QRILC) which assume log-normal intensities.</p>
 <td><strong>Local-similarity (MAR)</strong></td>
 <td><code>knn</code>, <code>seqknn</code></td>
 <td>Similar samples / proteins share intensity patterns</td>
-</tr>
-<tr>
-<td><strong>Iterative model (MAR)</strong></td>
-<td><code>missforest</code></td>
-<td>Missingness depends on observed values</td>
 </tr>
 <tr>
 <td><strong>Latent / matrix-completion</strong></td>
@@ -2271,18 +2148,6 @@ using already-imputed values as features for the next step (Kim et al.
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>mokume<span class="w"> </span>quantify<span class="w"> </span>features2proteins<span class="w"> </span>-p<span class="w"> </span>data.parquet<span class="w"> </span>-o<span class="w"> </span>out.csv<span class="w"> </span><span class="se">\</span>
 </span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="w">    </span>--impute-method<span class="w"> </span>seqknn<span class="w"> </span>--impute-n-neighbors<span class="w"> </span><span class="m">5</span>
 </span></code></pre></div>
-<h2 id="iterative-model-methods">Iterative Model Methods<a class="headerlink" href="#iterative-model-methods" title="Anchor link to this section">&para;</a></h2>
-<h3 id="missforest">missForest<a class="headerlink" href="#missforest" title="Anchor link to this section">&para;</a></h3>
-<p>Random-forest-based iterative imputation (Stekhoven &amp; Buehlmann 2011).
-Generally the most accurate of the MAR family but the slowest.</p>
-<div class="admonition warning">
-<p class="admonition-title">Wheel-only</p>
-<p><code>missforest</code> is <strong>not</strong> ported to the Rust kernel — it wraps scikit-learn's
-<code>IterativeImputer</code> driven by <code>RandomForestRegressor</code>, whose tree-building and
-RNG cannot be reproduced cross-language. The Rust compute CLI does not
-advertise this method; use the wheel's Python analysis API:
-<code>mokume.impute(matrix, method="missforest")</code> (<code>pip install mokume[analysis]</code>).</p>
-</div>
 <h2 id="latent-matrix-completion-methods">Latent / Matrix-Completion Methods<a class="headerlink" href="#latent-matrix-completion-methods" title="Anchor link to this section">&para;</a></h2>
 <h3 id="bpca">BPCA<a class="headerlink" href="#bpca" title="Anchor link to this section">&para;</a></h3>
 <p>Bayesian PCA imputation (Oba et al. 2003). Fits a probabilistic low-rank
@@ -2315,23 +2180,20 @@ regression to resist outliers. Both run natively in the Rust kernel.</p>
     B --&gt; D{Need stochastic&lt;br/&gt;variance?}
     D --&gt;|Yes| E[minprob / qrilc]
     D --&gt;|No, deterministic| F[mindet]
-    C --&gt; G{Sample size?}
-    G --&gt;|Small| H[knn / seqknn]
-    G --&gt;|Large| I[missforest]
-    G --&gt;|Low-rank&lt;br/&gt;structure| J[bpca / impseq / impseqrob]</code></pre>
+    C --&gt; G{Low-rank&lt;br/&gt;structure?}
+    G --&gt;|No| H[knn / seqknn]
+    G --&gt;|Yes| J[bpca / impseq / impseqrob]</code></pre>
 <p>Practical defaults:</p>
 <ul>
 <li><strong>DIA / DirectLFQ</strong>: <code>mindet</code> (low missingness, mostly MNAR)</li>
 <li><strong>DDA-LFQ</strong>: <code>minprob</code> for biology-driven MNAR, <code>knn</code> for technical MAR</li>
 <li><strong>TMT</strong>: usually no imputation; if needed, <code>bpca</code> (MaxQuant) or <code>gms</code> (FragPipe) rank best in the OpDEA benchmark, otherwise <code>seqknn</code></li>
-<li><strong>Single-cell proteomics</strong>: <code>knn</code> or <code>missforest</code></li>
+<li><strong>Single-cell proteomics</strong>: <code>knn</code></li>
 </ul>
 <h2 id="standalone-api">Standalone API<a class="headerlink" href="#standalone-api" title="Anchor link to this section">&para;</a></h2>
-<p>The wheel runs the kernel methods on a row-major linear-intensity matrix
-with <code>mokume.impute_matrix</code>, and the scikit-learn based methods (<code>knn</code>,
-<code>mean</code>, <code>median</code>, <code>seqknn</code> and the wheel-only <code>missforest</code>) on a wide
-protein matrix CSV (or DataFrame) with <code>mokume.impute</code>, available with
-<code>pip install mokume[analysis]</code>:</p>
+<p>The wheel runs the same methods outside the pipeline: <code>mokume.impute_matrix</code>
+takes a row-major linear-intensity matrix, and <code>mokume.impute</code> takes a wide
+protein matrix CSV (or DataFrame) and returns a DataFrame:</p>
 <div class="language-python highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">mokume</span>
 </span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>
 </span><span id="__span-9-3"><a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="c1"># Row-major linear intensities; None marks a missing value</span>
@@ -2339,10 +2201,10 @@ protein matrix CSV (or DataFrame) with <code>mokume.impute</code>, available wit
 </span><span id="__span-9-5"><a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a>
 </span><span id="__span-9-6"><a id="__codelineno-9-6" name="__codelineno-9-6" href="#__codelineno-9-6"></a><span class="c1"># Wide matrix: rows=proteins, columns=samples</span>
 </span><span id="__span-9-7"><a id="__codelineno-9-7" name="__codelineno-9-7" href="#__codelineno-9-7"></a><span class="n">mokume</span><span class="o">.</span><span class="n">impute</span><span class="p">(</span><span class="s2">"proteins.csv"</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s2">"knn"</span><span class="p">,</span> <span class="n">n_neighbors</span><span class="o">=</span><span class="mi">5</span><span class="p">,</span> <span class="n">output</span><span class="o">=</span><span class="s2">"imputed.csv"</span><span class="p">)</span>
-</span><span id="__span-9-8"><a id="__codelineno-9-8" name="__codelineno-9-8" href="#__codelineno-9-8"></a><span class="n">mokume</span><span class="o">.</span><span class="n">impute</span><span class="p">(</span><span class="s2">"proteins.csv"</span><span class="p">,</span> <span class="n">method</span><span class="o">=</span><span class="s2">"missforest"</span><span class="p">,</span> <span class="n">output</span><span class="o">=</span><span class="s2">"imputed.csv"</span><span class="p">)</span>
 </span></code></pre></div>
-<p>The same methods run inside the pipeline via <code>--impute-method &lt;name&gt;</code>,
-which is the single-sourced path for the kernel-ported imputers.</p>
+<p>Both take the methods of <code>--impute-method</code>, with <code>most_frequent</code> written with an
+underscore, and the options <code>quantile</code>, <code>n_neighbors</code>, <code>seed</code>, <code>tune_sigma</code> and
+<code>threads</code>. They impute on the log2 scale, as the pipeline does.</p>
 <h2 id="caveats">Caveats<a class="headerlink" href="#caveats" title="Anchor link to this section">&para;</a></h2>
 <ul>
 <li><strong>Imputation is not free</strong>: it introduces dependencies between samples
@@ -2495,7 +2357,7 @@ which is the single-sourced path for the kernel-ported imputers.</p>
       <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.tabs", "navigation.tabs.sticky", "navigation.sections", "navigation.expand", "navigation.path", "navigation.top", "navigation.footer", "navigation.indexes", "navigation.instant", "navigation.tracking", "search.suggest", "search.highlight", "search.share", "toc.follow", "toc.integrate", "content.code.copy", "content.code.annotate", "content.tabs.link"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
     
     
-      <script src="../../assets/javascripts/bundle.c21346df.min.js"></script>
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
       
     
   </body>

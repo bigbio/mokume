@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="A Rust-first proteomics quantification toolkit with Rust and pure-Python implementations">
+        <meta name="description" content="A proteomics quantification toolkit with a Rust compute kernel">
       
       
         <meta name="author" content="BigBio Team">
@@ -23,7 +23,7 @@
       
       
       <link rel="icon" href="assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.0">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
     
     
       
@@ -117,8 +117,6 @@
         <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
       
     
-    
-      <link rel="stylesheet" href="assets/_mkdocstrings.css">
     
     <script>__md_scope=new URL(".",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
@@ -516,8 +514,6 @@
       
         
       
-        
-      
     
     
     
@@ -674,34 +670,6 @@
     
   
     Rust Wheel
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="maintenance-scope/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Maintenance Scope
   
 
     
@@ -1031,8 +999,6 @@
       
         
       
-        
-      
     
     
     
@@ -1160,34 +1126,6 @@
     
   
     Absolute Expression
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="examples/pipeline/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Full Pipeline
   
 
     
@@ -1635,7 +1573,7 @@
   <span class="md-ellipsis">
     
   
-    Analysis Fallbacks
+    QC and Comparison Reports
   
 
     
@@ -1667,8 +1605,6 @@
       
         
           
-        
-      
         
       
         
@@ -1748,34 +1684,6 @@
     
   
     CLI Reference
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="reference/python-api-package/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Python API (package)
   
 
     
@@ -1906,19 +1814,16 @@
 
 
 <h1 id="mokume">mokume<a class="headerlink" href="#mokume" title="Anchor link to this section">&para;</a></h1>
-<p><a href="https://github.com/bigbio/mokume/actions/workflows/python-app.yml"><img alt="Python application" src="https://github.com/bigbio/mokume/actions/workflows/python-app.yml/badge.svg" /></a>
+<p><a href="https://github.com/bigbio/mokume/actions/workflows/rust.yml"><img alt="Rust" src="https://github.com/bigbio/mokume/actions/workflows/rust.yml/badge.svg" /></a>
+<a href="https://github.com/bigbio/mokume/actions/workflows/wheels.yml"><img alt="Wheels" src="https://github.com/bigbio/mokume/actions/workflows/wheels.yml/badge.svg" /></a>
 <a href="https://badge.fury.io/py/mokume"><img alt="PyPI version" src="https://badge.fury.io/py/mokume.svg" /></a>
 <img alt="PyPI - Downloads" src="https://img.shields.io/pypi/dm/mokume" />
 <a href="https://opensource.org/licenses/MIT"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-yellow.svg" /></a></p>
 <p><strong>A Rust-first proteomics quantification toolkit for the quantms ecosystem.</strong></p>
 <p>The name comes from <a href="https://en.wikipedia.org/wiki/Mokume-gane">mokume-gane</a> (木目金), a Japanese metalworking technique that fuses multiple metal layers into distinctive patterns — similar to how this toolkit melds peptide intensities into unified protein expression profiles.</p>
-<p>The leading Rust implementation ships as a PyO3/maturin wheel (<code>pip install
-mokume</code>). The wheel exposes the compiled <code>mokume._mokume</code> extension through
-both a Python API and an installed <code>mokume</code> console command. The repository also
-contains the separately maintained pure-Python <code>mokume-py</code> distribution, whose
-class-based pipeline uses its own implementation. Select one distribution per
-environment; they share the <code>mokume</code> import package and cannot be installed
-together safely.</p>
+<p>mokume's Rust kernel ships as a PyO3/maturin wheel (<code>pip install mokume</code>). The
+wheel exposes the compiled <code>mokume._mokume</code> extension through both a Python API
+and an installed <code>mokume</code> console command.</p>
 <p><img alt="The mokume quantify features2proteins pipeline: source data through quantify, normalize, impute, batch-correct, and differential expression, with the best-known methods at each stage" src="assets/pipeline.svg" width="100%" /></p>
 <hr />
 <div class="grid cards">
@@ -1938,7 +1843,7 @@ together safely.</p>
 <li>
 <p><span class="twemoji lg middle"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M6 13h12v-2H6M3 6v2h18V6M10 18h4v-2h-4z"/></svg></span> <strong>Batch Correction</strong></p>
 <hr />
-<p>Remove technical variation while preserving biological signal using native Rust ComBat (oracle-verified vs inmoose).</p>
+<p>Remove technical variation while preserving biological signal using native Rust ComBat (checked against Bioconductor sva).</p>
 <p><a href="concepts/batch-correction/"><span class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13.22 19.03a.75.75 0 0 1 0-1.06L18.19 13H3.75a.75.75 0 0 1 0-1.5h14.44l-4.97-4.97a.749.749 0 0 1 .326-1.275.75.75 0 0 1 .734.215l6.25 6.25a.75.75 0 0 1 0 1.06l-6.25 6.25a.75.75 0 0 1-1.06 0"/></svg></span> Batch correction</a></p>
 </li>
 <li>
@@ -2165,7 +2070,7 @@ settings through the Rust kernel.</p>
       <script id="__config" type="application/json">{"annotate": null, "base": ".", "features": ["navigation.tabs", "navigation.tabs.sticky", "navigation.sections", "navigation.expand", "navigation.path", "navigation.top", "navigation.footer", "navigation.indexes", "navigation.instant", "navigation.tracking", "search.suggest", "search.highlight", "search.share", "toc.follow", "toc.integrate", "content.code.copy", "content.code.annotate", "content.tabs.link"], "search": "assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
     
     
-      <script src="assets/javascripts/bundle.c21346df.min.js"></script>
+      <script src="assets/javascripts/bundle.a5f9d56c.min.js"></script>
       
     
   </body>

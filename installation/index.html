@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="A Rust-first proteomics quantification toolkit with Rust and pure-Python implementations">
+        <meta name="description" content="A proteomics quantification toolkit with a Rust compute kernel">
       
       
         <meta name="author" content="BigBio Team">
@@ -25,7 +25,7 @@
       
       
       <link rel="icon" href="../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.0">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
     
     
       
@@ -119,8 +119,6 @@
         <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
       
     
-    
-      <link rel="stylesheet" href="../assets/_mkdocstrings.css">
     
     <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
@@ -518,8 +516,6 @@
       
         
       
-        
-      
     
     
     
@@ -784,34 +780,6 @@
     
   
     Rust Wheel
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../maintenance-scope/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Maintenance Scope
   
 
     
@@ -1141,8 +1109,6 @@
       
         
       
-        
-      
     
     
     
@@ -1270,34 +1236,6 @@
     
   
     Absolute Expression
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../examples/pipeline/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Full Pipeline
   
 
     
@@ -1745,7 +1683,7 @@
   <span class="md-ellipsis">
     
   
-    Analysis Fallbacks
+    QC and Comparison Reports
   
 
     
@@ -1777,8 +1715,6 @@
       
         
           
-        
-      
         
       
         
@@ -1858,34 +1794,6 @@
     
   
     CLI Reference
-  
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-              
-            
-              
-                
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../reference/python-api-package/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-    Python API (package)
   
 
     
@@ -2019,22 +1927,14 @@
 <h2 id="from-pypi">From PyPI<a class="headerlink" href="#from-pypi" title="Anchor link to this section">&para;</a></h2>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>pip<span class="w"> </span>install<span class="w"> </span>mokume
 </span></code></pre></div>
-<p><code>mokume</code> is the default Rust-kernel distribution. It installs the compiled
-<code>mokume._mokume</code> extension, its Python API and periphery, and the <code>mokume</code>
-console command.</p>
 <div class="admonition warning">
-<p class="admonition-title">Install <code>mokume</code> <strong>or</strong> <code>mokume-py</code> — never both</p>
-<p>Both distributions install the same <code>mokume</code> import package, so having both
-in one environment makes pip silently overwrite files (it does not detect the
-collision). Keep only one; to switch, <code>pip uninstall</code> the other first. Each
-package warns at import time if it finds its sibling installed.</p>
+<p class="admonition-title">PyPI still serves 0.1.0</p>
+<p>Until 0.2.0 is published, <code>pip install mokume</code> installs 0.1.0, the earlier
+pure-Python release, whose <code>maxlfq</code> is a DirectLFQ-style trace alignment
+rather than the MaxLFQ solver. Install 0.2.0 <a href="#from-source">from source</a>.</p>
 </div>
-<p>Install the pure-Python implementation explicitly when needed:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>pip<span class="w"> </span>install<span class="w"> </span>mokume-py
-</span></code></pre></div>
-<p><code>mokume-py</code> also installs pyOpenMS as a base dependency. Its piBAQ paths call
-the installed pyOpenMS <code>ProteaseDigestion</code> implementation directly; piBAQ is
-included in the base install and has no self-maintained cleavage-rule catalog.</p>
+<p><code>mokume</code> installs the compiled <code>mokume._mokume</code> extension, its Python API and
+periphery, and the <code>mokume</code> console command.</p>
 <p><code>pip install mokume</code> gives you the Rust compute kernel (the compiled
 <code>mokume._mokume</code> extension), the thin Python API that drives it in-process, and
 pyOpenMS. The base dependency supplies the runtime protease catalog and FASTA
@@ -2052,23 +1952,21 @@ Python periphery workflows supplied by the installed wheel.</p>
 <div class="tabbed-set tabbed-alternate" data-tabs="1:4"><input checked="checked" id="__tabbed_1_1" name="__tabbed_1" type="radio" /><input id="__tabbed_1_2" name="__tabbed_1" type="radio" /><input id="__tabbed_1_3" name="__tabbed_1" type="radio" /><input id="__tabbed_1_4" name="__tabbed_1" type="radio" /><div class="tabbed-labels"><label for="__tabbed_1_1">Analysis</label><label for="__tabbed_1_2">TissueMap</label><label for="__tabbed_1_3">Mokume Plugin</label><label for="__tabbed_1_4">Everything</label></div>
 <div class="tabbed-content">
 <div class="tabbed-block">
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>pip<span class="w"> </span>install<span class="w"> </span>mokume<span class="o">[</span>analysis<span class="o">]</span>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>pip<span class="w"> </span>install<span class="w"> </span>mokume<span class="o">[</span>analysis<span class="o">]</span>
 </span></code></pre></div>
 <p>Enables <code>mokume plot tsne</code>, <code>mokume plot pca</code>, <code>mokume plot de</code>, the piBAQ
-QC report, <code>mokume interactive-report</code>, the QC / workflow-comparison
-reports, and the pure-Python method fallback the Rust kernel does not
-reproduce — <code>mokume.impute(method="missforest")</code> (numpy, pandas, scipy,
-scikit-learn, matplotlib, seaborn, plotly).</p>
+QC report, <code>mokume interactive-report</code>, and the QC / workflow-comparison
+reports (numpy, pandas, scipy, scikit-learn, matplotlib, seaborn, plotly).</p>
 </div>
 <div class="tabbed-block">
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>pip<span class="w"> </span>install<span class="w"> </span>mokume<span class="o">[</span>tissuemap<span class="o">]</span>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>pip<span class="w"> </span>install<span class="w"> </span>mokume<span class="o">[</span>tissuemap<span class="o">]</span>
 </span></code></pre></div>
 <p>Enables <code>mokume tissuemap</code> for per-dataset tissue atlas analysis, including
 AdaTiSS tissue-specificity scoring, embeddings, and atlas plots (scanpy,
-anndata, umap-learn, combat, matplotlib, seaborn, pyarrow).</p>
+anndata, umap-learn, matplotlib, seaborn, pyarrow).</p>
 </div>
 <div class="tabbed-block">
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"mokume[plugin]"</span>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"mokume[plugin]"</span>
 </span></code></pre></div>
 <p>This optional MCP workflow requires Python 3.10 or newer.</p>
 <p>Installs the local MCP service used by the installable Mokume Plugin. The
@@ -2076,57 +1974,48 @@ plugin host owns the model and credentials; Mokume does not need a model API
 key. Continue with the <a href="../user-guide/agentic-plugin/">plugin installation</a>.</p>
 </div>
 <div class="tabbed-block">
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>pip<span class="w"> </span>install<span class="w"> </span>mokume<span class="o">[</span>all<span class="o">]</span>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>pip<span class="w"> </span>install<span class="w"> </span>mokume<span class="o">[</span>all<span class="o">]</span>
 </span></code></pre></div>
 <p>Installs all optional periphery and local MCP dependencies.</p>
 </div>
 </div>
 </div>
 <h2 id="from-source">From Source<a class="headerlink" href="#from-source" title="Anchor link to this section">&para;</a></h2>
-<p>mokume builds from two project roots, one per distribution:</p>
-<ul>
-<li><strong><code>mokume-py</code> (pure Python)</strong> — <code>python/pyproject.toml</code> uses standard PEP 621
-  metadata with the <strong>hatchling</strong> build backend
-  (<code>build-backend = "hatchling.build"</code>, not Poetry). Install it from source with:</li>
-</ul>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>git<span class="w"> </span>clone<span class="w"> </span>https://github.com/bigbio/mokume
-</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="nb">cd</span><span class="w"> </span>mokume
-</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>pip<span class="w"> </span>install<span class="w"> </span>./python<span class="w">          </span><span class="c1"># builds mokume-py via the hatchling backend</span>
+<p>The wheel is built with maturin, which compiles the internal <code>crates/mokume-py</code>
+PyO3 binding crate into the <code>mokume._mokume</code> extension and packages it with the
+Python periphery. The maturin project lives in <code>rust/</code>:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>git<span class="w"> </span>clone<span class="w"> </span>https://github.com/bigbio/mokume
+</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="nb">cd</span><span class="w"> </span>mokume
+</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>pip<span class="w"> </span>install<span class="w"> </span>./rust<span class="w">            </span><span class="c1"># builds the extension via the maturin backend</span>
 </span></code></pre></div>
-<ul>
-<li><strong><code>mokume</code> (Rust wheel)</strong> — the default distribution is built with maturin,
-  which compiles the internal <code>crates/mokume-py</code> PyO3 binding crate into the
-  <code>mokume._mokume</code> extension and packages it
-  with the Python periphery. The maturin project lives in <code>rust/</code>:</li>
-</ul>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>pip<span class="w"> </span>install<span class="w"> </span>./rust<span class="w">            </span><span class="c1"># builds the extension via the maturin backend</span>
-</span></code></pre></div>
+<p>The build needs the Rust toolchain that <code>rust/rust-toolchain.toml</code> pins
+(1.100.0; rustup installs it on first use) and CMake, which builds the bundled
+HDF5 library.</p>
 <p>For a development checkout of the Rust wheel, build the extension in place with
 <code>maturin develop</code> run from <code>rust/</code>; the periphery is plain Python and needs no
 separate build step.</p>
 <h2 id="using-conda">Using Conda<a class="headerlink" href="#using-conda" title="Anchor link to this section">&para;</a></h2>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>mamba<span class="w"> </span>env<span class="w"> </span>create<span class="w"> </span>-f<span class="w"> </span>rust/environment.yaml
-</span><span id="__span-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>conda<span class="w"> </span>activate<span class="w"> </span>mokume
-</span><span id="__span-8-3"><a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>pip<span class="w"> </span>install<span class="w"> </span>./rust
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>mamba<span class="w"> </span>env<span class="w"> </span>create<span class="w"> </span>-f<span class="w"> </span>rust/environment.yaml
+</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>conda<span class="w"> </span>activate<span class="w"> </span>mokume
+</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>pip<span class="w"> </span>install<span class="w"> </span>./rust
 </span></code></pre></div>
 <h2 id="requirements">Requirements<a class="headerlink" href="#requirements" title="Anchor link to this section">&para;</a></h2>
 <ul>
-<li>Python &gt;= 3.10 for the Rust-backed <code>mokume</code> distribution, <code>mokume-py</code>,
-  and the optional Plugin/MCP workflow</li>
-<li>Both distributions declare pyOpenMS as a base dependency. In the default
-  Rust-backed wheel, piBAQ reads every protease registered by the installed
-  runtime, digests the FASTA in Python, and passes the complete theoretical-
-  peptide map into the Rust kernel. pyOpenMS's declared dependencies also install
+<li>Python &gt;= 3.10, also for the optional Plugin/MCP workflow</li>
+<li>If <code>pip install mokume</code> installs 0.1.0, the earlier pure-Python release,
+  either Python is older than 3.10 or pyOpenMS 3.2 or newer has no wheel for
+  the platform (for example macOS before 13 on Intel or before 14 on Apple
+  silicon), and pip fell back to 0.1.0 without an error</li>
+<li>pyOpenMS is a base dependency. piBAQ reads every protease registered by the
+  installed runtime, digests the FASTA in Python, and passes the complete
+  theoretical-peptide map into the Rust kernel. pyOpenMS's declared dependencies also install
   numpy, pandas, and matplotlib</li>
 <li>Periphery extras select additional packages such as scipy, scikit-learn,
   pyarrow, plotly, scanpy, and friends for the commands that need them</li>
 <li>The quantification methods (DirectLFQ, MaxLFQ, piBAQ), ComBat batch correction,
-  DE methods (limma, DEqMS, proDA, LimROTS, ROTS), and most imputation methods
+  DE methods (limma, DEqMS, proDA, LimROTS, ROTS), and the imputation methods
   run in the <strong>native Rust kernel</strong> — no R or rpy2 required. ComBat is
-  oracle-verified against inmoose</li>
-<li>A method stays in the Python periphery because the kernel cannot reproduce
-  it cross-language: the <code>missforest</code> imputer (<code>mokume.impute</code>), in the
-  <code>analysis</code> extra</li>
+  checked against Bioconductor sva 3.58.0</li>
 <li>The Mokume Plugin requires an agent host plus <code>mokume[plugin]</code>; its bundled
   stdio MCP server is started by the host and calls the local Rust-backed wheel</li>
 </ul>
@@ -2271,7 +2160,7 @@ separate build step.</p>
       <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.tabs", "navigation.tabs.sticky", "navigation.sections", "navigation.expand", "navigation.path", "navigation.top", "navigation.footer", "navigation.indexes", "navigation.instant", "navigation.tracking", "search.suggest", "search.highlight", "search.share", "toc.follow", "toc.integrate", "content.code.copy", "content.code.annotate", "content.tabs.link"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
     
     
-      <script src="../assets/javascripts/bundle.c21346df.min.js"></script>
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
       
     
   </body>

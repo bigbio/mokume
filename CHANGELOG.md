@@ -69,8 +69,8 @@ removed (see Removed).
   selected the references. SDRF rows without data are not checked. A reference
   sample that is not a `source name` in the SDRF is an error; before, a
   misspelled name dropped samples without a message. A measured sample without
-  a plex (an empty `--irs-plex-column` cell) is an error instead of being
-  divided by a reference guessed from its name.
+  a plex (no `--irs-plex-column` value in any of its rows) is an error instead
+  of being divided by a reference guessed from its name.
 - `--irs-sdrf-value` matches an ontology cell such as
   `NT=SILAC light;AC=PRIDE:0000326` on its `NT=` name, for IRS and `ratio`.
   When no requested value matches a row, the error lists the column's values.
@@ -104,7 +104,6 @@ removed (see Removed).
 - `features2proteins --protein-median-center` scales each sample so its median
   over proteins equals the median of all sample medians, after aggregation
   and IRS. The count methods reject it.
-
 - `features2proteins --transferred-weight` and `peptides2protein
   --weight-column` weigh measurements in MaxLFQ pair medians and in `top<N>`
   selection.

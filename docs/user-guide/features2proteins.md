@@ -459,6 +459,17 @@ mokume quantify features2proteins \
   reference sample with data; SDRF rows without data are not checked. Add
   `--irs-missing-reference drop` to leave out the samples of a plex without a
   reference, with a warning, instead of stopping the run.
+- Runs that share a `source name` are combined into one sample, and a sample
+  belongs to one plex. That suits the fractions of one SILAC experiment; give
+  each separate experiment its own source names, for example `control_fwd` and
+  `control_rev` in a label swap. If a label swap keeps the same names in both
+  experiments, each sample gets one ratio of its intensities averaged over both
+  instead of one ratio per experiment. A reference with one name in every
+  experiment, such as a super-SILAC mix, forms a plex of its own and leaves the
+  experiments without a reference, also when the name recurs only in SDRF rows
+  without data. With `--irs-plex-column`, such a name fails for having more
+  than one plex value, and an empty cell takes the plex of the sample's other
+  rows.
 - `--ratio-normalization median` subtracts each sample's median peptide log2
   ratio, which removes the mixing error of the run (the same assumption as
   MaxQuant's normalized ratios: most proteins do not change).

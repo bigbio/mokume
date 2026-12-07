@@ -209,9 +209,12 @@ Ratio takes its reference samples from `--irs-reference-sample`,
 `characteristics[pooled sample]`, and its plexes from `--irs-plex-column`,
 without `--irs`. A reference sample must be a `source name` in the SDRF; every
 sample with data needs a plex, and every plex with data needs a reference sample
-with data. `--irs-missing-reference drop` leaves out the samples of a plex
-without one, with a warning, instead of failing. The run also fails when every
-sample with data is a reference sample.
+with data. Runs that share a `source name` form one sample in one plex, so give
+each separate experiment (not each fraction) its own source names; see
+[Ratio Quantification for SILAC](../user-guide/features2proteins.md#ratio-quantification-for-silac).
+`--irs-missing-reference drop` leaves out the samples of a plex without one,
+with a warning, instead of failing. The run also fails when every sample with
+data is a reference sample.
 
 ### Batch Correction
 
@@ -354,10 +357,10 @@ Pass `--help` to any command for the full flag set.
 | Option | Default | Description |
 |--------|---------|-------------|
 | `--export-peptides` | none | Export normalized peptides (not supported with DirectLFQ) |
-| `--export-unnormalized-peptides` | none | Rust only: export the same peptide rows before sample normalization, after run normalization and feature filtering |
-| `--export-unimputed` | none | Rust only: export the protein matrix after IRS and sample/coverage filtering, before imputation; requires `--impute-method` |
+| `--export-unnormalized-peptides` | none | Export the same peptide rows before sample normalization, after run normalization and feature filtering |
+| `--export-unimputed` | none | Export the protein matrix after IRS and sample/coverage filtering, before imputation; requires `--impute-method` |
 | `--export-ions` | none | Export normalized ions (DirectLFQ only) |
-| `--export-precision` | none | Rust only: export each cell's quantification precision in the protein matrix's layout (MaxLFQ/DirectLFQ only) |
+| `--export-precision` | none | Export each cell's quantification precision in the protein matrix's layout (MaxLFQ/DirectLFQ only) |
 
 MaxLFQ peptide export supports quantile and hierarchical sample normalization.
 It sums the normalized modification/charge species into canonical peptide rows.

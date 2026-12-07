@@ -216,7 +216,7 @@ pub(crate) fn detect_reference_samples(
 
 /// Detect reference samples for ratio quantification in priority order:
 ///   1. repeated `--irs-reference-sample`,
-///   2. `--irs-sdrf-column` with `--irs-sdrf-value` (Rust only),
+///   2. `--irs-sdrf-column` with `--irs-sdrf-value`,
 ///   3. an explicitly changed reference regex,
 ///   4. `characteristics[pooled sample]` autodetection,
 ///   5. the default regex across every factor/characteristic column.

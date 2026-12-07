@@ -314,7 +314,7 @@ equals the median of all sample medians; unavailable for count methods"
     #[arg(
         long = "irs-plex-column",
         value_name = "COLUMN",
-        help = "SDRF column naming each channel's plex (default: channels sharing data files)"
+        help = "SDRF column naming each channel's plex, for IRS and ratio (default: channels sharing data files)"
     )]
     irs_plex_column: Option<String>,
 
@@ -323,7 +323,7 @@ equals the median of all sample medians; unavailable for count methods"
         value_name = "MODE",
         value_parser = ["keep", "drop", "plex-median"],
         ignore_case = true,
-        help = "Proteins without a reference value in a plex: keep unscaled, drop, or use the plex median factor [default: keep]"
+        help = "Proteins without a reference value in a plex: keep unscaled, drop, or use the plex median factor [default: keep]; with ratio, drop leaves out a plex without a reference sample instead of failing"
     )]
     irs_missing_reference: Option<String>,
 
@@ -382,6 +382,15 @@ equals the median of all sample medians; unavailable for count methods"
         ignore_case = true
     )]
     ratio_fraction_merge: Option<String>,
+
+    #[arg(
+        long = "ratio-normalization",
+        value_name = "METHOD",
+        value_parser = ["none", "median"],
+        ignore_case = true,
+        help = "Centre each sample's peptide log2 ratios before the protein median: none or median (ratio only)"
+    )]
+    ratio_normalization: Option<String>,
 
     #[arg(long = "impute-method", value_name = "METHOD", value_parser = [
         "mean",

@@ -58,6 +58,7 @@ const REQUIRED_FEATURES_TO_PROTEINS_OPTIONS: &[&str] = &[
     "--coverage-threshold",
     "--min-sample-correlation",
     "--ratio-fraction-merge",
+    "--ratio-normalization",
     "--impute-method",
     "--impute-quantile",
     "--impute-seed",

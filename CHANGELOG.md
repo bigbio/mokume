@@ -61,6 +61,19 @@ removed (see Removed).
   again, and keeps zero and negative values as measurements, also in the
   coverage filter. `abd` IRS computes its factors on 2^value and shifts the
   log2 values by them. `ratio` rejects imputation.
+- `ratio` fails when a plex has measured samples but no measured reference
+  sample, and names the plex and its samples; those samples were dropped from
+  the matrix without a message before. `--irs-missing-reference drop` leaves
+  them out with a warning instead. It also fails when every measured sample is
+  a reference sample, where it wrote an empty matrix before, and names what
+  selected the references. SDRF rows without data are not checked. A reference
+  sample that is not a `source name` in the SDRF is an error; before, a
+  misspelled name dropped samples without a message. A measured sample without
+  a plex (an empty `--irs-plex-column` cell) is an error instead of being
+  divided by a reference guessed from its name.
+- `--irs-sdrf-value` matches an ontology cell such as
+  `NT=SILAC light;AC=PRIDE:0000326` on its `NT=` name, for IRS and `ratio`.
+  When no requested value matches a row, the error lists the column's values.
 - TissueMap batch correction runs the kernel's ComBat instead of pyCombat on a
   matrix whose missing cells were filled with the protein median. Each
   protein's batch effects are estimated from its observed cells, as sva 3.58.0
@@ -76,6 +89,14 @@ removed (see Removed).
 
 ### Added
 
+- `features2proteins --quant-method ratio` accepts `--irs-sdrf-column` with
+  `--irs-sdrf-value` to choose the reference channel, so a SILAC run can use
+  `comment[label]` = `SILAC light`, or a condition column for label-swapped
+  runs, and `--irs-plex-column` to set the plexes.
+- `features2proteins --ratio-normalization median` subtracts from each
+  sample's peptide log2 ratios their median before the protein median, which
+  removes the mixing error of a SILAC run; the default `none` keeps the
+  previous output.
 - `features2proteins --quant-method vref-median`: centres each PSM's reporter
   log2 intensities on their mean and takes the per-channel median over the
   protein's PSMs, with the protein's median PSM level added back, so one bright

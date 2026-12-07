@@ -70,12 +70,16 @@ const OPTION_CONFLICTS: &[(&str, &str)] = &[
     ),
     ("-p in.parquet --irs", "IRS options require --sdrf option"),
     (
-        "-p in.parquet -s s.tsv --quant-method ratio --irs-plex-column comment[plex]",
-        "IRS-only options require --irs",
+        "-p in.parquet -s s.tsv --quant-method ratio --irs-missing-reference keep",
+        "--quant-method ratio accepts only --irs-missing-reference drop",
     ),
     (
-        "-p in.parquet -s s.tsv --quant-method ratio --irs-missing-reference drop",
-        "IRS-only options require --irs",
+        "-p in.parquet -s s.tsv --quant-method ratio --irs-stat median",
+        "--irs-stat and --irs-remove-reference do not apply to --quant-method ratio",
+    ),
+    (
+        "-p in.parquet --ratio-normalization median",
+        "--ratio-normalization only applies to --quant-method ratio",
     ),
     (
         "-p in.parquet --coverage-threshold 0.5",

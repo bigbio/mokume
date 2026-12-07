@@ -110,6 +110,13 @@ removed (see Removed).
 - `features2proteins --run` and `features2peptides --run` take the samples
   from a QPX run view (`run.samples`, matched by exact run and label) instead
   of an SDRF; each sample is its own condition.
+- `features2proteins` and `features2peptides` log each SDRF `source name` that
+  maps to more than one data file: runs that share a source name are combined
+  into one sample, which also changes the normalization of the other samples.
+  The message is a warning when two of those runs have the same
+  `comment[technical replicate]` and `comment[fraction identifier]`, which
+  usually means a duplicated name, and INFO otherwise. The output does not
+  change.
 
 ### Removed
 

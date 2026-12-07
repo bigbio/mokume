@@ -2,7 +2,7 @@
 # `mokume._mokume` extension and packages it together with the Python source
 # under `python/mokume/` into a `pip install mokume` wheel.
 [build-system]
-requires = ["maturin>=1.7,<2.0"]
+requires = ["maturin>=1.16.0,<2.0"]
 build-backend = "maturin"
 
 [project]
@@ -37,7 +37,7 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Bio-Informatics",
 ]
 dynamic = ["version"]
-dependencies = ["pyopenms>=3.2,<4", "pandas"]
+dependencies = ["pyopenms>=3.5.0,<4", "pandas"]
 
 # `pip install mokume` exposes the `mokume` command; it runs the compute
 # kernel in-process through the extension (no separate binary needed).
@@ -58,7 +58,7 @@ analysis = [
     "numpy",
     "pandas",
     "scipy",
-    "matplotlib>=3.7",
+    "matplotlib>=3.10.9",
     "seaborn",
     "scikit-learn",
     "threadpoolctl",
@@ -68,19 +68,19 @@ tissuemap = [
     "numpy",
     "pandas",
     "scipy",
-    "duckdb>=1.5.0",
+    "duckdb>=1.5.6",
     "scanpy",
     "anndata",
     "umap-learn",
-    "matplotlib>=3.7",
+    "matplotlib>=3.10.9",
     "seaborn",
     "pyarrow",
 ]
 plugin = [
-    "mcp>=1.23,<2",
+    "mcp>=2.3.0,<3",
     "numpy",
     "pandas",
-    "PyYAML>=6.0",
+    "PyYAML>=6.0.4",
     "scipy",
     "scikit-learn",
 ]
@@ -88,8 +88,8 @@ all = [
     "numpy",
     "pandas",
     "scipy",
-    "duckdb>=1.5.0",
-    "matplotlib>=3.7",
+    "duckdb>=1.5.6",
+    "matplotlib>=3.10.9",
     "seaborn",
     "scikit-learn",
     "threadpoolctl",
@@ -98,8 +98,8 @@ all = [
     "anndata",
     "umap-learn",
     "pyarrow",
-    "PyYAML>=6.0",
-    "mcp>=1.23,<2",
+    "PyYAML>=6.0.4",
+    "mcp>=2.3.0,<3",
 ]
 
 [tool.maturin]

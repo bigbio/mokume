@@ -16,10 +16,10 @@ The `features2proteins` command is the recommended way to go from raw feature da
         --quant-method maxlfq
     ```
 
-=== "Python (wheel)"
+=== "Python"
 
-    The wheel wrapper validates documented keyword arguments, maps them to the
-    command's exact CLI flags, and runs the same kernel in-process:
+    The Python wrapper validates documented keyword arguments, maps them to the
+    command's exact CLI flags, and runs the same Rust kernel in-process:
 
     ```python
     import mokume
@@ -51,11 +51,9 @@ The `features2proteins` command is the recommended way to go from raw feature da
 
 Use `--run experiment.run.parquet` instead of `--sdrf` to map each
 `(run_file_name, label)` exactly onto `run.samples`. This supports TMT/iTRAQ
-channels and LFQ fractions of the same sample. The run view supplies sample
-accessions, fractions and replicate metadata. Each sample forms its own
-condition (`condition = sample_accession`), including across fractions.
-Python infers technical replicate identifiers from run names, as with SDRF.
-Unmatched measured entries are rejected.
+channels and LFQ fractions of the same sample. The run view supplies sample accessions, fractions and replicate metadata. Each
+sample forms its own condition (`condition = sample_accession`), including
+across fractions. Unmatched measured entries are rejected.
 `--run` and `--sdrf` are mutually exclusive. Omitting both preserves the
 existing metadata inference.
 
@@ -497,7 +495,7 @@ ComBat runs as a native Rust kernel (checked against Bioconductor sva), so no ex
         --batch-covariate "characteristics[organism part]"
     ```
 
-=== "Python (wheel)"
+=== "Python"
 
     ```python
     import mokume

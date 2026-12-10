@@ -50,13 +50,13 @@ QPX 1.3 rows can list in `imputed_labels` the labels whose intensity the upstrea
 !!! note "Group-level filter support"
     The per-row filters (min-intensity floor, peptide length, charge states,
     excluded modifications, missed cleavages) and the per-`(protein, sample)`
-    unique-peptide gate are wired and oracle-locked in the Rust kernel. Among the
+    unique-peptide gate run in the Rust kernel. Among the
     **group-level** filters, CV threshold, quantile outlier removal, and the
     run-QC checks (min-features, min-total-intensity, min-proteins and missing
     rate) are implemented via a technical-run pre-pass. Missing rate is the absent
     fraction of the complete distinct `(protein, peptide)` universe among the
-    surviving runs in each sample. Replicate agreement reproduces the Python
-    per-sample behaviour. Settings that cannot be evaluated from QPX streaming
+    surviving runs in each sample. Replicate agreement is evaluated within one
+    sample, so a threshold above 1 empties the output. Settings that cannot be evaluated from QPX streaming
     input (sample correlation, search score, and coverage) are rejected when active.
     Unknown YAML/JSON keys and unsupported razor handling are also rejected.
 
@@ -127,10 +127,10 @@ QPX `peptide_qvalue` and `pg_global_qvalue` fields; requesting a threshold when
 the corresponding field is absent or entirely null fails before output is
 written.
 
-### Python (wheel)
+### Python
 
-The filter config is built and applied entirely inside the kernel; the wheel
-wrapper passes the same flags as the CLI:
+The filter config is built and applied entirely inside the Rust kernel; the
+Python wrapper passes the same flags as the CLI:
 
 ```python
 import mokume
@@ -155,7 +155,7 @@ translates to repeated `--filter-charge-state` and
 
 ## Pre-configured Templates
 
-mokume includes templates for common scenarios in `tests/example/filters/`:
+mokume includes templates for common scenarios in `rust/tests/example/filters/`:
 
 | Configuration | Use Case | Description |
 |---------------|----------|-------------|

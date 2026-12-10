@@ -57,7 +57,7 @@ Repeat `--batch-covariate` for each SDRF column whose biological signal to prese
         --batch-covariate "characteristics[organism part]"
     ```
 
-=== "Python (wheel)"
+=== "Python"
 
     ```python
     import mokume
@@ -100,7 +100,7 @@ over a folder of piBAQ TSVs:
         --output corrected.tsv
     ```
 
-=== "Python (wheel)"
+=== "Python"
 
     ```python
     import mokume

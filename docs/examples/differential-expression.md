@@ -5,7 +5,7 @@ DE methods — `limma`, `deqms`, `proda`, `limrots`, `rots`, a top-k `ensemble`,
 `auto` (pick a method from the data shape) — reachable from three surfaces:
 
 - the kernel's `mokume quantify features2proteins` DE flags (single-sourced Rust);
-- the wheel's matrix-level `mokume.differential_expression` call, which runs the
+- the matrix-level `mokume.differential_expression` Python call, which runs the
   same Rust methods on an in-memory protein matrix;
 - the Mokume Plugin, which binds traceable evidence and evaluates bounded
   preprocessing + DE candidates through the Rust kernel.
@@ -49,7 +49,7 @@ The kernel quantifies, then runs DE per contrast and writes one CSV per contrast
     Steatosis<TAB>HL
     ```
 
-=== "Python (wheel)"
+=== "Python"
 
     ```python
     import mokume
@@ -99,7 +99,7 @@ protein matrix, so you control the sample-to-condition mapping. The matrix holds
 linear intensities, one row per protein; the first `n_a` columns are group A
 and the next `n_b` columns are group B. This runs fully against the fixture.
 
-=== "Python (wheel)"
+=== "Python"
 
     ```python
     import mokume

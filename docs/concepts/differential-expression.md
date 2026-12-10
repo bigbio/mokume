@@ -32,7 +32,7 @@ graph TD
 
 ## From Python
 
-The wheel runs the same Rust methods on an in-memory protein matrix through
+mokume runs the same Rust methods on an in-memory protein matrix through
 `mokume.differential_expression`. Pass the protein identifiers, a row-major
 linear-intensity matrix whose first `n_a` columns are group A and next `n_b`
 columns are group B, and the method; it returns one dictionary per protein:
@@ -141,8 +141,8 @@ group means and residuals then enter the same count-aware moderation.
 
 Ions observed in only one quantified sample carry no ratio information and
 do not contribute to precision. If no finite positive precision overlaps the
-observed matrix, Python logs a warning and uses unit weights; check that
-protein identifiers and sample names align.
+observed matrix, DEqMS falls back to unit weights; check that protein
+identifiers and sample names align.
 
 The option is off by default. On Mokume's LFQ spike-in benchmark it ranked
 true changes slightly better than unweighted DEqMS for both MaxLFQ and

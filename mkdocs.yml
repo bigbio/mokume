@@ -107,7 +107,7 @@ nav:
       - Installation: installation.md
       - Quick Start: quickstart.md
       - Architecture: architecture.md
-      - Rust Wheel: rust-wheel.md
+      - CLI & Python Interfaces: rust-wheel.md
   - Concepts:
       - concepts/index.md
       - Quantification Methods: concepts/quantification.md
@@ -139,7 +139,7 @@ nav:
   - Reference:
       - reference/index.md
       - CLI Reference: reference/cli.md
-      - Python API (wheel): reference/python-api.md
+      - Python API: reference/python-api.md
       - Computed Values: reference/computed-values.md
   - Community: community.md
 

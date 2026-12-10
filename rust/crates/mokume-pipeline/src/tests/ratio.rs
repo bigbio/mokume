@@ -1,8 +1,10 @@
 use super::*;
+use crate::BTreeSet;
 use crate::IrsMissingReference;
 use crate::aggregation::{
     AggregationMeasurement, RatioAggregation, RatioFractionMerge, RatioNormalization,
 };
+use crate::plex::RunPlexes;
 
 mod cases {
     use super::*;
@@ -10,7 +12,7 @@ mod cases {
     const REF_AND_CASE: [&str; 3] = ["ref", "case", "case2"];
 
     /// A ratio aggregation over the samples `ref` (the reference), `case` and
-    /// `case2` of one plex.
+    /// `case2` of one plex, in data file `run.raw`.
     fn ratio_in_one_plex(
         normalization: RatioNormalization,
         min_unique_peptides: usize,
@@ -21,10 +23,15 @@ mod cases {
             reference_samples: HashSet::from(["ref".to_owned()]),
             reference_source: "the test".to_owned(),
             drop_plexes_without_reference: false,
-            sample_to_plex: REF_AND_CASE
-                .iter()
-                .map(|name| ((*name).to_owned(), "p1".to_owned()))
-                .collect(),
+            plexes: RunPlexes::new(
+                REF_AND_CASE
+                    .iter()
+                    .map(|name| (("run".to_owned(), (*name).to_owned()), "p1".to_owned()))
+                    .collect(),
+            ),
+            file_keys: HashMap::new(),
+            measured: HashSet::new(),
+            without_plex: BTreeSet::new(),
             fraction_merge: RatioFractionMerge::Mean,
             normalization,
             min_unique_peptides,
@@ -69,13 +76,36 @@ mod cases {
         Ok(())
     }
 
-    /// Push one PSM of `peptide` of `protein`, measured in `sample`.
+    /// Push one PSM of `peptide` of `protein`, measured in `sample`, in the
+    /// data file named by the sample's run prefix (`r1.raw` for `r1_L`), or
+    /// `run.raw` for a name without one.
     fn push_psm(
         ratio: &mut RatioAggregation,
         (sample, sample_name): (u32, &str),
         (protein, peptide): (u32, u32),
         intensity: f64,
     ) {
+        let data_file = sample_name
+            .split_once('_')
+            .map_or_else(|| "run.raw".to_owned(), |(run, _)| format!("{run}.raw"));
+        push_channel(
+            ratio,
+            (sample, sample_name, &data_file),
+            (protein, peptide),
+            intensity,
+        );
+    }
+
+    /// Push one PSM of `peptide` of `protein`, measured in `sample` in
+    /// `data_file`.
+    fn push_channel(
+        ratio: &mut RatioAggregation,
+        channel: (u32, &str, &str),
+        ids: (u32, u32),
+        intensity: f64,
+    ) {
+        let (sample, sample_name, data_file) = channel;
+        let (protein, peptide) = ids;
         ratio.push(AggregationMeasurement {
             protein: ProteinId(protein),
             sample: SampleId(sample),
@@ -85,6 +115,7 @@ mod cases {
             intensity,
             ion_name: "",
             sample_name,
+            data_file,
             charge: 2,
             transferred: false,
             // The channels of one PSM share its source row.
@@ -385,6 +416,128 @@ mod cases {
                 (value - expected).abs() < 1e-12,
                 "protein {protein}, sample {sample}: {value}"
             );
+        }
+        Ok(())
+    }
+    /// A ratio over `sdrf` with reference `reference` and `--min-unique 1`.
+    fn ratio_over(
+        sdrf: &str,
+        plex_column: Option<&str>,
+        reference: &str,
+    ) -> Result<RatioAggregation, Box<dyn std::error::Error>> {
+        silac_ratio_with(sdrf, plex_column, &[reference])
+    }
+
+    fn protein_ratio(proteins: &HashMap<CellKey, f64>, sample: u32) -> f64 {
+        let key = CellKey {
+            protein: ProteinId(0),
+            sample: SampleId(sample),
+        };
+        proteins.get(&key).copied().unwrap_or(f64::NAN)
+    }
+
+    #[test]
+    fn label_swap_with_reused_names_gives_one_ratio_per_run()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let sdrf = concat!(
+            "source name\tcomment[data file]\tcomment[label]\n",
+            "case\tfwd.raw\tSILAC heavy\n",
+            "control\tfwd.raw\tSILAC light\n",
+            "case\trev.raw\tSILAC light\n",
+            "control\trev.raw\tSILAC heavy\n",
+        );
+        let mut ratio = ratio_over(sdrf, None, "control")?;
+        for (file, case, control) in [("fwd.raw", 200.0, 100.0), ("rev.raw", 900.0, 100.0)] {
+            push_channel(&mut ratio, (0, "case", file), (0, 0), case);
+            push_channel(&mut ratio, (1, "control", file), (0, 0), control);
+        }
+        // log2 2 and log2 9: each run counts once, not the averaged intensities.
+        let expected = (2.0_f64.log2() + 9.0_f64.log2()) / 2.0;
+        let value = protein_ratio(&ratio.finalize()?, 0);
+        assert!((value - expected).abs() < 1e-12, "{value}");
+        Ok(())
+    }
+
+    #[test]
+    fn a_reference_name_shared_by_experiments_serves_each_run()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let sdrf = concat!(
+            "source name\tcomment[data file]\tcomment[label]\tcomment[plex]\n",
+            "mix\te1.raw\tSILAC heavy\tE1\n",
+            "case1\te1.raw\tSILAC light\tE1\n",
+            "mix\te2.raw\tSILAC heavy\tE2\n",
+            "case2\te2.raw\tSILAC light\tE2\n",
+        );
+        for plex_column in [None, Some("comment[plex]")] {
+            // Only run e1 has data; the SDRF rows of e2 must not change its plex.
+            let mut ratio = ratio_over(sdrf, plex_column, "mix")?;
+            push_channel(&mut ratio, (0, "mix", "e1.raw"), (0, 0), 100.0);
+            push_channel(&mut ratio, (1, "case1", "e1.raw"), (0, 0), 400.0);
+            assert_eq!(protein_ratio(&ratio.finalize()?, 1), 2.0, "{plex_column:?}");
+
+            let mut ratio = ratio_over(sdrf, plex_column, "mix")?;
+            for (file, case, intensity) in [
+                ("e1.raw", (1, "case1"), 400.0),
+                ("e2.raw", (2, "case2"), 50.0),
+            ] {
+                push_channel(&mut ratio, (0, "mix", file), (0, 0), 100.0);
+                push_channel(&mut ratio, (case.0, case.1, file), (0, 0), intensity);
+            }
+            let proteins = ratio.finalize()?;
+            assert_eq!(protein_ratio(&proteins, 1), 2.0, "{plex_column:?}");
+            assert_eq!(protein_ratio(&proteins, 2), -1.0, "{plex_column:?}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn an_empty_plex_cell_does_not_take_the_plex_of_another_row()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let sdrf = concat!(
+            "source name\tcomment[data file]\tcomment[label]\tcomment[plex]\n",
+            "ref\ta.raw\tSILAC light\tA\n",
+            "test\ta.raw\tSILAC heavy\t\n",
+            "ref\tb.raw\tSILAC light\tB\n",
+            "test\tb.raw\tSILAC heavy\tB\n",
+        );
+        let mut ratio = ratio_over(sdrf, Some("comment[plex]"), "ref")?;
+        push_channel(&mut ratio, (0, "ref", "b.raw"), (0, 0), 1600.0);
+        push_channel(&mut ratio, (0, "ref", "a.raw"), (0, 0), 100.0);
+        push_channel(&mut ratio, (1, "test", "a.raw"), (0, 0), 400.0);
+        let message = match ratio.finalize() {
+            Ok(proteins) => return Err(format!("must fail, got {proteins:?}").into()),
+            Err(error) => error.to_string(),
+        };
+        assert!(message.contains("`test` has data but no plex"), "{message}");
+        Ok(())
+    }
+
+    #[test]
+    fn a_full_ontology_value_matches_its_accession_too() -> Result<(), Box<dyn std::error::Error>> {
+        let sdrf = concat!(
+            "source name\tcomment[data file]\tcomment[label]\tcharacteristics[role]\n",
+            "one\tr1.raw\tSILAC light\tNT=reference;AC=EXAMPLE:1\n",
+            "two\tr1.raw\tSILAC heavy\tAC=EXAMPLE:2;NT=reference\n",
+            "three\tr1.raw\tSILAC medium\tsample\n",
+        );
+        let raw = SdrfRawTable::from_reader(sdrf.as_bytes())?;
+        let typed = SdrfTable::from_reader(sdrf.as_bytes())?;
+        let (_parquet_guard, parquet) = existing_dummy_path("ratio_full_ontology_value")?;
+        let mut config = base_config(parquet);
+        config.irs.sdrf_column = Some("characteristics[role]".to_owned());
+        for (value, expected) in [
+            ("NT=reference;AC=EXAMPLE:1", &["one"][..]),
+            ("ac=example:2; nt=REFERENCE", &["two"][..]),
+            ("NT=reference", &["one", "two"][..]),
+            ("reference", &["one", "two"][..]),
+        ] {
+            config.irs.sdrf_values = Some(vec![value.to_owned()]);
+            let ratio = RatioAggregation::from_config(&config, Some(&typed), Some(&raw))?;
+            let expected = expected
+                .iter()
+                .map(|s| (*s).to_owned())
+                .collect::<HashSet<_>>();
+            assert_eq!(ratio.reference_samples, expected, "{value}");
         }
         Ok(())
     }

@@ -446,31 +446,30 @@ mokume quantify features2proteins \
     --min-unique 2
 ```
 
-- The reference is the channel whose `comment[label]` is `SILAC light`. The
-  value is matched on the `NT=` name of an ontology cell such as
-  `NT=SILAC light;AC=PRIDE:0000326`. For label-swapped runs, choose the
-  reference by a condition column instead, for example
+- The reference is the channel whose `comment[label]` is `SILAC light`. A
+  plain value such as `SILAC light` matches the `NT=` name of an ontology cell
+  such as `NT=SILAC light;AC=PRIDE:0000326`; a value with `key=value` parts,
+  such as `NT=SILAC light;AC=PRIDE:0000326`, matches the cells that have all
+  of them, in any order. For label-swapped runs, choose the reference by a
+  condition column instead, for example
   `--irs-sdrf-column "factor value[treatment]" --irs-sdrf-value control`.
-- A plex is the set of samples that share their data files, so fractions of one
-  SILAC experiment form one plex. Use `--irs-plex-column` when this does not
-  hold. Every sample with data needs a plex, and every plex with data needs a
-  reference sample with data; SDRF rows without data are not checked. Add
-  `--irs-missing-reference drop` to leave out the samples of a plex without a
-  reference, with a warning, instead of stopping the run.
-- Runs that share a `source name` are combined into one sample, and a sample
-  belongs to one plex. That suits the fractions of one SILAC experiment; give
-  each separate experiment its own source names, for example `control_fwd` and
-  `control_rev` in a label swap. If a label swap keeps the same names in both
-  experiments, each sample gets one ratio of its intensities averaged over both
-  instead of one ratio per experiment. A reference with one name in every
-  experiment, such as a super-SILAC mix, forms a plex of its own and leaves the
-  experiments without a reference, also when the name recurs only in SDRF rows
-  without data. With `--irs-plex-column`, such a name fails for having more
-  than one plex value, and an empty cell takes the plex of the sample's other
-  rows.
-- `--ratio-normalization median` subtracts each sample's median peptide log2
-  ratio, which removes the mixing error of the run (the same assumption as
-  MaxQuant's normalized ratios: most proteins do not change).
+- A plex is a set of data files with the same channels (`source name` and
+  label), so the fractions of one SILAC experiment form one plex and each run of
+  a label swap forms its own. Use `--irs-plex-column` when this does not hold;
+  its value is read for each SDRF row. Every channel with data needs a plex, and
+  every plex with data needs a reference sample with data; SDRF rows without
+  data are not checked. Add `--irs-missing-reference drop` to leave out the
+  samples of a plex without a reference, with a warning, instead of stopping the
+  run.
+- A `source name` that appears in several plexes gets a ratio within each of
+  them, and each peptide takes the median of its plex ratios, so every
+  experiment counts once. This covers a label swap that keeps the same names in
+  both experiments and a reference with one name in every experiment, such as a
+  super-SILAC mix. Within a plex, the fractions of a channel are merged before
+  the ratio (`--ratio-fraction-merge`).
+- `--ratio-normalization median` subtracts the median peptide log2 ratio of
+  each sample in each plex, which removes the mixing error of the run (the same
+  assumption as MaxQuant's normalized ratios: most proteins do not change).
 - `--min-unique` counts the distinct peptide sequences with a ratio in the
   sample. MaxQuant's ratio count counts every ratio evidence (charge states,
   fractions, repeated features), so the same threshold keeps fewer proteins in

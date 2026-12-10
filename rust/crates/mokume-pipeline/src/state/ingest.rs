@@ -261,8 +261,14 @@ impl FeatureToProteinState {
             records.push(record);
         } else {
             self.index.add(&record, contextual);
-            self.aggregation
-                .push(record.measurement(&feature.sequence, measurement.sample_name))?;
+            let data_file = measurement
+                .sdrf_record
+                .map_or("", |record| record.data_file.as_str());
+            self.aggregation.push(record.measurement(
+                &feature.sequence,
+                measurement.sample_name,
+                data_file,
+            ))?;
         }
         if let Some(tracker) = &mut self.low_frequency {
             tracker.observe(measurement.protein_name, &feature.sequence, record.sample);

@@ -1,11 +1,12 @@
 mod feature;
 pub(crate) mod maxlfq;
 mod vref;
+use crate::plex::RunPlexes;
 use crate::solvers::DirectLfqCells;
 use crate::state::{CellKey, PeptideCellKey};
 use crate::{
-    HashMap, HashSet, PathBuf, PeptideId, PibaqFamilyRows, PibaqSharedMode, ProteinId, QuantMethod,
-    RunCellKey, RunNormalizationTransform, SampleId,
+    BTreeSet, HashMap, HashSet, PathBuf, PeptideId, PibaqFamilyRows, PibaqSharedMode, ProteinId,
+    QuantMethod, RunCellKey, RunNormalizationTransform, SampleId,
 };
 pub(crate) use vref::VrefMedianAggregation;
 
@@ -181,14 +182,19 @@ pub(crate) struct RatioAggregation {
     /// Leave out the samples of a plex without a measured reference sample
     /// instead of failing.
     pub(crate) drop_plexes_without_reference: bool,
-    /// SDRF-driven `source name` -> plex id map, built once via
-    /// `sample_to_plex` for the reference and log2-ratio steps.
-    pub(crate) sample_to_plex: HashMap<String, String>,
+    /// The plex of each (data file, `source name`) channel.
+    pub(crate) plexes: RunPlexes,
+    /// [`mokume_io::normalize_file_key`] of each data file seen so far.
+    pub(crate) file_keys: HashMap<String, String>,
+    /// The (sample, plex) pairs with data.
+    pub(crate) measured: HashSet<(SampleId, u32)>,
+    /// The (`source name`, data file) channels with data but no plex.
+    pub(crate) without_plex: BTreeSet<(String, String)>,
     pub(crate) fraction_merge: RatioFractionMerge,
     pub(crate) normalization: RatioNormalization,
     pub(crate) min_unique_peptides: usize,
-    /// Median log2 ratio per (protein, peptide, sample), reduced from `records`
-    /// once ingest ends.
+    /// Log2 ratio per (protein, peptide, sample), reduced from `records` once
+    /// ingest ends.
     pub(crate) peptide_ratios: HashMap<(ProteinId, PeptideId, SampleId), f64>,
 }
 
@@ -210,6 +216,7 @@ pub(crate) struct RatioPsm {
     pub(crate) peptide: PeptideId,
     pub(crate) charge: i32,
     pub(crate) sample: SampleId,
+    pub(crate) plex: u32,
     pub(crate) intensity: f64,
 }
 
@@ -287,6 +294,9 @@ pub(crate) struct AggregationMeasurement<'a> {
     pub(crate) intensity: f64,
     pub(crate) ion_name: &'a str,
     pub(crate) sample_name: &'a str,
+    /// SDRF data file of the measured channel, empty when unknown; only the
+    /// ratio method reads it.
+    pub(crate) data_file: &'a str,
     pub(crate) charge: i32,
     /// Quantified by match-between-runs without an identification in its run.
     pub(crate) transferred: bool,

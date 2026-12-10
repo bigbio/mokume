@@ -208,6 +208,24 @@ fn feature_projection(
     ProjectionMask::leaves(schema, leaves)
 }
 
+/// `--filter-score` names whose value QPX 1.4 writes only in a flat column
+/// when it equals that column (`qvalue` and `pg_qvalue` of Spectronaut,
+/// `parent_ion_fraction` of Proteome Discoverer): the column and whether
+/// higher is better. A feature without the `additional_scores` entry reads
+/// the column.
+const FLAT_SCORES: [(&str, &str, bool); 3] = [
+    ("qvalue", "precursor_qvalue", false),
+    ("pg_qvalue", "pg_global_qvalue", false),
+    ("parent_ion_fraction", "parent_ion_fraction", true),
+];
+
+fn flat_score(name: &str) -> Option<(&'static str, bool)> {
+    FLAT_SCORES
+        .iter()
+        .find(|(score, _, _)| *score == name)
+        .map(|&(_, column, higher_better)| (column, higher_better))
+}
+
 fn complete_qvalue(metadata: &ParquetMetaData, name: &str) -> bool {
     matches!(
         name,
@@ -262,21 +280,13 @@ fn score_projection(
         return Ok(Vec::new());
     };
     let top = complete_qvalue(builder.metadata(), name);
-    let field = builder.schema().field_with_name("additional_scores");
-    let structured =
-        !top && field.is_ok_and(|field| matches!(field.data_type(), DataType::Struct(_)));
-    let field_name = if structured {
-        let metadata = builder
-            .metadata()
-            .file_metadata()
-            .key_value_metadata()
-            .into_iter()
-            .flatten()
-            .find(|kv| kv.key == "qpx.struct_lists")
-            .and_then(|kv| kv.value.as_deref());
-        Some(struct_score_layout(metadata, name)?.0)
+    let flat = flat_score(name)
+        .map(|(column, _)| column)
+        .filter(|column| builder.schema().field_with_name(column).is_ok());
+    let scores = if top {
+        ScoreLeaves::None
     } else {
-        None
+        score_leaves(builder, name, flat.is_some())?
     };
     Ok(builder
         .parquet_schema()
@@ -286,16 +296,54 @@ fn score_projection(
         .filter(|(_, column)| {
             let parts = column.path().parts();
             if top {
-                parts == [name]
-            } else {
-                parts[0] == "additional_scores"
-                    && field_name
-                        .as_ref()
-                        .is_none_or(|field| parts.get(1) == Some(field))
+                return parts == [name];
             }
+            flat.is_some_and(|flat| parts == [flat])
+                || (parts[0] == "additional_scores"
+                    && match &scores {
+                        ScoreLeaves::None => false,
+                        ScoreLeaves::All => true,
+                        ScoreLeaves::Field(field) => parts.get(1) == Some(field),
+                    })
         })
         .map(|(index, _)| index)
         .collect())
+}
+
+/// The `additional_scores` leaves a `--filter-score` reads.
+enum ScoreLeaves {
+    None,
+    All,
+    /// The one field of a fixed (struct) score layout.
+    Field(String),
+}
+
+fn score_leaves(
+    builder: &ParquetRecordBatchReaderBuilder<File>,
+    name: &str,
+    has_flat: bool,
+) -> Result<ScoreLeaves> {
+    let structured = builder
+        .schema()
+        .field_with_name("additional_scores")
+        .is_ok_and(|field| matches!(field.data_type(), DataType::Struct(_)));
+    if !structured {
+        return Ok(ScoreLeaves::All);
+    }
+    let metadata = builder
+        .metadata()
+        .file_metadata()
+        .key_value_metadata()
+        .into_iter()
+        .flatten()
+        .find(|kv| kv.key == "qpx.struct_lists")
+        .and_then(|kv| kv.value.as_deref());
+    match struct_score_layout(metadata, name) {
+        Ok((field, _)) => Ok(ScoreLeaves::Field(field)),
+        // The fixed layout lists no such score: only the flat column is read.
+        Err(_) if has_flat => Ok(ScoreLeaves::None),
+        Err(error) => Err(error),
+    }
 }
 
 impl Iterator for QpxParquetReader {
@@ -580,7 +628,9 @@ fn qpx_feature_record(
 
 #[derive(Clone, Copy)]
 enum ScoreColumn<'a> {
-    List(&'a dyn Array),
+    /// `additional_scores` as a list, and the flat column (with whether
+    /// higher is better) that a row without the entry reads.
+    List(&'a dyn Array, Option<(&'a dyn Array, bool)>),
     Scalar(&'a dyn Array, bool, Option<&'a StructArray>),
 }
 
@@ -598,21 +648,37 @@ fn requested_score_column<'a>(
     {
         return Ok(Some(ScoreColumn::Scalar(column, false, None)));
     }
-    let column = column_by_names(batch, SCORE_COLUMNS)?;
+    let flat = flat_score(name).and_then(|(column, higher_better)| {
+        optional_column_by_names(batch, &[column]).map(|column| (column, higher_better))
+    });
+    let column = match (optional_column_by_names(batch, SCORE_COLUMNS), flat) {
+        (Some(column), _) => column,
+        (None, Some((flat, higher_better))) => {
+            return Ok(Some(ScoreColumn::Scalar(flat, higher_better, None)));
+        }
+        (None, None) => column_by_names(batch, SCORE_COLUMNS)?,
+    };
     if let Some(values) = column.as_any().downcast_ref::<StructArray>() {
-        let (field, direction) = struct_score_layout(
+        let layout = struct_score_layout(
             batch
                 .schema()
                 .metadata()
                 .get("qpx.struct_lists")
                 .map(String::as_str),
             name,
-        )?;
+        );
+        let (field, direction) = match (layout, flat) {
+            (Ok(layout), _) => layout,
+            (Err(_), Some((flat, higher_better))) => {
+                return Ok(Some(ScoreColumn::Scalar(flat, higher_better, None)));
+            }
+            (Err(error), None) => return Err(error),
+        };
         let value = struct_column_by_names(values, &[field.as_str()])
             .ok_or_else(|| invalid_input(format!("missing additional_scores field `{name}`")))?;
         return Ok(Some(ScoreColumn::Scalar(value, direction, Some(values))));
     }
-    Ok(Some(ScoreColumn::List(column)))
+    Ok(Some(ScoreColumn::List(column, flat)))
 }
 
 fn selected_score_value(
@@ -624,7 +690,13 @@ fn selected_score_value(
         return Ok(None);
     };
     match scores {
-        ScoreColumn::List(array) => named_score_value(array, row, name),
+        ScoreColumn::List(array, flat) => match (named_score_value(array, row, name)?, flat) {
+            (None, Some((flat, higher_better))) if !flat.is_null(row) => Ok(Some(QpxScoreValue {
+                value: required_score_value(flat, row, name, row)?,
+                higher_better,
+            })),
+            (value, _) => Ok(value),
+        },
         ScoreColumn::Scalar(array, higher_better, parent) => {
             // A null field, like a null struct, is a row without the score.
             if parent.is_some_and(|parent| parent.is_null(row)) || array.is_null(row) {
@@ -1453,6 +1525,98 @@ mod tests {
                 0.01
             );
             assert!(records[1].selected_score.is_none());
+        }
+        Ok(())
+    }
+
+    /// One row of list-typed `additional_scores` with the given entries.
+    fn list_scores(entries: &[(&str, f64, bool)]) -> ArrayRef {
+        use arrow::array::BooleanBuilder;
+        let fields = Fields::from(vec![
+            Field::new("score_name", DataType::Utf8, false),
+            Field::new("score_value", DataType::Float64, true),
+            Field::new("higher_better", DataType::Boolean, true),
+        ]);
+        let struct_builder = StructBuilder::new(
+            fields,
+            vec![
+                Box::new(StringBuilder::new()),
+                Box::new(Float64Builder::new()),
+                Box::new(BooleanBuilder::new()),
+            ],
+        );
+        let mut builder = ListBuilder::new(struct_builder);
+        for &(name, value, higher_better) in entries {
+            let values = builder.values();
+            if let Some(field) = values.field_builder::<StringBuilder>(0) {
+                field.append_value(name);
+            }
+            if let Some(field) = values.field_builder::<Float64Builder>(1) {
+                field.append_value(value);
+            }
+            if let Some(field) = values.field_builder::<BooleanBuilder>(2) {
+                field.append_value(higher_better);
+            }
+            values.append(true);
+        }
+        builder.append(true);
+        Arc::new(builder.finish()) as ArrayRef
+    }
+
+    #[test]
+    fn flat_columns_stand_in_for_scores_qpx_keeps_only_there()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("flat.parquet");
+        // A fixed score layout without the score: the flat column is read.
+        for (name, column, value, higher_better) in [
+            ("parent_ion_fraction", "parent_ion_fraction", 0.8, true),
+            ("qvalue", "precursor_qvalue", 0.01, false),
+            ("pg_qvalue", "pg_global_qvalue", 0.002, false),
+        ] {
+            let batch = with_column(
+                score_batch(Some(0.9))?,
+                column,
+                Arc::new(Float64Array::from(vec![value])),
+            )?;
+            write_scores(&path, &[batch], true)?;
+            let mut reader = QpxParquetReader::open(&path, 8, Some(name), false, false)?;
+            let batch = reader.next_raw_batch().ok_or("missing batch")??;
+            assert!(
+                batch.column_by_name("additional_scores").is_none(),
+                "{name}"
+            );
+            let score = super::flatten_qpx_batch_with_score(&batch, name)?[0]
+                .selected_score
+                .ok_or("missing score")?;
+            assert_eq!(
+                score,
+                super::QpxScoreValue {
+                    value,
+                    higher_better
+                },
+                "{name}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_listed_score_wins_over_its_flat_column() -> Result<(), Box<dyn std::error::Error>> {
+        // The flat column stands in only for a row without the entry.
+        for (entries, expected) in [(&[("qvalue", 0.5, false)][..], 0.5), (&[][..], 0.01)] {
+            let batch = id_run_batch(None, labeled_intensities(&[("LFQ", 10.0)])?)?;
+            let batch = with_column(batch, "additional_scores", list_scores(entries))?;
+            let batch = with_column(
+                batch,
+                "precursor_qvalue",
+                Arc::new(Float64Array::from(vec![Some(0.01)])),
+            )?;
+            let score = super::flatten_qpx_batch_with_score(&batch, "qvalue")?[0]
+                .selected_score
+                .ok_or("missing score")?;
+            assert_eq!(score.value, expected);
+            assert!(!score.higher_better);
         }
         Ok(())
     }

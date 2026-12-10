@@ -324,7 +324,7 @@ impl IngestSinks {
                     for record in &mut batch {
                         contextual_ids.resolve(record, contextual)?;
                         // These methods read only the ids of a measurement.
-                        aggregation.push(record.measurement("", ""))?;
+                        aggregation.push(record.measurement("", "", ""))?;
                     }
                     if to_index.send(batch).is_err() {
                         break;

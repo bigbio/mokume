@@ -52,6 +52,12 @@ removed (see Removed).
   `global_qvalue` columns whenever the file has them, also when some rows are
   null; a null value fails the filter. QPX files without these columns still use
   `additional_scores`.
+- `--filter-score qvalue`, `pg_qvalue` and `parent_ion_fraction` read the
+  `precursor_qvalue`, `pg_global_qvalue` and `parent_ion_fraction` columns
+  for a feature without that `additional_scores` entry, as QPX 1.4 writes
+  Spectronaut and Proteome Discoverer features; such files failed for lacking
+  the score. `parent_ion_fraction` is higher-is-better. An entry, as in older
+  files and DIA-NN's `pg_qvalue`, is still read first.
 - Protein groups are identified by their member set, so the same accessions in
   another stored order form one group, named by the smallest observed order.
   TissueMap uses the group instead of `anchor_protein` and keeps

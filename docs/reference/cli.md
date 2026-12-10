@@ -202,15 +202,16 @@ would no longer represent an integer evidence count.
 | Option | Default | Description |
 |--------|---------|-------------|
 | `--ratio-fraction-merge` | `mean` | Fraction merge strategy: mean or max |
-| `--ratio-normalization` | `none` | `median` subtracts each sample's median peptide log2 ratio before the protein median |
+| `--ratio-normalization` | `none` | `median` subtracts the median peptide log2 ratio of each sample in each plex before the protein median |
 
 Ratio takes its reference samples from `--irs-reference-sample`,
 `--irs-sdrf-column` with `--irs-sdrf-value`, `--irs-reference-regex`, or
 `characteristics[pooled sample]`, and its plexes from `--irs-plex-column`,
 without `--irs`. A reference sample must be a `source name` in the SDRF; every
-sample with data needs a plex, and every plex with data needs a reference sample
-with data. Runs that share a `source name` form one sample in one plex, so give
-each separate experiment (not each fraction) its own source names; see
+channel with data needs a plex, and every plex with data needs a reference
+sample with data. A sample measured in several plexes, such as a label swap that
+keeps its names, takes for each peptide the median of its ratios in those
+plexes; see
 [Ratio Quantification for SILAC](../user-guide/features2proteins.md#ratio-quantification-for-silac).
 `--irs-missing-reference drop` leaves out the samples of a plex without one,
 with a warning, instead of failing. The run also fails when every sample with

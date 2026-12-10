@@ -1,6 +1,7 @@
 //! The check that the samples with data can each get a ratio in their plex.
 
-use crate::{BTreeMap, HashMap, HashSet, Result, invalid_input, warn};
+use crate::plex::RunPlexes;
+use crate::{BTreeMap, BTreeSet, HashMap, HashSet, Result, SampleId, invalid_input, warn};
 
 /// The samples with data, grouped by plex.
 #[derive(Default)]
@@ -16,29 +17,39 @@ pub(super) struct MeasuredPlexes<'a> {
 }
 
 impl<'a> MeasuredPlexes<'a> {
+    /// From the (sample, plex) pairs with data and the (`source name`, data
+    /// file) channels with data but no plex.
     pub(super) fn new(
-        sample_to_plex: &'a HashMap<String, String>,
+        plexes: &'a RunPlexes,
+        sample_names: &'a HashMap<SampleId, String>,
         reference_samples: &HashSet<String>,
-        measured_samples: impl Iterator<Item = &'a str>,
+        measured: &HashSet<(SampleId, u32)>,
+        without_plex: &'a BTreeSet<(String, String)>,
     ) -> Self {
-        let mut measured = Self::default();
-        for sample in measured_samples {
-            let Some(plex) = sample_to_plex.get(sample) else {
-                measured.without_plex.push(sample);
+        let mut grouped = Self {
+            without_plex: without_plex
+                .iter()
+                .map(|(sample, _)| sample.as_str())
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect(),
+            ..Self::default()
+        };
+        let mut references = BTreeSet::new();
+        for (sample, plex) in measured {
+            let Some(sample) = sample_names.get(sample).map(String::as_str) else {
                 continue;
             };
+            let plex = plexes.name(*plex);
             if reference_samples.contains(sample) {
-                measured.referenced.insert(plex.as_str());
-                measured.references.push(sample);
+                grouped.referenced.insert(plex);
+                references.insert(sample);
             } else {
-                measured
-                    .samples
-                    .entry(plex.as_str())
-                    .or_default()
-                    .push(sample);
+                grouped.samples.entry(plex).or_default().push(sample);
             }
         }
-        measured
+        grouped.references = references.into_iter().collect();
+        grouped
     }
 
     /// The plexes without a measured reference sample, each with its samples.

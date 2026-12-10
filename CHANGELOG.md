@@ -68,14 +68,24 @@ removed (see Removed).
   a reference sample, where it wrote an empty matrix before, and names what
   selected the references. SDRF rows without data are not checked. A reference
   sample that is not a `source name` in the SDRF is an error; before, a
-  misspelled name dropped samples without a message. A measured sample without
-  a plex (no `--irs-plex-column` value in any of its rows) is an error instead
-  of being divided by a reference guessed from its name.
+  misspelled name dropped samples without a message. A measured channel whose
+  SDRF row has no `--irs-plex-column` value is an error instead of being
+  divided by a reference guessed from its name.
+- `ratio` assigns a plex to each channel, a data file and `source name`:
+  data files with the same channels form a plex, and `--irs-plex-column` is
+  read for each SDRF row. A sample measured in several plexes, such as a label
+  swap that keeps its names, takes for each peptide the median of its ratios in
+  those plexes instead of one ratio of its intensities averaged over them, and
+  `--ratio-normalization median` centres each plex separately. A reference
+  name shared by several experiments, such as a super-SILAC mix, serves each of
+  them; it formed a plex of its own before.
 - SDRF label cells such as `AC=MS:1002623;nt=TMT127N` match their channel by
   the `NT=` name with the marker in any case, as `--irs-sdrf-value` does; a
   lower-case `nt=` label did not match its channel before.
-- `--irs-sdrf-value` matches an ontology cell such as
-  `NT=SILAC light;AC=PRIDE:0000326` on its `NT=` name, for IRS and `ratio`.
+- `--irs-sdrf-value` with a plain name such as `SILAC light` matches an
+  ontology cell such as `NT=SILAC light;AC=PRIDE:0000326` on its `NT=` name,
+  for IRS and `ratio`; a value with `key=value` parts matches the cells that
+  have all of them, in any order.
   When no requested value matches a row, the error lists the column's values.
 - TissueMap batch correction runs the kernel's ComBat instead of pyCombat on a
   matrix whose missing cells were filled with the protein median. Each

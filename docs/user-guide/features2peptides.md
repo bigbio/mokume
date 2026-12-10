@@ -15,10 +15,10 @@ The `features2peptides` command normalizes feature-level mass spectrometry data 
         --output peptides.csv
     ```
 
-=== "Python (wheel)"
+=== "Python"
 
-    The wheel wrapper validates documented keyword arguments, maps them to the
-    command's exact CLI flags, and runs the same kernel in-process:
+    The Python wrapper validates documented keyword arguments, maps them to the
+    command's exact CLI flags, and runs the same Rust kernel in-process:
 
     ```python
     import mokume
@@ -52,11 +52,9 @@ The `features2peptides` command normalizes feature-level mass spectrometry data 
 
 Use `--run experiment.run.parquet` instead of `--sdrf` to map each
 `(run_file_name, label)` exactly onto `run.samples`. This supports TMT/iTRAQ
-channels and LFQ fractions of the same sample. The run view supplies sample
-accessions, fractions and replicate metadata. Each sample forms its own
-condition (`condition = sample_accession`), including across fractions.
-Python infers technical replicate identifiers from run names, as with SDRF.
-Unmatched measured entries are rejected.
+channels and LFQ fractions of the same sample. The run view supplies sample accessions, fractions and replicate metadata. Each
+sample forms its own condition (`condition = sample_accession`), including
+across fractions. Unmatched measured entries are rejected.
 `--run` and `--sdrf` are mutually exclusive. Omitting both preserves the
 existing metadata inference.
 
@@ -211,7 +209,7 @@ mokume quantify features2peptides \
 !!! note "Group-level filter support"
     The per-row filters (min-intensity floor, peptide length, charge states,
     excluded modifications, missed cleavages) and the per-`(protein, sample)`
-    unique-peptide gate are wired in the kernel and oracle-locked vs Python.
+    unique-peptide gate run in the Rust kernel.
     FDR filtering is opt-in: peptide FDR uses `peptide_qvalue`, while protein
     FDR keeps groups whose minimum `pg_global_qvalue` passes. A requested but
     unpopulated q-value field is an error rather than a no-op.
@@ -238,8 +236,8 @@ mokume quantify features2peptides \
     min-total-intensity / min-proteins / `--filter-max-missing-rate` are
     implemented via a pre-pass. Run-QC rejects individual technical runs;
     missing rate uses the complete distinct `(protein, peptide)` universe among
-    the surviving runs in that sample. Replicate agreement reproduces the Python
-    per-sample behaviour. Filter-config keys that the QPX streaming model cannot
+    the surviving runs in that sample. Replicate agreement is evaluated within
+    one sample, so a threshold above 1 empties the output. Filter-config keys that the QPX streaming model cannot
     evaluate (including sample correlation, search score, and protein coverage)
     are rejected when active. Unknown YAML/JSON keys are also rejected, so a typo
     cannot silently pass through.
@@ -268,9 +266,9 @@ fails instead of writing an unscaled result.
 
 ## Python API
 
-The wheel exposes the same command as a thin wrapper; keyword arguments map to CLI
-validated command flags; unknown keywords and invalid value shapes fail before
-dispatch.
+`mokume.features2peptides` exposes the same command as a thin wrapper; keyword
+arguments map to validated command flags, and unknown keywords or invalid value
+shapes fail before dispatch.
 
 ```python
 import mokume

@@ -9,7 +9,7 @@ Plotting, interactive reports, and piBAQ QC read the tables the kernel writes;
 TissueMap derives a downstream atlas from QPX outputs. These periphery paths are
 documented separately below.
 
-## The Rust wheel
+## Package architecture
 
 ```mermaid
 flowchart TB
@@ -64,9 +64,8 @@ imports a compiled Rust extension rather than driving an external program.
 
 ## Rust-native compute and the Python periphery
 
-The periphery lives in `rust/python/mokume/commands/` and is reached **only**
-through the wheel. Its public workflows are available from both the unified CLI
-and Python API:
+The periphery lives in `rust/python/mokume/commands/`. Its public workflows are
+available from both the unified CLI and Python API:
 
 - `mokume plot tsne`, `mokume plot pca`, `mokume plot de`, `mokume interactive-report` —
   plots and the HTML report built from the `features2proteins` matrix / DE CSVs.
@@ -77,7 +76,7 @@ and Python API:
 Plotting and reporting render kernel tables without re-running the
 kernel-supported computation. TissueMap performs its documented downstream
 analysis and calls the Rust kernel for imputation and ComBat (see
-[Rust Wheel](rust-wheel.md) and [Python Periphery](periphery/index.md)).
+[CLI & Python Interfaces](rust-wheel.md) and [Python Periphery](periphery/index.md)).
 
 piBAQ is a deliberate cross-language path within the base wheel: Python reads the
 installed pyOpenMS `ProteaseDB` and digests the FASTA, PyO3 transfers the complete
@@ -92,8 +91,8 @@ the runtime digest is traceable.
 Agentic recommendation is shipped as an installable host plugin under
 `plugins/mokume/`. The bundle contains one skill, automatic local MCP
 configuration, and a committed knowledge snapshot. Its MCP process is provided
-by `mokume[plugin]` in the default Rust-backed wheel. This path uses the model
-and credentials already owned by Codex or Claude Code.
+by `mokume[plugin]`. This path uses the model and credentials already owned by
+Codex or Claude Code.
 
 The host model reads the skill and calls `mokume.inspect_dataset` with a
 two-condition contrast to receive a contrast-scoped typed profile, deterministic

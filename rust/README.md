@@ -11,8 +11,9 @@ normalization, imputation, batch correction, and differential expression. It is
 designed for the [quantms](https://github.com/bigbio/quantms) ecosystem and works
 through both Python and an installed console command.
 
-It supports piBAQ, TopN, MaxLFQ, and DirectLFQ quantification and ships as the
-`mokume` wheel.
+It supports piBAQ, TopN, MaxLFQ, DirectLFQ, Ratio (TMT/SILAC), and
+virtual-reference median quantification, backed by a single compiled Rust
+kernel.
 
 ## Why mokume?
 
@@ -28,7 +29,7 @@ differential-expression methods, with the heavy lifting rewritten in Rust.
 
 ## Installation
 
-The Python wheel is the recommended way to install mokume:
+Install `mokume` from PyPI:
 
 ```bash
 pip install mokume
@@ -103,6 +104,9 @@ produced through either interface is the same.
 | `quantify features2peptides` | Aggregate features to peptide-level intensities |
 | `quantify peptides2protein` | Roll peptide intensities up to protein quantities |
 | `correct-batches` | Standalone ComBat batch correction (with AnnData export) |
+| `plot tsne` / `plot pca` / `plot de` | Static t-SNE, PCA, volcano, and heatmap plots (`analysis` extra) |
+| `interactive-report` | Interactive HTML DE report (`analysis` extra) |
+| `tissuemap` | Per-dataset tissue proteome atlas pipeline (`tissuemap` extra) |
 
 ## Quantification and methods
 
@@ -116,19 +120,23 @@ steps around them. The full catalog of methods is documented in the
   <img src="https://raw.githubusercontent.com/bigbio/mokume/main/docs/assets/pipeline.svg" alt="The mokume quantify features2proteins pipeline: source data through quantify, normalize, impute, batch-correct, and differential expression, with the best-known methods at each stage" width="100%">
 </p>
 
-- **Quantification:** `maxlfq`, `directlfq`, `pibaq`, `top<N>`, `sum`
-  (also `median`, `ratio`, `abd`, `intensity`, `peptide-count`,
-  `spectral-count`). `peptide-count` uses feature QPX; true `spectral-count`
-  pairs PSM QPX (`--psm`) with its feature QPX (`--parquet`). piBAQ requires a
-  FASTA; TopN, MaxLFQ, and Sum do not. Both count methods require run/sample
-  normalization `none` and reject IRS.
-- **Normalization:** run-level and sample-level options including `median`,
-  `quantile`, `rlr`, and `loess`.
-- **Imputation:** a focused set of imputers, from simple (`mindet`, `knn`) to
-  model-based (`qrilc`, `impseq`).
-- **Batch correction:** native ComBat (parametric, non-parametric, and
-  covariate-aware) that removes technical batch effects while preserving
-  biological signal.
+- **Quantification:** `maxlfq`, `directlfq`, `pibaq`, `top<N>`, `sum`,
+  `median`, `ratio` (TMT and SILAC), `vref-median` (TMT), `abd`, `intensity`,
+  `peptide-count`, and `spectral-count`. `peptide-count` uses feature QPX; true
+  `spectral-count` pairs PSM QPX (`--psm`) with its feature QPX (`--parquet`).
+  piBAQ requires a FASTA; TopN, MaxLFQ, and Sum do not. Both count methods
+  require run/sample normalization `none` and reject `--protein-median-center`
+  and IRS.
+- **Normalization:** run-level, sample-level (`hierarchical`, `global-median`,
+  `condition-median`, `quantile`, `rlr`, `loess`, `tmm`, `median-center`,
+  `mean-center`), IRS, and `--protein-median-center`.
+- **Imputation:** 14 native Rust imputers, from simple (`mean`, `median`,
+  `most_frequent`, `zero`) and left-censored (`mindet`, `minprob`, `qrilc`) to
+  local-similarity (`knn`, `seqknn`) and matrix-completion (`bpca`, `gms`,
+  `impseq`, `impseqrob`).
+- **Batch correction:** native ComBat (Bioconductor sva 3.58.0; parametric,
+  non-parametric, covariate-aware, and missing-value support) that removes
+  technical batch effects while preserving biological signal.
 - **Differential expression:** `limma`, `deqms`, `rots`, `limrots`,
   `proda`, and an ensemble, with BH (default), IHW, BKY, or Storey FDR control
   and fixed or data-driven effect-size gates. LimROTS gives
@@ -181,7 +189,8 @@ result interpretation, and numerical comparison with the previous kernel are in
 - [Documentation home](https://github.com/bigbio/mokume/blob/main/docs/index.md)
 - [Quick start](https://github.com/bigbio/mokume/blob/main/docs/quickstart.md)
 - [Installation](https://github.com/bigbio/mokume/blob/main/docs/installation.md)
-- [Rust wheel](https://github.com/bigbio/mokume/blob/main/docs/rust-wheel.md)
+- [CLI & Python interfaces](https://github.com/bigbio/mokume/blob/main/docs/rust-wheel.md)
+- [Python API](https://github.com/bigbio/mokume/blob/main/docs/reference/python-api.md)
 - [Architecture](https://github.com/bigbio/mokume/blob/main/docs/architecture.md)
 - [Benchmarks](https://github.com/bigbio/mokume/tree/main/benchmarks)
 

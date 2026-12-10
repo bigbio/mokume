@@ -48,8 +48,8 @@ Based on comprehensive benchmarking comparing 7 algorithms × 3 quantification m
 ### Validated (Already Implemented)
 
 - [x] **Protein-level batch correction** - benchmark confirms most robust strategy
-- [x] **ComBat** - native Rust implementation (oracle-verified against inmoose), with covariate support
-- [x] **MaxLFQ, Top3/TopN, piBAQ quantification** - all three tested, MaxLFQ recommended
+- [x] **ComBat** - native Rust implementation (checked against Bioconductor sva 3.58.0), with covariate and missing-value support
+- [x] **MaxLFQ, DirectLFQ, Top3/TopN, piBAQ, Ratio, and vref-median quantification** - all in the native Rust kernel
 
 ### Evaluation Metrics to Consider
 

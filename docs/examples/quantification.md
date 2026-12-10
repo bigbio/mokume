@@ -2,7 +2,7 @@
 
 Aggregate feature-level intensities into a protein x sample matrix. mokume
 supports several quantification methods; you pick one with a single option
-(`--quant-method` on the CLI or `quant_method=` from the wheel).
+(`--quant-method` on the CLI or `quant_method=` in Python).
 
 The examples below run against the shipped fixture
 `rust/tests/example/feature_wide.parquet` (500 features, 10 samples) with its
@@ -20,11 +20,12 @@ CSV: the first column is `ProteinName`, the remaining columns are one per sample
 | `sum` | Sum of all peptide intensities |
 | `median` | Median peptide intensity |
 
-`pibaq`, `ratio`, `abd`, `intensity`, and `peptide-count` are also valid for
-feature input. True `spectral-count` pairs `--psm` with its matching feature QPX
-via `--parquet` and requires SDRF; piBAQ is covered on the
+`pibaq`, `ratio`, `vref-median`, `abd`, `intensity`, and `peptide-count` are
+also valid for feature input. True `spectral-count` pairs `--psm` with its
+matching feature QPX via `--parquet` and requires SDRF; piBAQ is covered on the
 [Absolute Expression](absolute-expression.md) page. Both count methods use
-`none` for run/sample intensity normalization and reject IRS.
+`none` for run/sample intensity normalization and reject
+`--protein-median-center` and IRS.
 
 ## Run a quantification
 
@@ -67,12 +68,12 @@ via `--parquet` and requires SDRF; piBAQ is covered on the
         --quant-method median
     ```
 
-=== "Python (wheel)"
+=== "Python"
 
     ```python
     import mokume
 
-    # The wheel wrapper maps kwargs to CLI flags (quant_method -> --quant-method)
+    # The Python wrapper maps kwargs to CLI flags (quant_method -> --quant-method)
     # and runs the same Rust kernel in-process.
     for method in ["maxlfq", "directlfq", "top3", "sum", "median"]:
         mokume.features2proteins(

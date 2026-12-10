@@ -1,10 +1,9 @@
 # User Guide
 
-This section covers the practical usage of each mokume command. The
-`mokume` wheel installs a `mokume` console command backed by the compiled
-`mokume._mokume` extension and the wheel's Python periphery. Compute commands
-run the Rust kernel in-process; plotting, reporting, and TissueMap commands
-route to the periphery.
+This section covers the practical usage of each mokume command. `mokume`
+installs a single console command backed by the compiled `mokume._mokume` Rust
+extension and its Python periphery. Compute commands run the Rust kernel
+in-process; plotting, reporting, and TissueMap commands route to the periphery.
 
 ## Rust-native compute commands
 
@@ -30,12 +29,12 @@ Standalone batch correction for already-quantified protein data. Combines multip
 
 ## Python periphery commands
 
-The same `mokume` console command exposes `tsne-visualization`, `tissuemap`,
-`de-plots`, and `interactive-report`. These commands live in the Python
-periphery of the wheel: plotting and reporting consume kernel tables, while
-TissueMap derives its downstream atlas from QPX data. Install the relevant
+The same `mokume` console command exposes `plot` (`pca`, `tsne`, `de`,
+`profile`), `interactive-report`, and `tissuemap`. Plotting and reporting
+consume kernel tables, while TissueMap derives its downstream atlas from QPX
+data (calling the Rust kernel for ComBat and imputation). Install the relevant
 extra (`analysis`, `tissuemap`, or `all`) to pull in their libraries.
-The top-level Python wrappers remain available for scripts. Evidence-bound
+The top-level Python wrappers are available for scripts. Evidence-bound
 method selection is available through the
-[Mokume Plugin](agentic-plugin.md), which uses the default Rust-backed wheel
-and the deterministic recommendation service.
+[Mokume Plugin](agentic-plugin.md), which uses `mokume[plugin]` and the
+deterministic recommendation service.

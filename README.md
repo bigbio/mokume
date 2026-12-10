@@ -36,16 +36,16 @@ mokume/
 ```
 
 - **`rust/crates/`** — the Rust compute kernel: quantification, normalization,
-  imputation, batch correction, and differential expression. The wheel exposes
-  it through the in-process `mokume._mokume` extension and the `mokume`
-  console command.
-- **`rust/python/mokume/`** — the wheel's Python layer: keyword wrappers around
-  the kernel, plus the plotting, reporting, TissueMap, and agentic periphery that
+  imputation, batch correction, and differential expression, exposed in-process
+  through the compiled `mokume._mokume` extension and the `mokume` console
+  command.
+- **`rust/python/mokume/`** — the Python layer: keyword wrappers around the
+  kernel, plus the plotting, reporting, TissueMap, and agentic periphery that
   reads the tables the kernel writes.
 
 ## Installation
 
-Install the default Rust-backed distribution:
+Install `mokume` from PyPI:
 
 ```bash
 pip install mokume
@@ -71,9 +71,9 @@ pip install "mokume[all]"        # all Python periphery dependencies
 ```
 
 The installed `mokume --help` lists both the Rust-native compute commands and
-the optional wheel workflows. After installing the matching extra, run
-`mokume plot tsne`, `mokume tissuemap`, `mokume plot de`, or
-`mokume interactive-report` directly.
+the optional Python periphery workflows. After installing the matching extra,
+run `mokume plot tsne`, `mokume plot pca`, `mokume plot de`,
+`mokume interactive-report`, or `mokume tissuemap` directly.
 
 Mokume and the optional Plugin/MCP workflow require Python 3.10 or newer.
 If `pip install mokume` installs 0.1.0, the earlier pure-Python release,
@@ -107,9 +107,10 @@ mokume quantify features2proteins \
   --output proteins.csv --de-output de_results.csv
 ```
 
-The wheel runs the same kernel in-process from Python:
+The same kernel runs in-process from Python:
 `mokume.features2proteins(parquet="features.parquet", sdrf="samples.sdrf.tsv", quant_method="maxlfq", output="proteins.csv")`.
-Each keyword argument maps to a CLI flag; see [Rust wheel](docs/rust-wheel.md).
+Each keyword argument maps to a CLI flag; see
+[CLI & Python interfaces](docs/rust-wheel.md).
 
 ## Running different analyses
 
@@ -162,6 +163,9 @@ Runnable examples per analysis: [quantification methods](docs/examples/quantific
 | `quantify features2peptides` | Aggregate features to peptide-level intensities |
 | `quantify peptides2protein` | Roll peptide intensities up to protein quantities |
 | `correct-batches` | Standalone ComBat batch correction (with AnnData export) |
+| `plot tsne` / `plot pca` / `plot de` | Static t-SNE, PCA, volcano, and heatmap plots (`analysis` extra) |
+| `interactive-report` | Interactive HTML DE report (`analysis` extra) |
+| `tissuemap` | Per-dataset tissue proteome atlas pipeline (`tissuemap` extra) |
 
 ## Quantification and methods
 
@@ -172,20 +176,25 @@ Runnable examples per analysis: [quantification methods](docs/examples/quantific
 </p>
 
 - **Quantification:** `maxlfq`, `directlfq`, `pibaq`, `top<N>` (`top3`, `top5`,
-  `top10`, ... — the N is part of the method name), `sum` (also `median`,
-  `ratio`, `abd`, `intensity`, `peptide-count`, `spectral-count`). `peptide-count`
-  counts distinct canonical peptides from feature QPX; true `spectral-count`
-  pairs PSM QPX (`--psm`) with its feature QPX (`--parquet`) and counts each
-  unique QPX `psm_id`. piBAQ requires a FASTA; TopN, MaxLFQ, and Sum do not.
-  The two count methods reject intensity normalization and IRS rather than
-  silently accepting no-op scaling.
-- **Normalization:** run-level and sample-level options including `median`,
-  `quantile`, `rlr`, and `loess`.
-- **Imputation:** a wide set of imputers, from simple (`mindet`, `knn`) to
-  model-based (`qrilc`, `impseq`).
-- **Batch correction:** native ComBat (parametric, non-parametric, and
-  covariate-aware) that removes technical batch effects while preserving
-  biological signal.
+  `top10`, ... — the N is part of the method name), `sum`, `median`, `ratio`
+  (TMT and SILAC, with `--ratio-normalization median`), `vref-median` (TMT
+  virtual-reference median), `abd`, `intensity`, `peptide-count`, and
+  `spectral-count`. `peptide-count` counts distinct canonical peptides from
+  feature QPX; true `spectral-count` pairs PSM QPX (`--psm`) with its feature
+  QPX (`--parquet`) and counts each unique QPX `psm_id`. piBAQ requires a
+  FASTA; TopN, MaxLFQ, and Sum do not. The two count methods reject intensity
+  normalization, `--protein-median-center`, and IRS rather than silently
+  accepting no-op scaling.
+- **Normalization:** run-level, sample-level (`hierarchical`, `global-median`,
+  `condition-median`, `quantile`, `rlr`, `loess`, `tmm`, `median-center`,
+  `mean-center`), IRS for multi-plex TMT, and `--protein-median-center`.
+- **Imputation:** 14 native Rust imputers, from simple (`mean`, `median`,
+  `most_frequent`, `zero`) and left-censored (`mindet`, `minprob`, `qrilc`) to
+  local-similarity (`knn`, `seqknn`) and matrix-completion (`bpca`, `gms`,
+  `impseq`, `impseqrob`).
+- **Batch correction:** native ComBat (Bioconductor sva 3.58.0; parametric,
+  non-parametric, covariate-aware, and missing-value support) that removes
+  technical batch effects while preserving biological signal.
 - **Differential expression:** `limma`, `deqms`, `rots`, `limrots`,
   `proda`, and an ensemble (see below).
 
@@ -231,10 +240,10 @@ kernel writes.
 
 The Mokume Plugin is a separate installable host bundle. It contributes a
 skill, a traceable knowledge snapshot, and automatic local MCP configuration;
-the MCP tools call the default wheel's Rust-backed matrix APIs.
+the MCP tools call mokume's Rust-backed matrix APIs.
 
-The wheel's Python API and console command share one compiled kernel, so a
-result computed through either interface is identical. For the full design, see
+The Python API and console command share one compiled kernel, so a result
+computed through either interface is identical. For the full design, see
 [docs/architecture.md](docs/architecture.md).
 
 ## Example: a tissue proteome atlas
@@ -309,7 +318,7 @@ FDR < 0.05 and |log2FC| > 0.5. The complete, copy-pasteable workflow is in
 - [Quick start](docs/quickstart.md)
 - [Installation](docs/installation.md)
 - [User guide](docs/user-guide/) · [Method concepts](docs/concepts/)
-- [Rust wheel](docs/rust-wheel.md) · [Architecture](docs/architecture.md)
+- [CLI & Python interfaces](docs/rust-wheel.md) · [Python API](docs/reference/python-api.md) · [Architecture](docs/architecture.md)
 - [Benchmarks](benchmarks/)
 
 ## Citation

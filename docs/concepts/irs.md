@@ -92,7 +92,7 @@ mokume quantify features2proteins \
     --irs --irs-reference-regex "pool|bridge|control"
 ```
 
-### Python (wheel)
+### Python
 
 ```python
 import mokume
@@ -117,8 +117,8 @@ mokume.features2proteins(
 )
 ```
 
-Reference and plex detection happen inside the kernel from the SDRF — the wheel
-never recomputes them.
+Reference and plex detection happen inside the Rust kernel from the SDRF — the
+Python wrapper passes the flags through without recomputing them.
 
 !!! note "Channel-based IRS"
     The SDRF-driven multi-plex IRS described here runs in `features2proteins`.

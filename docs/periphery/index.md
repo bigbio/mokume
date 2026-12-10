@@ -1,13 +1,11 @@
 # Python Periphery
 
-The periphery is the Python half of the toolkit: plotting, tissue maps,
-interactive reports, the piBAQ QC report, and the QC / comparison reports.
-It lives in
-`rust/python/mokume/commands/` (plus `rust/python/mokume/reports/`,
-`rust/python/mokume/plotting/` and `rust/python/mokume/tissuemap/`) and is
-reached **only** through the
-`pip install mokume` wheel. The Rust compute extension does not import this
-periphery.
+The periphery is the Python presentation and atlas layer of the toolkit:
+plotting, tissue maps, interactive reports, the piBAQ QC report, and the QC /
+comparison reports. It lives in `rust/python/mokume/commands/` (plus
+`rust/python/mokume/reports/`, `rust/python/mokume/plotting/` and
+`rust/python/mokume/tissuemap/`). The Rust compute extension does not import
+this periphery.
 
 ## Reporting reads kernel output
 
@@ -48,7 +46,7 @@ pyOpenMS-backed FASTA digestion is part of the base piBAQ capability.
 ## CLI and Python entry points
 
 The public plotting, report, and TissueMap workflows are available directly
-from the wheel console command:
+from the `mokume` console command:
 
 ```bash
 mokume plot tsne --input ./proteins --pattern proteins.tsv --output tsne.pdf

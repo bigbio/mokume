@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use clap::Parser;
-use mokume_core::TransferredFeatures;
+use mokume_core::{SharedPeptides, TransferredFeatures};
 
 use crate::{Cli, Commands, Features2ProteinsArgs, QuantifyCommands};
 
@@ -357,6 +357,30 @@ fn transferred_features_are_kept_unless_dropped() {
             panic!("expected a valid config for {extra:?}");
         };
         assert_eq!(config.input.transferred_features, expected, "{extra:?}");
+    }
+}
+
+#[test]
+fn shared_peptides_are_dropped_unless_razor() {
+    let base = [
+        "mokume",
+        "quantify",
+        "features2proteins",
+        "--parquet",
+        "input.parquet",
+        "--output",
+        "protein.csv",
+    ];
+    for (extra, expected) in [
+        (&[][..], SharedPeptides::Drop),
+        (&["--shared-peptides", "drop"][..], SharedPeptides::Drop),
+        (&["--shared-peptides", "RAZOR"][..], SharedPeptides::Razor),
+    ] {
+        let cli = Cli::parse_from(base.iter().chain(extra).copied());
+        let Ok(config) = features_to_proteins_args(cli).into_config() else {
+            panic!("expected a valid config for {extra:?}");
+        };
+        assert_eq!(config.shared_peptides, expected, "{extra:?}");
     }
 }
 

@@ -204,6 +204,42 @@ created only from a peptide row, so it always has at least one peptide and
 two peptides per cell, the default of earlier releases. piBAQ rejects the
 option.
 
+## Shared Peptides
+
+A search engine marks a feature row as shared (`unique = false`) when its
+peptide maps to more than one protein; a row without a `unique` value counts
+as shared when it lists more than one accession. By default these rows are
+dropped, so a protein group is quantified from its unique peptides only. Pass
+`--shared-peptides razor` to count each shared row for the protein group
+written in that row, as MaxQuant's "unique + razor" setting does:
+
+```bash
+mokume quantify features2proteins \
+    -p features.parquet -o proteins.csv -s experiment.sdrf.tsv \
+    --quant-method maxlfq --shared-peptides razor
+```
+
+Mokume uses the row's group as written and does not reassign shared peptides.
+DIA-NN writes the group that its protein inference assigned the precursor to,
+so each shared peptide counts for one group. A producer that lists every
+protein a peptide maps to makes the row a group of its own (for example
+`A;B`, next to the groups `A` and `B`). Rows without protein accessions
+belong to no group and are dropped either way. With `razor`, `--min-unique`
+counts the kept shared peptides too, and the median normalization pre-pass
+includes them. piBAQ allocates shared peptides itself (`--pibaq-shared`) and
+`spectral-count` reads PSMs, so both reject the option. MSstats input has no
+shared flag of its own, so it rejects `razor`.
+`features2peptides --keep-shared-peptides` keeps the same rows.
+
+Keep the default unless the coverage matters more, for example when a search
+against several related proteomes of one organism marks most peptides as
+shared. A shared peptide carries the signal of every protein it maps to, so it
+misleads when those proteins change differently. On 15 DIA-NN spike-in
+datasets, `razor` reported 1–2% more protein groups and left the fold changes
+of the groups that `drop` also reports about unchanged, but the added groups
+were called false positives two to seven times as often as those groups, and
+peptides shared between species did the most harm.
+
 ## Protein FDR Filter
 
 QPX feature tables are not always filtered at the same protein FDR: DIA-NN

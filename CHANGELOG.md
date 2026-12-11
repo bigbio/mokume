@@ -120,6 +120,9 @@ removed (see Removed).
   `comment[technical replicate]` and `comment[fraction identifier]`, which
   usually means a duplicated name, and INFO otherwise. The output does not
   change.
+- `features2proteins --shared-peptides razor` counts each feature row marked
+  shared (`unique = false`) for the protein group in that row instead of
+  dropping it. The default `drop` keeps the previous output.
 
 ### Removed
 

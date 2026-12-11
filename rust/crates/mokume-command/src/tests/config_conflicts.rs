@@ -29,6 +29,18 @@ const OPTION_CONFLICTS: &[(&str, &str)] = &[
         "--transferred-features requires QPX --parquet feature input",
     ),
     (
+        "-p in.parquet -f db.fasta --quant-method pibaq --shared-peptides razor",
+        "--shared-peptides does not apply to pibaq",
+    ),
+    (
+        "-p in.parquet --psm in.psm.parquet -s s.tsv --quant-method spectral-count --shared-peptides drop",
+        "--shared-peptides does not apply to pibaq",
+    ),
+    (
+        "--msstats in.csv -s s.tsv --shared-peptides razor",
+        "--shared-peptides razor requires QPX --parquet feature input",
+    ),
+    (
         "-p in.parquet -s s.tsv --normalization-proteins np.txt --sample-normalization quantile",
         "--normalization-proteins requires globalmedian or conditionmedian",
     ),

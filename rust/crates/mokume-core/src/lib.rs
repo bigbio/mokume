@@ -12,7 +12,7 @@ pub use config::{
     IntensityFilterConfig, IrsChannelConfig, IrsConfig, IrsMissingReference, IrsScope, IrsStat,
     MaxLfqConfig, NamedScoreFilterConfig, NormalizationConfig, OutputConfig, OutputFormat,
     PeptideFilterConfig, PibaqConfig, PibaqFamilyRows, PibaqSharedMode, PreprocessingFilterConfig,
-    ProteinFilterConfig, RatioConfig, RunQcFilterConfig, RuntimeConfig, TmtConfig,
+    ProteinFilterConfig, RatioConfig, RunQcFilterConfig, RuntimeConfig, SharedPeptides, TmtConfig,
     TmtInterferenceFloor, TmtRowMerge, TransferredFeatures,
 };
 pub use error::{MokumeError, Result};

@@ -13,6 +13,7 @@ const REQUIRED_FEATURES_TO_PROTEINS_OPTIONS: &[&str] = &[
     "--filter-protein-fdr",
     "--transferred-features",
     "--transferred-weight",
+    "--shared-peptides",
     "--keep-contaminants",
     "--run-normalization",
     "--sample-normalization",

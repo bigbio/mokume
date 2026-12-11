@@ -38,6 +38,20 @@ fn technical_replicates_merge_consistently_for_proteins_and_peptide_exports()
     protein_config.output.export_unnormalized_peptides = None;
     run_features_to_proteins(&protein_config)?;
     assert_eq!(std::fs::read(&proteins)?, serial_proteins);
+
+    // piBAQ divides both samples by the same theoretical peptide count.
+    protein_config.quantification = QuantMethod::Pibaq;
+    run_features_to_proteins_with_pibaq_digest(
+        &protein_config,
+        test_pibaq_digest(&[("P1", &["PEPTIDEAK", "APEPTIDECK"])]),
+    )?;
+    let pibaq = read_csv(&proteins)?;
+    assert_eq!(pibaq.headers, ["ProteinName", "A", "B"]);
+    let (a, b) = (
+        pibaq.rows[0][1].parse::<f64>()?,
+        pibaq.rows[0][2].parse::<f64>()?,
+    );
+    assert!((a / b - 560.0 / 200.0).abs() < 1e-12, "piBAQ A {a}, B {b}");
     Ok(())
 }
 

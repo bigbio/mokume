@@ -3,12 +3,13 @@ use crate::accessions::{
 };
 use crate::aggregation::{
     AggregationMeasurement, FeatureAggregation, FeatureWeights, MaxLfqFeatureAggregation,
-    PibaqAggregation, PibaqFeatureAggregation, RatioAggregation, VrefMedianAggregation,
+    PeptideCells, PeptideIntensities, PibaqAggregation, PibaqFeatureAggregation, RatioAggregation,
+    VrefMedianAggregation,
 };
 use crate::from_peptides::PibaqDigest;
 use crate::peptide_normalization::{
-    apply_dataset_norm_to_peptide_cells, collapse_to_canonical, push_peptide_max,
-    sum_peptide_values, top_n_intensities, writes_canonical_cells,
+    apply_dataset_norm_to_peptide_cells, collapse_to_canonical, sum_peptide_values,
+    top_n_intensities, writes_canonical_cells,
 };
 use crate::protein_matrix::ProteinValues;
 use crate::solvers::{
@@ -29,10 +30,12 @@ impl FeatureAggregation {
         pibaq_digest: Option<PibaqDigest>,
     ) -> Result<Self> {
         match config.quantification {
-            QuantMethod::Sum | QuantMethod::Intensity => Ok(Self::Sum(HashMap::new())),
-            QuantMethod::Median => Ok(Self::Median(HashMap::new())),
-            QuantMethod::Abd => Ok(Self::Abd(HashMap::new())),
-            QuantMethod::PeptideCount => Ok(Self::PeptideCount(HashMap::new())),
+            QuantMethod::Sum | QuantMethod::Intensity => {
+                Ok(Self::Sum(PeptideIntensities::default()))
+            }
+            QuantMethod::Median => Ok(Self::Median(PeptideIntensities::default())),
+            QuantMethod::Abd => Ok(Self::Abd(PeptideIntensities::default())),
+            QuantMethod::PeptideCount => Ok(Self::PeptideCount(PeptideIntensities::default())),
             QuantMethod::SpectralCount => Err(invalid_input(
                 "spectral_count requires the PSM-level aggregation path",
             )),
@@ -76,7 +79,7 @@ impl FeatureAggregation {
         }
         Ok(Self::TopN {
             topn: config.topn_peptides,
-            cells: HashMap::new(),
+            cells: PeptideIntensities::default(),
             weights: config.input.transferred_weight.map(FeatureWeights::new),
         })
     }
@@ -91,7 +94,7 @@ impl FeatureAggregation {
             | Self::Median(cells)
             | Self::Abd(cells)
             | Self::PeptideCount(cells) => {
-                push_peptide_max(cells, cell, measurement.peptide, measurement.intensity);
+                cells.push(cell, measurement);
             }
             Self::Pibaq(pibaq) => {
                 pibaq.push(measurement);
@@ -103,7 +106,7 @@ impl FeatureAggregation {
                 vref.push(measurement);
             }
             Self::TopN { cells, weights, .. } => {
-                push_peptide_max(cells, cell, measurement.peptide, measurement.intensity);
+                cells.push(cell, measurement);
                 if let Some(weights) = weights {
                     weights.push(cell, measurement.peptide, measurement.transferred);
                 }
@@ -153,7 +156,7 @@ impl FeatureAggregation {
             | Self::PeptideCount(cells)
             | Self::TopN { cells, .. } => {
                 apply_dataset_norm_to_peptide_cells(
-                    cells,
+                    &mut cells.cells,
                     method,
                     allowed_cells,
                     peptide_to_canonical,
@@ -267,14 +270,14 @@ impl FeatureAggregation {
     /// thread. `None` for piBAQ and Ratio, whose `push` reads names.
     pub(crate) fn empty_like(&self) -> Option<Self> {
         Some(match self {
-            Self::Sum(_) => Self::Sum(HashMap::new()),
-            Self::Median(_) => Self::Median(HashMap::new()),
-            Self::Abd(_) => Self::Abd(HashMap::new()),
-            Self::PeptideCount(_) => Self::PeptideCount(HashMap::new()),
+            Self::Sum(_) => Self::Sum(PeptideIntensities::default()),
+            Self::Median(_) => Self::Median(PeptideIntensities::default()),
+            Self::Abd(_) => Self::Abd(PeptideIntensities::default()),
+            Self::PeptideCount(_) => Self::PeptideCount(PeptideIntensities::default()),
             Self::VrefMedian(_) => Self::VrefMedian(VrefMedianAggregation::default()),
             Self::TopN { topn, weights, .. } => Self::TopN {
                 topn: *topn,
-                cells: HashMap::new(),
+                cells: PeptideIntensities::default(),
                 weights: weights
                     .as_ref()
                     .map(|weights| FeatureWeights::new(weights.transferred)),
@@ -357,10 +360,10 @@ impl FeatureAggregation {
     ) -> Result<(ProteinValues, HashMap<CellKey, f64>)> {
         let rollup = CellRollup::new(allowed_cells, peptide_to_canonical);
         let values = match self {
-            Self::Sum(cells) => rollup.sum(cells),
-            Self::Median(cells) => rollup.canonical(cells, canonical_median),
-            Self::Abd(cells) => rollup.canonical(cells, abundance),
-            Self::PeptideCount(cells) => rollup.canonical(cells, canonical_count),
+            Self::Sum(cells) => rollup.sum(cells.cells),
+            Self::Median(cells) => rollup.canonical(cells.cells, canonical_median),
+            Self::Abd(cells) => rollup.canonical(cells.cells, abundance),
+            Self::PeptideCount(cells) => rollup.canonical(cells.cells, canonical_count),
             Self::Pibaq(pibaq) => pibaq.finalize(proteins)?,
             Self::Ratio(ratio) => ratio.finalize()?,
             Self::VrefMedian(vref) => vref.finalize(allowed_cells)?,
@@ -368,7 +371,7 @@ impl FeatureAggregation {
                 topn,
                 cells,
                 weights,
-            } => rollup.top_n(cells, weights, topn),
+            } => rollup.top_n(cells.cells, weights, topn),
             Self::Lfq {
                 route_to_directlfq,
                 maxlfq_min_ratio_count,
@@ -397,8 +400,6 @@ impl FeatureAggregation {
         Ok((ProteinValues::Cells(values), HashMap::new()))
     }
 }
-
-type PeptideCells = HashMap<CellKey, HashMap<PeptideId, f64>>;
 
 struct CellRollup<'a> {
     allowed_cells: &'a HashSet<CellKey>,

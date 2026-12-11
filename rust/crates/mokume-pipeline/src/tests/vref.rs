@@ -25,6 +25,7 @@ mod cases {
                     sample_name: "",
                     charge: 2,
                     transferred: false,
+                    replicate: None,
                     row,
                 });
             }
@@ -119,6 +120,7 @@ mod cases {
             sample_name: "",
             charge: 2,
             transferred: false,
+            replicate: None,
             row,
         }
     }
@@ -184,6 +186,7 @@ mod cases {
                 sample_name: "",
                 charge: 2,
                 transferred: false,
+                replicate: None,
                 row: 1,
             });
         }

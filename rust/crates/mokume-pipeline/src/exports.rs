@@ -1,6 +1,7 @@
 mod peptide;
 use crate::aggregation::IntensityFactors;
 use crate::state::CellKey;
+use crate::technical_replicates::{ReplicateMaxima, TechnicalReplicate};
 use crate::{
     FeatureToProteinsConfig, HashMap, HashSet, Path, PathBuf, PeptideId, ProteinId, Result,
     SampleId, SdrfRecord, StringIdRegistry,
@@ -43,6 +44,7 @@ pub(crate) fn parse_razor_handling(handling: &str) -> RazorHandling {
 #[derive(Debug, Default)]
 pub(crate) struct PeptideExport {
     pub(crate) rows: HashMap<PeptideExportKey, ExportIons>,
+    pub(crate) replicate_maxima: ReplicateMaxima<(PeptideExportKey, PeptideId), 2>,
     pub(crate) contexts: Vec<PeptideExportContext>,
     pub(crate) context_ids: HashMap<(u32, u32, Option<u32>, i64), u32>,
     pub(crate) context_labels: StringIdRegistry<u32>,
@@ -69,7 +71,7 @@ pub(crate) struct PeptideExportKey {
     pub(crate) context: u32,
 }
 
-/// Per-ion maxima for `--export-peptides` and `--export-unnormalized-peptides`.
+/// Merged per-ion values for `--export-peptides` and `--export-unnormalized-peptides`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct IonValues {
     pub(crate) intensity: f64,
@@ -141,20 +143,10 @@ impl IntermediateExports {
         self.peptides || self.unnormalized_peptides
     }
 
-    pub(crate) fn new(config: &FeatureToProteinsConfig) -> Self {
+    pub(crate) fn new(config: &FeatureToProteinsConfig, run_mode: bool) -> Self {
         Self {
             peptides: config.output.export_peptides.is_some(),
             unnormalized_peptides: config.output.export_unnormalized_peptides.is_some(),
-            rows: PeptideExport::default(),
-        }
-    }
-
-    /// Variant of [`IntermediateExports::new`] that requests run-level peptide
-    /// keys, used only by `features2peptides --aggregation_level run`.
-    pub(crate) fn new_with_run_mode(config: &FeatureToProteinsConfig, run_mode: bool) -> Self {
-        Self {
-            peptides: config.output.export_peptides.is_some(),
-            unnormalized_peptides: false,
             rows: PeptideExport {
                 run_mode,
                 ..PeptideExport::default()
@@ -167,6 +159,7 @@ impl IntermediateExports {
         measurement: IntermediateMeasurement<'_>,
         raw_intensity: f64,
         intensity_factors: Option<&IntensityFactors>,
+        replicate: Option<TechnicalReplicate>,
     ) -> Result<()> {
         if !self.has_peptides() {
             return Ok(());
@@ -179,7 +172,7 @@ impl IntermediateExports {
             ),
             _ => raw_intensity,
         };
-        self.rows.push(measurement, unnormalized)
+        self.rows.push(measurement, unnormalized, replicate)
     }
 
     pub(crate) fn write(

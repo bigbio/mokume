@@ -17,6 +17,7 @@ mod cases {
     ) -> RatioAggregation {
         RatioAggregation {
             records: Vec::new(),
+            replicate_maxima: Default::default(),
             sample_names: HashMap::new(),
             reference_samples: HashSet::from(["ref".to_owned()]),
             reference_source: "the test".to_owned(),
@@ -87,6 +88,7 @@ mod cases {
             sample_name,
             charge: 2,
             transferred: false,
+            replicate: None,
             // The channels of one PSM share its source row.
             row: u64::from(peptide),
         });

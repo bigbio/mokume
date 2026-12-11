@@ -22,6 +22,7 @@ mod cases {
                     sdrf_record: None,
                 },
                 intensity * 2.0,
+                None,
             )?;
         }
         let ions = export.rows[&super::PeptideExportKey {

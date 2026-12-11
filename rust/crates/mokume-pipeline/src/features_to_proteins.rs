@@ -5,7 +5,9 @@ use crate::from_peptides::PibaqDigest;
 use crate::normalization_factors::collect_intensity_factors;
 use crate::protein_matrix::{ProteinMatrix, ProteinValues};
 use crate::qpx_stream::{build_tmt_processor, stream_input_features, stream_tmt_features};
-use crate::state::{CellKey, ContextualIds, FeatureToProteinState, IngestRecord, PeptideIndex};
+use crate::state::{
+    CellKey, ContextualIds, FeatureToProteinState, IngestBatch, IngestRecord, PeptideIndex,
+};
 use crate::validation::{
     dataset_sample_normalization_method, expand_de_contrasts_file, input_sample_table,
     required_parquet, resolve_de_method, validate_de_ensemble_options,
@@ -150,7 +152,7 @@ fn aggregate_protein_features(
     memory.check("normalization pre-pass")?;
     let intensity_factors = (!intensity_factors.is_empty()).then_some(&intensity_factors);
     let dataset_normalization = dataset_sample_normalization_method(config)?;
-    let mut state = FeatureToProteinState::new(config, sdrf, raw_sdrf, pibaq_digest)?;
+    let mut state = FeatureToProteinState::new(config, sdrf, raw_sdrf, pibaq_digest, false)?;
     state.protein_fdr_allowed = protein_fdr_allowed;
     ingest_protein_features(
         &mut state,
@@ -205,7 +207,9 @@ fn ingest_protein_features(
                     None,
                 )
             },
-        )
+        )?;
+        state.aggregation.merge_replicates();
+        Ok(())
     } else {
         ingest_features(state, config, sdrf, memory, intensity_factors)
     }
@@ -236,7 +240,7 @@ fn ingest_features(
         None
     };
     let Some(placeholder) = placeholder else {
-        return stream_input_features(&config.input, sdrf, memory, None, |feature| {
+        stream_input_features(&config.input, sdrf, memory, None, |feature| {
             state.ingest(
                 &feature,
                 sdrf_lookup.as_mut(),
@@ -244,11 +248,13 @@ fn ingest_features(
                 intensity_factors,
                 None,
             )
-        });
+        })?;
+        state.aggregation.merge_replicates();
+        return Ok(());
     };
     let mut sinks = IngestSinks::take(state, placeholder);
     let result = sinks.fill(|send| {
-        let mut batch = Vec::with_capacity(INGEST_BATCH);
+        let mut batch = IngestBatch::with_capacity(INGEST_BATCH);
         stream_input_features(&config.input, sdrf, memory, None, |feature| {
             state.ingest(
                 &feature,
@@ -257,13 +263,11 @@ fn ingest_features(
                 intensity_factors,
                 Some(&mut batch),
             )?;
-            if batch.len() < INGEST_BATCH {
+            if batch.records.len() < INGEST_BATCH {
                 return Ok(());
             }
-            send(std::mem::replace(
-                &mut batch,
-                Vec::with_capacity(INGEST_BATCH),
-            ))
+            let next_batch = IngestBatch::with_capacity(INGEST_BATCH);
+            send(std::mem::replace(&mut batch, next_batch))
         })
         .and_then(|()| send(batch))
     });
@@ -312,28 +316,33 @@ impl IngestSinks {
     /// hands each batch to another worker that fills the peptide index.
     fn fill<P>(&mut self, produce: P) -> Result<()>
     where
-        P: FnOnce(&mut dyn FnMut(Vec<IngestRecord>) -> Result<()>) -> Result<()>,
+        P: FnOnce(&mut dyn FnMut(IngestBatch) -> Result<()>) -> Result<()>,
     {
         let (aggregation, index) = (&mut self.aggregation, &mut self.index);
         let (contextual_ids, contextual) = (&mut self.contextual_ids, self.contextual);
         std::thread::scope(|scope| {
-            let (to_aggregation, aggregation_batches) = sync_channel::<Vec<IngestRecord>>(4);
+            let (to_aggregation, aggregation_batches) = sync_channel::<IngestBatch>(4);
             let (to_index, index_batches) = sync_channel::<Vec<IngestRecord>>(4);
             let aggregation_worker = scope.spawn(move || -> Result<()> {
                 for mut batch in aggregation_batches {
-                    for record in &mut batch {
+                    let mut replicates = batch.replicates.into_iter().peekable();
+                    for (position, record) in batch.records.iter_mut().enumerate() {
                         contextual_ids.resolve(record, contextual)?;
+                        let replicate = replicates
+                            .next_if(|&(row, _)| row == position)
+                            .map(|(_, replicate)| replicate);
                         // These methods read only the ids of a measurement.
-                        aggregation.push(record.measurement("", ""))?;
+                        aggregation.push(record.measurement("", "", replicate))?;
                     }
-                    if to_index.send(batch).is_err() {
+                    if to_index.send(batch.records).is_err() {
                         break;
                     }
                 }
+                aggregation.merge_replicates();
                 Ok(())
             });
             let index_worker = scope.spawn(move || index.add_batches(index_batches, contextual));
-            let mut send = move |batch: Vec<IngestRecord>| {
+            let mut send = move |batch: IngestBatch| {
                 to_aggregation
                     .send(batch)
                     .map_err(|_| invalid_input("pipelined ingest worker stopped"))

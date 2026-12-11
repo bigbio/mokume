@@ -17,7 +17,8 @@ _ALLOWED = {
     "features2proteins": set(
         "parquet msstats psm output sdrf run quant_method min_aa "
         "min_unique filter_protein_fdr transferred_features transferred_weight "
-        "keep_contaminants run_normalization sample_normalization normalization_proteins "
+        "shared_peptides keep_contaminants run_normalization sample_normalization "
+        "normalization_proteins "
         "protein_median_center "
         "fasta pibaq_enzyme pibaq_max_aa pibaq_missed_cleavages "
         "pibaq_min_shared pibaq_families pibaq_min_anchors "

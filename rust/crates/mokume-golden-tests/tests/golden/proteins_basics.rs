@@ -222,3 +222,57 @@ fn features2proteins_export_peptides_applies_dataset_normalization() -> Result<(
     );
     Ok(())
 }
+
+// `--shared-peptides razor` counts a shared feature row (`unique = false`) for
+// the protein group in that row. SHAREDPEPK sits on A's row, so it adds to A's
+// sum and not to B's; the shared row that lists A and B forms the group A;B.
+// The default drops both rows.
+#[test]
+fn features2proteins_shared_peptides_razor_counts_rows_for_their_own_group()
+-> Result<(), Box<dyn Error>> {
+    let (_tempdir, root) = temp_root()?;
+    create_dir_all(&root)?;
+    let parquet = root.join("razor.features.parquet");
+    let sdrf = root.join("razor.sdrf.tsv");
+    write_qpx_rows(
+        &parquet,
+        &[
+            QpxRow::new("PEPTIDEAK", "run1.raw", 100.0, &["A"]),
+            QpxRow::new("PEPTIDEAK", "run2.raw", 300.0, &["A"]),
+            QpxRow::new("QASTVWK", "run1.raw", 200.0, &["B"]),
+            QpxRow::new("QASTVWK", "run2.raw", 400.0, &["B"]),
+            QpxRow::new_shared("SHAREDPEPK", "run1.raw", 50.0, &["A"]),
+            QpxRow::new_shared("SHAREDPEPK", "run2.raw", 60.0, &["A"]),
+            QpxRow::new_shared("GHILMVK", "run1.raw", 70.0, &["A", "B"]),
+        ],
+    )?;
+    write_synthetic_sdrf(&sdrf)?;
+    let run = |mode: SharedPeptides| -> Result<CsvTable, Box<dyn Error>> {
+        let output = root.join(format!("razor.{mode:?}.csv"));
+        let mut config = default_sum_config(parquet.clone(), sdrf.clone(), output.clone());
+        config.filtering.min_unique_peptides = 0;
+        config.shared_peptides = mode;
+        run_features_to_proteins(&config)?;
+        read_csv(&output)
+    };
+
+    let dropped = run(SharedPeptides::Drop)?;
+    assert_numeric_cell_close(&dropped, "A", "sample-1", 100.0);
+    assert_numeric_cell_close(&dropped, "A", "sample-2", 300.0);
+    assert_numeric_cell_close(&dropped, "B", "sample-1", 200.0);
+    assert!(
+        dropped
+            .rows
+            .iter()
+            .all(|row| row.first().is_none_or(|protein| protein != "A;B")),
+        "drop must not quantify the shared-only group"
+    );
+
+    let razor = run(SharedPeptides::Razor)?;
+    assert_numeric_cell_close(&razor, "A", "sample-1", 150.0);
+    assert_numeric_cell_close(&razor, "A", "sample-2", 360.0);
+    assert_numeric_cell_close(&razor, "B", "sample-1", 200.0);
+    assert_numeric_cell_close(&razor, "B", "sample-2", 400.0);
+    assert_numeric_cell_close(&razor, "A;B", "sample-1", 70.0);
+    Ok(())
+}

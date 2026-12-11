@@ -60,9 +60,9 @@ pub(crate) struct FeatureToProteinState {
     /// protein pipeline and `features2peptides` without
     /// `--remove-low-frequency-peptides`).
     pub(crate) low_frequency: Option<LowFrequencyTracker>,
-    /// Keep non-unique peptide rows (`--keep-shared-peptides`).
-    /// `false` on the protein pipeline, where the per-aggregation unique policy
-    /// (`keeps_shared_peptides`) governs instead; set by `features2peptides`.
+    /// Keep non-unique peptide rows: `features2proteins --shared-peptides razor`
+    /// or `features2peptides --keep-shared-peptides`. piBAQ keeps them
+    /// regardless (`keeps_shared_peptides`).
     pub(crate) keep_shared_peptides: bool,
     /// Opt-in `features2peptides` filters (`--filter-config` / `--filter-*`).
     /// `None` keeps default load-time filtering. Per-row filters run during

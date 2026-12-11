@@ -198,6 +198,37 @@ Windows Job Object, or container limit when a hard ceiling is required.
 Runtime pyOpenMS FASTA digestion for piBAQ occurs before the Rust pipeline
 starts, so it is not covered by `--memory`.
 
+## Unique Peptides
+
+`features2proteins` quantifies each protein group from the peptides unique to
+it, except piBAQ, which handles shared peptides itself, and spectral counting,
+which does not read `unique`. `features2peptides` keeps shared peptides with
+`--keep-shared-peptides`.
+
+QPX marks `unique` true only for a peptide of a one-protein group: in feature
+files of QPX specification 1.3 or later, and in OpenMS consensusXML
+conversions from QPX 1.1.4. In these files a `unique = false` peptide of a
+multi-protein group counts as unique to its group when the pepmap view beside
+the feature file (`<prefix>.pepmap.parquet` next to
+`<prefix>.feature.parquet`) maps it to the group and to no protein of another
+group in the file. It stays shared when:
+
+- its accession list shares a protein with another list in the file. Protein
+  groups do not overlap, so the list is not one group: a MaxQuant conversion
+  without `proteinGroups.txt` lists, for a peptide shared by several groups,
+  the leading protein of each;
+- the pepmap maps it to a protein of another group, as for a MaxQuant razor
+  peptide;
+- no pepmap maps it to its group. QPX 1.4.0 writes a pepmap for MaxQuant,
+  DIA-NN, FragPipe and Proteome Discoverer; convert datasets of earlier
+  releases again, since `qpxc migrate` adds none.
+
+The OpenMS consensusXML, Spectronaut, CDAP and quantms MSstats converters
+write no pepmap and mark every peptide of a multi-protein group
+`unique = false`; for their files a list that shares no protein with another
+list is enough. The log reports how many feature rows each rule kept or left
+shared. Other files and `--msstats` input use `unique` as written.
+
 ## Minimum Unique Peptides Filter
 
 `--min-unique N` is an opt-in filter. It keeps a (protein group, sample) cell

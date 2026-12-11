@@ -62,7 +62,7 @@ existing metadata inference.
 
 The command performs these steps in order:
 
-1. Parse protein identifiers and retain unique peptides
+1. Parse protein identifiers and retain unique peptides (see [Unique Peptides](features2proteins.md#unique-peptides) for QPX files)
 2. Remove entries with empty intensity or condition
 3. Filter peptides by minimum amino acid length
 4. With `--min-unique N` (off by default), remove proteins with fewer than N distinct peptides

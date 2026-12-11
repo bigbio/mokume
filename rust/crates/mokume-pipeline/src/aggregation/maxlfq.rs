@@ -3,10 +3,10 @@ use crate::aggregation::{
 };
 use crate::exports::CanonicalExportValues;
 use crate::features_to_proteins::COLLAPSE_BLOCK;
+use crate::peptide_normalization::collapse_to_canonical;
 use crate::peptide_normalization::lfq_traces::{
     apply_hierarchical_to_lfq_traces, apply_quantile_to_lfq_traces,
 };
-use crate::peptide_normalization::{collapse_to_canonical, push_peptide_max};
 use crate::protein_matrix::ProteinValues;
 use crate::solvers::{maxlfq_residuals, maxlfq_values_and_precision};
 use crate::state::{CellKey, DirectLfqCellKey, PeptideCellKey};
@@ -108,12 +108,7 @@ impl MaxLfqFeatureAggregation {
             protein: measurement.protein,
             sample: measurement.sample,
         };
-        push_peptide_max(
-            &mut self.ion_cells,
-            cell,
-            measurement.peptide,
-            measurement.intensity,
-        );
+        self.ion_cells.push(cell, measurement);
         if let Some(weights) = &mut self.weights {
             weights
                 .ions
@@ -122,7 +117,7 @@ impl MaxLfqFeatureAggregation {
     }
 
     fn collapse_ions(&mut self, preserve_species: bool) {
-        let mut cells = std::mem::take(&mut self.ion_cells)
+        let mut cells = std::mem::take(&mut self.ion_cells.cells)
             .into_iter()
             .collect::<Vec<_>>();
         cells.sort_by_key(|(cell, _)| (cell.protein.get(), cell.sample.get()));
@@ -224,7 +219,7 @@ impl MaxLfqFeatureAggregation {
                 )
             })
             .collect::<HashMap<_, _>>();
-        let mut cells = self.ion_cells.iter().collect::<Vec<_>>();
+        let mut cells = self.ion_cells.cells.iter().collect::<Vec<_>>();
         cells.sort_by_key(|(cell, _)| (cell.protein.get(), cell.sample.get()));
         for (cell, peptides) in cells {
             for (canonical, intensity) in

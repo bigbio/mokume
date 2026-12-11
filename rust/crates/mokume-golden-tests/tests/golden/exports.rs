@@ -1,6 +1,114 @@
 use super::*;
 
 #[test]
+fn technical_replicates_merge_consistently_for_proteins_and_peptide_exports()
+-> Result<(), Box<dyn Error>> {
+    let (_guard, root) = temp_root()?;
+    let parquet = root.join("features.parquet");
+    let sdrf = root.join("samples.tsv");
+    write_technical_replicate_features(&parquet, &sdrf)?;
+
+    let proteins = root.join("proteins.csv");
+    let intermediate = root.join("intermediate.csv");
+    let unnormalized = root.join("unnormalized.csv");
+    let peptides = root.join("peptides.csv");
+    let mut protein_config = default_sum_config(parquet.clone(), sdrf.clone(), proteins.clone());
+    protein_config.filtering.min_unique_peptides = 0;
+    protein_config.output.export_peptides = Some(intermediate.clone());
+    protein_config.output.export_unnormalized_peptides = Some(unnormalized.clone());
+    protein_config.runtime.threads = Some(1);
+    run_features_to_proteins(&protein_config)?;
+    let serial_proteins = std::fs::read(&proteins)?;
+    let serial_peptides = std::fs::read(&intermediate)?;
+
+    protein_config.runtime.threads = Some(4);
+    run_features_to_proteins(&protein_config)?;
+    assert_eq!(std::fs::read(&proteins)?, serial_proteins);
+    assert_eq!(std::fs::read(&intermediate)?, serial_peptides);
+    assert_eq!(std::fs::read(&unnormalized)?, serial_peptides);
+
+    let mut peptide_config = default_peptides_config(parquet, peptides.clone());
+    peptide_config.input.sdrf = Some(sdrf);
+    peptide_config.filtering.min_unique_peptides = 0;
+    run_features_to_peptides(&peptide_config)?;
+    assert_eq!(std::fs::read(&peptides)?, serial_peptides);
+    assert_technical_replicate_values(&proteins, &peptides)?;
+
+    protein_config.output.export_peptides = None;
+    protein_config.output.export_unnormalized_peptides = None;
+    run_features_to_proteins(&protein_config)?;
+    assert_eq!(std::fs::read(&proteins)?, serial_proteins);
+
+    // piBAQ divides both samples by the same theoretical peptide count.
+    protein_config.quantification = QuantMethod::Pibaq;
+    run_features_to_proteins_with_pibaq_digest(
+        &protein_config,
+        test_pibaq_digest(&[("P1", &["PEPTIDEAK", "APEPTIDECK"])]),
+    )?;
+    let pibaq = read_csv(&proteins)?;
+    assert_eq!(pibaq.headers, ["ProteinName", "A", "B"]);
+    let (a, b) = (
+        pibaq.rows[0][1].parse::<f64>()?,
+        pibaq.rows[0][2].parse::<f64>()?,
+    );
+    assert!((a / b - 560.0 / 200.0).abs() < 1e-12, "piBAQ A {a}, B {b}");
+    Ok(())
+}
+
+fn write_technical_replicate_features(parquet: &Path, sdrf: &Path) -> Result<(), Box<dyn Error>> {
+    std::fs::write(
+        sdrf,
+        concat!(
+            "source name\tcomment[data file]\tcomment[technical replicate]\tcomment[fraction identifier]\tcomment[label]\n",
+            "A\tr1-f1.raw\t1\t1\tlabel free sample\n",
+            "A\tr1-f2.raw\t1\t2\tlabel free sample\n",
+            "A\tr1-f2-repeat.raw\t1\t2\tlabel free sample\n",
+            "A\tr2-f1.raw\t2\t1\tlabel free sample\n",
+            "A\tr2-f2.raw\t2\t2\tlabel free sample\n",
+            "B\trunB_1.raw\t\t1\tlabel free sample\n",
+            "B\trunB_2.raw\t\t2\tlabel free sample\n",
+        ),
+    )?;
+    write_qpx_rows(
+        parquet,
+        &[
+            QpxRow::new("PEPTIDEAK", "r2-f1.raw", 500.0, &["P1"]),
+            QpxRow::new("PEPTIDEAK", "r1-f1.raw", 100.0, &["P1"]),
+            QpxRow::new("PEPTIDEAK", "r1-f2.raw", 300.0, &["P1"]),
+            QpxRow::new("PEPTIDEAK", "r1-f2-repeat.raw", 200.0, &["P1"]),
+            QpxRow::new("PEPTIDEAK", "r2-f2.raw", 100.0, &["P1"]),
+            QpxRow::new_with_charge("PEPTIDEAK", "r2-f1.raw", 40.0, 3, &["P1"]),
+            QpxRow::new("APEPTIDECK", "r1-f1.raw", 120.0, &["P1"]),
+            QpxRow::new("PEPTIDEAK", "runB_1.raw", 100.0, &["P1"]),
+            QpxRow::new("PEPTIDEAK", "runB_2.raw", 200.0, &["P1"]),
+        ],
+    )
+}
+
+fn assert_technical_replicate_values(
+    proteins: &Path,
+    peptides: &Path,
+) -> Result<(), Box<dyn Error>> {
+    let proteins = read_csv(proteins)?;
+    assert_eq!(proteins.headers, ["ProteinName", "A", "B"]);
+    assert_eq!(proteins.rows.len(), 1);
+    assert_eq!(proteins.rows[0][1].parse::<f64>()?, 560.0);
+    assert_eq!(proteins.rows[0][2].parse::<f64>()?, 200.0);
+    let peptides = read_csv(peptides)?;
+    let expected = [
+        ("APEPTIDECK", "A", 120.0),
+        ("PEPTIDEAK", "A", 440.0),
+        ("PEPTIDEAK", "B", 200.0),
+    ];
+    assert_eq!(peptides.rows.len(), expected.len());
+    for (row, (peptide, sample, intensity)) in peptides.rows.iter().zip(expected) {
+        assert_eq!((&row[1][..], &row[2][..]), (peptide, sample));
+        assert_eq!(row[5].parse::<f64>()?, intensity);
+    }
+    Ok(())
+}
+
+#[test]
 fn features2peptides_uses_run_view_sample_mapping() -> Result<(), Box<dyn Error>> {
     let (_tempdir, root) = temp_root()?;
     let parquet = root.join("features.parquet");

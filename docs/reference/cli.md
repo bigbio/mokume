@@ -201,7 +201,7 @@ would no longer represent an integer evidence count.
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `--ratio-fraction-merge` | `mean` | Fraction merge strategy: mean or max |
+| `--ratio-fraction-merge` | `mean` | How Ratio merges the runs of a sample: `mean` averages their positive intensities, `max` keeps the maximum within each technical replicate and averages across replicates |
 | `--ratio-normalization` | `none` | `median` subtracts each sample's median peptide log2 ratio before the protein median |
 
 Ratio takes its reference samples from `--irs-reference-sample`,

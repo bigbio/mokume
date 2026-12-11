@@ -77,11 +77,15 @@ The command performs these steps in order:
 ### Runs and samples
 
 With `--sdrf`, all runs (`comment[data file]`) that carry the same SDRF
-`source name` form one sample. In step 7 the highest intensity of each
-peptidoform and charge across those runs is kept, and step 10 sums the
-peptidoforms into the canonical peptide; `--aggregation-level run` keeps the
-runs apart instead. Sample-level normalization uses every sample, so merging
-runs into one sample also changes the values of the other samples.
+`source name` form one sample. Step 7 takes the highest intensity of each
+peptidoform and charge across runs in the same technical replicate. It then
+averages these maxima across the replicates that measured the ion. Runs
+without a `comment[technical replicate]` value form one replicate. With
+`--run`, Mokume reads technical replicate numbers from the QPX run view.
+Step 10 sums the merged ion intensities by canonical peptide.
+`--aggregation-level run` keeps the runs apart. Sample-level normalization
+uses every sample, so merging runs into one sample also changes the values
+of the other samples.
 
 mokume logs each source name that maps to more than one data file: at INFO
 level for runs that differ in `comment[technical replicate]` or

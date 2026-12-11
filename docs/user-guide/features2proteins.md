@@ -89,12 +89,14 @@ use an MSstats feature table.
 
 With `--sdrf`, the SDRF `source name` column defines the samples. All runs
 (`comment[data file]`) that carry the same source name are combined into one
-sample, which is how technical replicates and fractions are meant to be
-combined: their features are pooled before sample-level normalization and
-protein quantification, so the output has one column for that sample. For
-Median, Abd, TopN and peptide count, the highest intensity of each peptidoform
-and charge across the sample's runs is kept and these values are summed into
-the canonical peptide before the protein value is computed.
+sample, so the output has one column for that sample. Sum, Median, Abd, TopN,
+peptide count, MaxLFQ, DirectLFQ, and piBAQ keep the highest intensity of each
+peptidoform and charge within each technical replicate. This includes runs from
+different fractions and repeated files for the same fraction. The intensity
+for the sample is the arithmetic mean of the maxima from the replicates that
+measured the ion. Runs without a `comment[technical replicate]` value form one
+replicate. With `--run`, Mokume reads technical replicate numbers from the QPX
+run view. The sample-level peptide exports use the same ion merge.
 
 Sample-level normalization (such as the global median) and the cross-sample
 methods (MaxLFQ, DirectLFQ) use every sample, so merging runs into one sample
@@ -429,6 +431,10 @@ mokume quantify features2proteins \
 !!! info
     Ratio quantification handles cross-plex normalization inherently via
     per-plex reference division. Combining it with `--irs` is rejected.
+
+With `--ratio-fraction-merge max`, Mokume takes the maximum per technical
+replicate and averages the measured replicates before calculating ratios.
+The default `mean` averages the positive measurements directly.
 
 ## Ratio Quantification for SILAC
 

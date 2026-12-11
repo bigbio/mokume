@@ -1,6 +1,6 @@
 use crate::accessions::protein_group_name;
 use crate::aggregation::IntensityFactors;
-use crate::exports::{IntermediateExports, PeptideExportOptions, parse_razor_handling};
+use crate::exports::{PeptideExportOptions, parse_razor_handling};
 use crate::intensity_filters::collect_intensity_group_filters;
 use crate::irs::collect_irs_scale;
 use crate::normalization_factors::{collect_intensity_factors, load_remove_ids};
@@ -127,14 +127,11 @@ fn prepare_peptide_export(
     filter_pipeline: Option<&PreprocessingFilterConfig>,
     named_score: Option<&NamedScoreFilterConfig>,
 ) -> Result<FeatureToProteinState> {
-    let mut state = FeatureToProteinState::new(proteins_config, sdrf, None, None)?;
+    let run_mode = config.aggregation_level.is_run();
+    let mut state = FeatureToProteinState::new(proteins_config, sdrf, None, None, run_mode)?;
     // `--keep-shared-peptides` keeps non-unique rows during ingest and bypasses
     // the default per-protein `min_unique` gate at export.
     state.keep_shared_peptides = config.keep_shared_peptides;
-    // `--aggregation_level run`: re-create the peptide export so its keys carry
-    // the run dimension. The protein-export path never requests run mode.
-    let run_mode = config.aggregation_level.is_run();
-    state.export_rows = IntermediateExports::new_with_run_mode(proteins_config, run_mode);
     if let Some(path) = &config.remove_ids {
         state.remove_protein_ids = load_remove_ids(path)?;
     }

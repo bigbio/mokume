@@ -64,6 +64,7 @@ mod ratio;
 mod run_qc;
 mod solvers;
 mod state;
+mod technical_replicates;
 mod validation;
 
 use crate::accessions::{is_contaminant, matches_sql_contaminant, parse_protein_accession};

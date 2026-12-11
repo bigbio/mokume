@@ -3,6 +3,7 @@ mod ingest;
 use crate::accessions::register_contextual_peptide;
 use crate::aggregation::{AggregationMeasurement, FeatureAggregation};
 use crate::exports::IntermediateExports;
+use crate::technical_replicates::{ReplicatedSamples, TechnicalReplicate};
 use crate::{
     HashMap, HashSet, PeptideId, PreprocessingFilterConfig, ProteinId, Receiver, Regex, Result,
     SampleId, StringIdRegistry,
@@ -49,6 +50,7 @@ pub(crate) struct FeatureToProteinState {
     pub(crate) index: PeptideIndex,
     pub(crate) export_rows: IntermediateExports,
     pub(crate) aggregation: FeatureAggregation,
+    replicated_samples: ReplicatedSamples,
     pub(crate) accepted_features: usize,
     pub(crate) accepted_measurements: usize,
     /// Exact protein accessions to drop (`--remove_ids`). A feature is rejected
@@ -195,6 +197,7 @@ impl IngestRecord {
         &self,
         ion_name: &'a str,
         sample_name: &'a str,
+        replicate: Option<TechnicalReplicate>,
     ) -> AggregationMeasurement<'a> {
         AggregationMeasurement {
             protein: self.protein,
@@ -207,8 +210,31 @@ impl IngestRecord {
             sample_name,
             charge: self.charge,
             transferred: self.transferred,
+            replicate,
             row: self.row,
         }
+    }
+}
+
+/// Replicate metadata is carried only for measurements that need it.
+pub(crate) struct IngestBatch {
+    pub(crate) records: Vec<IngestRecord>,
+    pub(crate) replicates: Vec<(usize, TechnicalReplicate)>,
+}
+
+impl IngestBatch {
+    pub(crate) fn with_capacity(capacity: usize) -> Self {
+        Self {
+            records: Vec::with_capacity(capacity),
+            replicates: Vec::new(),
+        }
+    }
+
+    fn push(&mut self, record: IngestRecord, replicate: Option<TechnicalReplicate>) {
+        if let Some(replicate) = replicate {
+            self.replicates.push((self.records.len(), replicate));
+        }
+        self.records.push(record);
     }
 }
 

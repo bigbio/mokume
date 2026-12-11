@@ -94,6 +94,7 @@ mod shared {
                                 sdrf_record: Some(record),
                             },
                             8.0,
+                            None,
                         )?;
                     }
                 }

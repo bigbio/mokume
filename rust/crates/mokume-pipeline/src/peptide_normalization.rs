@@ -72,7 +72,8 @@ pub(crate) fn top_n_intensities(
 }
 
 /// Collapse per-(peptidoform, charge) values into one value per canonical
-/// peptide by summing the ion intensities after max collapse across runs.
+/// peptide by summing the ion intensities after the runs of each sample are
+/// merged (maximum within a technical replicate, mean across replicates).
 /// Median/Abd/TopN/PeptideCount operate on these canonical values.
 pub(crate) fn collapse_to_canonical(
     peptides: HashMap<PeptideId, f64>,

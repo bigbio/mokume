@@ -84,11 +84,12 @@ mod cases {
     /// Push one PSM measured in a technical replicate of `sample`.
     fn push_replicate_psm(
         ratio: &mut RatioAggregation,
-        (sample, sample_name): (u32, &str),
-        (protein, peptide): (u32, u32),
+        sample: (u32, &str),
+        ids: (u32, u32),
         replicate: Option<TechnicalReplicate>,
         intensity: f64,
     ) {
+        let ((sample, sample_name), (protein, peptide)) = (sample, ids);
         ratio.push(AggregationMeasurement {
             protein: ProteinId(protein),
             sample: SampleId(sample),

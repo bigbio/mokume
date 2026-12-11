@@ -3,7 +3,7 @@ mod ingest;
 use crate::accessions::register_contextual_peptide;
 use crate::aggregation::{AggregationMeasurement, FeatureAggregation};
 use crate::exports::IntermediateExports;
-use crate::technical_replicates::TechnicalReplicate;
+use crate::technical_replicates::{ReplicatedSamples, TechnicalReplicate};
 use crate::{
     HashMap, HashSet, PeptideId, PreprocessingFilterConfig, ProteinId, Receiver, Regex, Result,
     SampleId, StringIdRegistry,
@@ -50,7 +50,7 @@ pub(crate) struct FeatureToProteinState {
     pub(crate) index: PeptideIndex,
     pub(crate) export_rows: IntermediateExports,
     pub(crate) aggregation: FeatureAggregation,
-    replicated_samples: HashSet<String>,
+    replicated_samples: ReplicatedSamples,
     pub(crate) accepted_features: usize,
     pub(crate) accepted_measurements: usize,
     /// Exact protein accessions to drop (`--remove_ids`). A feature is rejected

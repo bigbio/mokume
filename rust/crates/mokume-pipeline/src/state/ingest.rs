@@ -9,7 +9,7 @@ use crate::normalization_factors::{
     has_removed_accession, passes_feature_filter, sample_condition,
 };
 use crate::state::{ContextualIds, FeatureToProteinState, IngestBatch, IngestRecord, PeptideIndex};
-use crate::technical_replicates::{TechnicalReplicate, replicated_samples};
+use crate::technical_replicates::{ReplicatedSamples, TechnicalReplicate};
 use crate::validation::fails_protein_fdr;
 use crate::{
     FeatureToProteinsConfig, FilterConfig, HashMap, HashSet, QpxFeatureRecord, QuantMethod, Result,
@@ -28,9 +28,9 @@ impl FeatureToProteinState {
         let aggregation = FeatureAggregation::from_config(config, sdrf, raw_sdrf, pibaq_digest)?;
         let replicated_samples =
             if !run_mode && (aggregation.uses_replicate_maxima() || export_rows.has_peptides()) {
-                replicated_samples(sdrf)
+                ReplicatedSamples::new(sdrf)
             } else {
-                HashSet::new()
+                ReplicatedSamples::default()
             };
         Ok(Self {
             proteins: StringIdRegistry::new(),
@@ -261,16 +261,12 @@ impl FeatureToProteinState {
         deferred: Option<&mut IngestBatch>,
     ) -> Result<()> {
         let contextual = self.aggregation.preserves_contextual_canonical_rows();
-        let replicate = self
-            .replicated_samples
-            .contains(measurement.sample_name)
-            .then(|| {
-                TechnicalReplicate(
-                    measurement
-                        .sdrf_record
-                        .and_then(|record| record.technical_replicate),
-                )
-            });
+        let replicate = self.replicated_samples.replicate(
+            measurement.sample_name,
+            measurement
+                .sdrf_record
+                .and_then(|record| record.technical_replicate),
+        );
         self.export_measurement(
             &mut record,
             measurement,

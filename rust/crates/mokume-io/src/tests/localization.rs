@@ -17,6 +17,7 @@ use crate::localization::{LocalizationCounts, LocalizedSite, read_localized_site
 const PHOSPHO: &str = "UNIMOD:21";
 const ACETYL: &str = "UNIMOD:1";
 const GG: &str = "UNIMOD:121";
+const NAN: f64 = f64::NAN;
 const PROTEIN: &str = "sp|P00001|TEST_HUMAN";
 // 1-based: M1 K2 A3 A4 A5 S6 G7 E8 A9 A10 V11 K12 R13 T14 P15 S16 Y17 E18 K19 L20
 const PROTEIN_SEQUENCE: &str = "MKAAASGEAAVKRTPSYEKL";
@@ -28,6 +29,16 @@ struct Candidate {
     assigned: bool,
     local_flr: Option<f64>,
     site_score: Option<f64>,
+    scores: Scores,
+}
+
+/// How a candidate's `scores` list is written.
+#[derive(Clone, Copy, PartialEq)]
+enum Scores {
+    /// The diagnostic-ion score plus any LucXor scores.
+    Written,
+    Null,
+    Empty,
 }
 
 fn candidate(
@@ -44,6 +55,7 @@ fn candidate(
         assigned,
         local_flr,
         site_score: None,
+        scores: Scores::Written,
     }
 }
 
@@ -110,6 +122,10 @@ fn candidates_column(psms: &[Psm]) -> Result<ArrayRef, Box<dyn std::error::Error
     let mut score_values = Vec::new();
     let mut score_lengths = Vec::new();
     for candidate in &all {
+        if candidate.scores != Scores::Written {
+            score_lengths.push(0);
+            continue;
+        }
         score_names.push("onsite_diagnostic_ions");
         score_values.push(0.0);
         if let Some(flr) = candidate.local_flr {
@@ -146,7 +162,11 @@ fn candidates_column(psms: &[Psm]) -> Result<ArrayRef, Box<dyn std::error::Error
         )),
         OffsetBuffer::from_lengths(score_lengths),
         Arc::new(scores),
-        None,
+        Some(NullBuffer::from(
+            all.iter()
+                .map(|candidate| candidate.scores != Scores::Null)
+                .collect::<Vec<_>>(),
+        )),
     )?;
 
     let name = |accession: &str| match accession {
@@ -686,5 +706,193 @@ fn lucxor_best_placement_overrides_assigned() -> Result<(), Box<dyn std::error::
         sites,
         vec![site(1, 'T', 14, PHOSPHO, 1), site(2, 'S', 16, PHOSPHO, 1)]
     );
+    Ok(())
+}
+
+#[test]
+fn flr_is_read_over_all_candidates_of_a_scored_modification() -> Result<(), Box<dyn std::error::Error>>
+{
+    let (sites, counts) = localize(
+        &[
+            // LucXor scored the PSM: the FLR sits on the assigned S only, and the top-ranked
+            // T carries a site score but no FLR. The PSM-level FLR (0.2) fails the cut.
+            psm(
+                1,
+                "TPSYEK",
+                PROTEIN,
+                Some(vec![
+                    scored(candidate(1, "T", PHOSPHO, false, None), 2.0),
+                    scored(candidate(3, "S", PHOSPHO, true, Some(0.2)), -2.0),
+                ]),
+            ),
+            // Site scores but no FLR anywhere: not localized either.
+            psm(
+                2,
+                "TPSYEK",
+                PROTEIN,
+                Some(vec![
+                    scored(candidate(1, "T", PHOSPHO, true, None), 2.0),
+                    scored(candidate(3, "S", PHOSPHO, false, None), -2.0),
+                ]),
+            ),
+        ],
+        &[PHOSPHO],
+    )?;
+    assert_eq!(sites, Vec::new());
+    assert_eq!(counts.not_localized, 2);
+    Ok(())
+}
+
+#[test]
+fn prefixed_accessions_stay_apart() -> Result<(), Box<dyn std::error::Error>> {
+    let directory = TempDir::new()?;
+    let file = write_psms(
+        directory.path(),
+        "run-a.psm.parquet",
+        &[
+            psm(
+                1,
+                "SGEAAVK",
+                "CON_sp|P00002|X",
+                Some(vec![candidate(1, "S", PHOSPHO, true, None)]),
+            ),
+            psm(
+                2,
+                "SGEAAVK",
+                "CON_sp|P00003|Y",
+                Some(vec![candidate(1, "S", PHOSPHO, true, None)]),
+            ),
+        ],
+    )?;
+    let fasta = write_fasta(
+        directory.path(),
+        &[
+            ("CON_sp|P00002|X", "MSGEAAVKR"),
+            ("CON_sp|P00003|Y", "MKKKSGEAAVKR"),
+        ],
+    )?;
+    let (sites, counts) = read_localized_sites(&[file], &fasta, &[PHOSPHO.to_owned()], 0.01)?;
+    assert_eq!(
+        sites,
+        vec![
+            LocalizedSite {
+                protein: "CON_P00002".to_owned(),
+                ..site(1, 'S', 2, PHOSPHO, 1)
+            },
+            LocalizedSite {
+                protein: "CON_P00003".to_owned(),
+                ..site(2, 'S', 5, PHOSPHO, 1)
+            },
+        ]
+    );
+    assert_eq!(counts.protein_missing, 0);
+    Ok(())
+}
+
+#[test]
+fn c_terminal_position_maps_to_last_residue() -> Result<(), Box<dyn std::error::Error>> {
+    let (sites, _) = localize(
+        &[
+            psm(
+                1,
+                "SGEAAVK",
+                PROTEIN,
+                Some(vec![candidate(8, "C-term", PHOSPHO, true, None)]),
+            ),
+            psm(2, "SGEAAVK", PROTEIN, None),
+        ],
+        &[PHOSPHO],
+    )?;
+    assert_eq!(sites, vec![site(1, 'K', 12, PHOSPHO, 1)]);
+    Ok(())
+}
+
+#[test]
+fn null_or_empty_scores_are_a_single_placement() -> Result<(), Box<dyn std::error::Error>> {
+    let (sites, counts) = localize(
+        &[
+            psm(
+                1,
+                "SGEAAVK",
+                PROTEIN,
+                Some(vec![Candidate {
+                    scores: Scores::Null,
+                    ..candidate(1, "S", PHOSPHO, true, None)
+                }]),
+            ),
+            psm(
+                2,
+                "SGEAAVK",
+                PROTEIN,
+                Some(vec![Candidate {
+                    scores: Scores::Empty,
+                    ..candidate(1, "S", PHOSPHO, true, None)
+                }]),
+            ),
+        ],
+        &[PHOSPHO],
+    )?;
+    assert_eq!(
+        sites,
+        vec![site(1, 'S', 6, PHOSPHO, 1), site(2, 'S', 6, PHOSPHO, 1)]
+    );
+    assert_eq!(counts.not_localized, 0);
+    Ok(())
+}
+
+#[test]
+fn one_failing_modification_drops_the_psm() -> Result<(), Box<dyn std::error::Error>> {
+    let (sites, counts) = localize(
+        &[
+            // The acetyl site passes, the GG site fails: the PSM is dropped.
+            psm(
+                1,
+                "MKAAASGEAAVK",
+                PROTEIN,
+                Some(vec![
+                    candidate(2, "K", ACETYL, true, Some(0.001)),
+                    candidate(12, "K", ACETYL, false, Some(0.001)),
+                    candidate(12, "K", GG, true, Some(0.3)),
+                    candidate(2, "K", GG, false, Some(0.3)),
+                ]),
+            ),
+            psm(
+                2,
+                "MKAAASGEAAVK",
+                PROTEIN,
+                Some(vec![candidate(2, "K", ACETYL, true, None)]),
+            ),
+        ],
+        &[ACETYL, GG],
+    )?;
+    assert_eq!(sites, vec![site(2, 'K', 2, ACETYL, 1)]);
+    assert_eq!(counts.not_localized, 1);
+    Ok(())
+}
+
+#[test]
+fn nan_local_flr_is_not_localized() -> Result<(), Box<dyn std::error::Error>> {
+    let (sites, counts) = localize(
+        &[
+            psm(
+                1,
+                "TPSYEK",
+                PROTEIN,
+                Some(vec![
+                    candidate(1, "T", PHOSPHO, false, Some(NAN)),
+                    candidate(3, "S", PHOSPHO, true, Some(NAN)),
+                ]),
+            ),
+            psm(
+                2,
+                "SGEAAVK",
+                PROTEIN,
+                Some(vec![candidate(1, "S", PHOSPHO, true, None)]),
+            ),
+        ],
+        &[PHOSPHO],
+    )?;
+    assert_eq!(sites, vec![site(2, 'S', 6, PHOSPHO, 1)]);
+    assert_eq!(counts.not_localized, 1);
     Ok(())
 }

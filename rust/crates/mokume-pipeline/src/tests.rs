@@ -53,7 +53,7 @@ use mokume_core::{
     BatchCorrectionConfig, DifferentialExpressionConfig, DirectLfqConfig, FeatureToProteinsConfig,
     FilterConfig, ImputationConfig, InputConfig, IrsConfig, MaxLfqConfig, MokumeError,
     NormalizationConfig, OutputConfig, OutputFormat, PeptideId, PibaqConfig, PibaqFamilyRows,
-    PibaqSharedMode, ProteinId, QuantMethod, RatioConfig, RuntimeConfig, SampleId,
+    PibaqSharedMode, ProteinId, QuantMethod, RatioConfig, RuntimeConfig, SampleId, SharedPeptides,
     StringIdRegistry, TmtConfig, TransferredFeatures,
 };
 use mokume_io::{QpxFeatureRecord, SdrfRawTable, SdrfTable};
@@ -364,6 +364,7 @@ mod shared {
             coverage_threshold: None,
             sample_correlation_threshold: None,
             protein_fdr_threshold: None,
+            shared_peptides: SharedPeptides::Drop,
             ratio: RatioConfig::default(),
             imputation: ImputationConfig::default(),
             differential_expression: DifferentialExpressionConfig::default(),

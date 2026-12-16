@@ -12,7 +12,8 @@ use crate::state::{ContextualIds, FeatureToProteinState, IngestRecord, PeptideIn
 use crate::validation::fails_protein_fdr;
 use crate::{
     FeatureToProteinsConfig, FilterConfig, HashMap, HashSet, QpxFeatureRecord, QuantMethod, Result,
-    SdrfLookupCache, SdrfRawTable, SdrfRecord, SdrfTable, StringIdRegistry, filters, invalid_input,
+    SdrfLookupCache, SdrfRawTable, SdrfRecord, SdrfTable, SharedPeptides, StringIdRegistry,
+    filters, invalid_input,
 };
 
 impl FeatureToProteinState {
@@ -37,7 +38,7 @@ impl FeatureToProteinState {
             accepted_measurements: 0,
             remove_protein_ids: HashSet::new(),
             low_frequency: None,
-            keep_shared_peptides: false,
+            keep_shared_peptides: config.shared_peptides == SharedPeptides::Razor,
             peptide_filters: None,
             protein_fdr_allowed: None,
             run_qc_excluded_runs: HashSet::new(),

@@ -13,8 +13,8 @@ use crate::validation::{
 };
 use crate::{
     BTreeSet, FeatureToProteinsConfig, HashMap, HashSet, MemoryPlan, ProteinId, QuantMethod,
-    Result, RuntimeConfig, SampleId, SdrfLookupCache, SdrfRawTable, SdrfTable, StringIdRegistry,
-    de, info, invalid_input, spectral_count, sync_channel, threading,
+    Result, RuntimeConfig, SampleId, SdrfLookupCache, SdrfRawTable, SdrfTable, SharedPeptides,
+    StringIdRegistry, de, info, invalid_input, spectral_count, sync_channel, threading,
 };
 
 pub fn run_features_to_proteins(config: &FeatureToProteinsConfig) -> Result<()> {
@@ -136,13 +136,14 @@ fn aggregate_protein_features(
     let protein_fdr_allowed = protein_fdr_groups(config)?;
     // The protein pipeline has no custom contaminant patterns; an empty slice
     // makes the median pre-pass fall back to the default `is_contaminant` path.
-    // The median pre-pass keeps shared peptides only for piBAQ.
+    // The median pre-pass keeps shared peptides when quantification does.
     let mut tmt_processor = build_tmt_processor(config, sdrf, raw_sdrf, memory)?;
     let intensity_factors = collect_intensity_factors(
         config,
         sdrf,
         &[],
-        config.quantification == QuantMethod::Pibaq,
+        config.quantification == QuantMethod::Pibaq
+            || config.shared_peptides == SharedPeptides::Razor,
         memory,
         None,
         tmt_processor.as_mut(),

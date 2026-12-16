@@ -11,8 +11,8 @@ use mokume_core::{
     IrsChannelConfig, IrsConfig, IrsMissingReference, IrsScope, IrsStat, MaxLfqConfig, MokumeError,
     NamedScoreFilterConfig, NormalizationConfig, OutputConfig, OutputFormat, PeptideId,
     PibaqConfig, PibaqFamilyRows, PibaqSharedMode, PreprocessingFilterConfig, ProteinId,
-    QuantMethod, RatioConfig, Result, RunQcFilterConfig, RuntimeConfig, SampleId, StringIdRegistry,
-    TmtConfig, TransferredFeatures,
+    QuantMethod, RatioConfig, Result, RunQcFilterConfig, RuntimeConfig, SampleId, SharedPeptides,
+    StringIdRegistry, TmtConfig, TransferredFeatures,
 };
 use mokume_imputation::imputed_values;
 use mokume_io::{

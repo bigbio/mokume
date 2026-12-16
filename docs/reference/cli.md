@@ -61,6 +61,7 @@ PSM-level QPX evidence and does not accept MSstats feature tables.
 | `--transferred-features` | keep | `drop` removes QPX features without an identification in their own run before normalization and quantification; see the rules below |
 | `--transferred-weight` | off | Weight in (0, 1] of QPX features without an identification in their own run: MaxLFQ takes weighted pair medians and `top<N>` takes identified peptides first (MaxLFQ and `top<N>` only) |
 | `--min-unique` | 0 | Opt-in filter: keep a protein/sample cell only with at least N distinct peptides. 0 keeps every cell; a cell always has at least one peptide, so 1 keeps the same cells as 0. piBAQ rejects this option |
+| `--shared-peptides` | drop | Feature rows marked shared (`unique = false`): `drop` leaves them out, `razor` counts each for the protein group in its own row. Not for piBAQ (see `--pibaq-shared`) or `spectral-count`; `razor` requires QPX `--parquet` input |
 | `--keep-contaminants` | off | Keep contaminants (a group is a contaminant only if all its accessions are); rows marked `is_decoy=true` are always removed |
 
 For `--transferred-features drop` and `--transferred-weight`,

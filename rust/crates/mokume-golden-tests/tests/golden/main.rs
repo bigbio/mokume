@@ -19,8 +19,8 @@ use mokume_core::{
     IntensityFilterConfig, IrsChannelConfig, IrsConfig, IrsScope, IrsStat, MaxLfqConfig,
     MokumeError, NamedScoreFilterConfig, NormalizationConfig, OutputConfig, OutputFormat,
     PeptideFilterConfig, PibaqConfig, PibaqSharedMode, PreprocessingFilterConfig,
-    ProteinFilterConfig, QuantMethod, RatioConfig, RunQcFilterConfig, RuntimeConfig, TmtConfig,
-    TransferredFeatures,
+    ProteinFilterConfig, QuantMethod, RatioConfig, RunQcFilterConfig, RuntimeConfig,
+    SharedPeptides, TmtConfig, TransferredFeatures,
 };
 use mokume_pipeline::{
     PibaqDigest, PibaqDigestProvenance, run_features_to_peptides, run_features_to_proteins,

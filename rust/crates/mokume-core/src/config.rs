@@ -30,6 +30,10 @@ pub struct FeatureToProteinsConfig {
     /// is dropped before the unique-peptide gate. `None` disables the filter.
     #[serde(default)]
     pub protein_fdr_threshold: Option<f64>,
+    /// Feature rows marked shared (`unique = false`): dropped, or counted for
+    /// the protein group of their own row (`--shared-peptides`).
+    #[serde(default)]
+    pub shared_peptides: SharedPeptides,
     pub ratio: RatioConfig,
     pub imputation: ImputationConfig,
     pub differential_expression: DifferentialExpressionConfig,
@@ -159,6 +163,18 @@ pub enum TransferredFeatures {
     #[default]
     Keep,
     Drop,
+}
+
+/// What `features2proteins` does with feature rows marked shared
+/// (`unique = false`). piBAQ keeps them regardless and allocates shared
+/// signal itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum SharedPeptides {
+    #[default]
+    Drop,
+    /// Count each shared row for the protein group in that row.
+    Razor,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]

@@ -16,7 +16,8 @@ use crate::{
     FeatureToPeptidesConfig, FeatureToProteinsConfig, HashMap, HashSet, ImputationConfig,
     IrsConfig, MaxLfqConfig, MemoryPlan, NamedScoreFilterConfig, NormalizationConfig, OutputConfig,
     OutputFormat, Path, PibaqConfig, PreprocessingFilterConfig, QpxFeatureRecord, QuantMethod,
-    RatioConfig, Result, RuntimeConfig, SdrfLookupCache, SdrfTable, TmtConfig, info, invalid_input,
+    RatioConfig, Result, RuntimeConfig, SdrfLookupCache, SdrfTable, SharedPeptides, TmtConfig,
+    info, invalid_input,
 };
 
 pub fn run_features_to_peptides(config: &FeatureToPeptidesConfig) -> Result<()> {
@@ -519,6 +520,7 @@ fn peptide_export_config(config: &FeatureToPeptidesConfig) -> FeatureToProteinsC
         coverage_threshold: None,
         sample_correlation_threshold: None,
         protein_fdr_threshold: None,
+        shared_peptides: SharedPeptides::Drop,
         ratio: RatioConfig::default(),
         imputation: ImputationConfig::default(),
         differential_expression: DifferentialExpressionConfig::default(),

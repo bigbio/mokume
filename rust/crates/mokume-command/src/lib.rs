@@ -15,6 +15,7 @@ use tracing_subscriber::EnvFilter;
 mod correct_batches;
 mod features_to_peptides;
 mod features_to_proteins;
+mod features_to_sites;
 mod filter_config_examples;
 mod h5ad;
 mod other_args;
@@ -26,6 +27,7 @@ pub use schema::{CommandSpec, FlagSpec, ValueArity, command_schema, command_sche
 
 use features_to_peptides::Features2PeptidesArgs;
 use features_to_proteins::Features2ProteinsArgs;
+use features_to_sites::Features2SitesArgs;
 use other_args::{CorrectBatchesArgs, Peptides2ProteinArgs};
 
 #[derive(Debug, Parser)]
@@ -106,6 +108,10 @@ enum QuantifyCommands {
     #[command(name = "peptides2protein")]
     #[command(about = "Compute protein quantities from peptide-level input")]
     Peptides2Protein(Box<Peptides2ProteinArgs>),
+
+    #[command(name = "features2sites")]
+    #[command(about = "Quantify localized modification sites as log2 ratios")]
+    Features2Sites(Box<Features2SitesArgs>),
 }
 
 /// Dispatch a fully-built [`Cli`] to its subcommand.
@@ -120,6 +126,7 @@ fn dispatch(cli: Cli, pibaq_digest: Option<PibaqDigest>) -> mokume_core::Result<
             QuantifyCommands::Peptides2Protein(args) => {
                 peptides2protein::run_peptides_to_protein_with_digest(&args, pibaq_digest)
             }
+            QuantifyCommands::Features2Sites(args) => features_to_sites::dispatch(*args),
         },
         Commands::CorrectBatches(args) => correct_batches::run_correct_batches(&args),
     })
@@ -190,6 +197,7 @@ where
                 features_to_peptides::validate_options(&args)
             }
             QuantifyCommands::Peptides2Protein(args) => peptides2protein::validate_options(&args),
+            QuantifyCommands::Features2Sites(args) => args.validate_options(),
         },
         Commands::CorrectBatches(_) => Ok(()),
     }

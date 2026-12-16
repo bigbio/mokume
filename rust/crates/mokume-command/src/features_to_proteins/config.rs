@@ -402,9 +402,12 @@ fn resolve_ratio(
     for (flag, given) in [
         (
             "--ratio-fraction-merge",
-            args.ratio_fraction_merge.is_some(),
+            args.ratio.ratio_fraction_merge.is_some(),
         ),
-        ("--ratio-normalization", args.ratio_normalization.is_some()),
+        (
+            "--ratio-normalization",
+            args.ratio.ratio_normalization.is_some(),
+        ),
     ] {
         if given && quantification != QuantMethod::Ratio {
             return Err(MokumeError::InvalidInput {
@@ -412,17 +415,9 @@ fn resolve_ratio(
             });
         }
     }
-    let defaults = RatioConfig::default();
-    Ok(RatioConfig {
-        fraction_merge: args
-            .ratio_fraction_merge
-            .clone()
-            .unwrap_or(defaults.fraction_merge),
-        normalization: args
-            .ratio_normalization
-            .as_deref()
-            .map_or(defaults.normalization, str::to_ascii_lowercase),
-    })
+    Ok(args
+        .ratio
+        .ratio_config(&RatioConfig::default().normalization))
 }
 
 fn build_config(

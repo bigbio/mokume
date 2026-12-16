@@ -16,7 +16,8 @@ same wheel and state their required extra in root help.
 
 !!! note "One CLI, two implementation layers"
     `quantify features2proteins`, `quantify features2peptides`,
-    `quantify peptides2protein`, and `correct-batches` run in the Rust kernel.
+    `quantify peptides2protein`, `quantify features2sites`, and `correct-batches` run
+    in the Rust kernel.
     `tissuemap`, `plot`, and `interactive-report` run in the wheel's Python periphery.
     Plotting and reporting consume kernel tables; TissueMap performs its
     documented downstream analysis from QPX data.
@@ -478,6 +479,64 @@ when the file has no `identification_type` column. `match_qvalue` is not used
 as a substitute for the requested score.
 Active unsupported filter-config values are rejected instead of being logged and
 ignored.
+
+---
+
+## features2sites
+
+Site-level log2 ratios for TMT data: each localized modification site gets a
+ratio to its plex reference in every sample. Features come from a QPX feature
+parquet; sites come from QPX PSM files whose `modification_candidates` carry the
+localization of each PSM (for example the output of onsite). The two are joined
+on `feature_id`.
+
+```bash
+mokume quantify features2sites \
+  --parquet features.parquet \
+  --localization runs/ \
+  --sdrf samples.sdrf.tsv \
+  --fasta proteins.fasta \
+  --modification UNIMOD:21 \
+  --irs-reference-sample Pool1 --irs-reference-sample Pool2 \
+  -o phospho_sites.tsv
+```
+
+A precursor's log2 ratio is its channel over the reference channel of its plex.
+`--ratio-normalization median` (the default) subtracts the sample's median
+precursor ratio first. A site's ratio in a sample is the median of the ratios of
+its precursors (peptidoform and charge); a feature that carries several sites
+counts for each of them. A PSM is kept when the local false localization rate
+of each requested modification on it is at most `--max-local-flr`.
+
+One call quantifies one enrichment. `--modification` may be repeated for
+modifications that occur in the same localization files, but modifications of
+different enrichments (for example acetyl and ubiquitin remnant runs) are
+quantified in separate calls, each with its own localization files and output.
+Multiplicity counts the sites of the modification on the same peptide, up to 3.
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `-p`, `--parquet` | required | Feature-level QPX parquet with `feature_id` and reporter intensities |
+| `--localization` | required | QPX PSM parquet with `modification_candidates`, or a directory of `*.psm.parquet` files (sorted; an error if it has none); repeatable |
+| `-s`, `--sdrf` | required | SDRF with the reporter label and plex of each sample |
+| `--fasta` | required | Protein sequences used to place peptide sites on protein positions |
+| `--modification` | required | UNIMOD accession to quantify, for example `UNIMOD:21` (phospho), `UNIMOD:1` (acetyl), `UNIMOD:121` (GG remnant); repeatable |
+| `--max-local-flr` | `0.01` | Largest local false localization rate of a kept PSM |
+| `--irs-reference-sample`, `--irs-sdrf-column` with `--irs-sdrf-value`, `--irs-reference-regex` | pooled samples | Reference samples, as for `--quant-method ratio` |
+| `--irs-plex-column` | auto | SDRF column naming each channel's plex |
+| `--irs-missing-reference` | fail | Only `drop` is accepted: leave out the samples of a plex without a reference sample |
+| `--ratio-fraction-merge` | `mean` | Fraction merge strategy: mean or max |
+| `--ratio-normalization` | `median` | `none` keeps the raw precursor ratios; unlike `features2proteins`, the default is `median` |
+| `-o`, `--output` | required | Long table; parquet when the name ends in `.parquet`, TSV otherwise |
+
+The output has one row per site and sample, with the columns `site_id`,
+`protein`, `residue`, `position`, `modification`, `multiplicity`, `sample`,
+`log2_ratio`, `n_features`, where
+`site_id = <protein>_<residue><position>_<modification>_<multiplicity>`.
+`n_features` is the number of precursors behind the ratio. The command prints
+how many features joined to a localized site, how many sites were quantified,
+and how many PSMs were dropped for decoy status, local FLR, or a missing
+protein.
 
 ---
 

@@ -92,7 +92,10 @@ fn features2sites_requires_modification() {
         error.to_string().contains("--modification"),
         "unexpected error: {error}"
     );
-    let with = argv.iter().map(String::as_str).chain(["--modification", "UNIMOD:21"]);
+    let with = argv
+        .iter()
+        .map(String::as_str)
+        .chain(["--modification", "UNIMOD:21"]);
     assert!(Cli::try_parse_from(with).is_ok());
 }
 
@@ -108,7 +111,12 @@ fn features2sites_defaults() -> TestResult {
 
 #[test]
 fn features2sites_ratio_normalization_can_be_none() -> TestResult {
-    let config = config(&["--modification", "UNIMOD:21", "--ratio-normalization", "NONE"])?;
+    let config = config(&[
+        "--modification",
+        "UNIMOD:21",
+        "--ratio-normalization",
+        "NONE",
+    ])?;
     assert_eq!(config.ratio.normalization, "none");
     Ok(())
 }
@@ -141,7 +149,12 @@ fn features2sites_passes_reference_and_plex_options() -> TestResult {
 
 #[test]
 fn features2sites_rejects_irs_missing_reference_other_than_drop() {
-    let args = argv(&["--modification", "UNIMOD:21", "--irs-missing-reference", "keep"]);
+    let args = argv(&[
+        "--modification",
+        "UNIMOD:21",
+        "--irs-missing-reference",
+        "keep",
+    ]);
     let error = sites_args(&args)
         .and_then(|args| Ok(args.into_config()?))
         .expect_err("keep is not a ratio option");
@@ -161,11 +174,17 @@ fn features2sites_localization_directory_takes_sorted_psm_parquets() -> TestResu
     let names = config
         .localization
         .iter()
-        .map(|path| path.file_name().map(|name| name.to_string_lossy().into_owned()))
+        .map(|path| {
+            path.file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+        })
         .collect::<Vec<_>>();
     assert_eq!(
         names,
-        [Some("a.psm.parquet".to_owned()), Some("b.psm.parquet".to_owned())]
+        [
+            Some("a.psm.parquet".to_owned()),
+            Some("b.psm.parquet".to_owned())
+        ]
     );
     Ok(())
 }
@@ -239,7 +258,11 @@ fn write_features(path: &Path) -> TestResult {
         None,
     )?;
     let intensities = ListArray::try_new(
-        Arc::new(Field::new("element", DataType::Struct(channel_fields), true)),
+        Arc::new(Field::new(
+            "element",
+            DataType::Struct(channel_fields),
+            true,
+        )),
         OffsetBuffer::from_lengths((0..n).map(|_| 3)),
         Arc::new(channels),
         None,
@@ -255,15 +278,30 @@ fn write_features(path: &Path) -> TestResult {
             "feature_id",
             Arc::new(Int64Array::from(vec![1, 2, 3])) as ArrayRef,
         ),
-        ("sequence", Arc::new(StringArray::from(vec![PEPTIDE; n])) as ArrayRef),
+        (
+            "sequence",
+            Arc::new(StringArray::from(vec![PEPTIDE; n])) as ArrayRef,
+        ),
         (
             "peptidoform",
             Arc::new(StringArray::from(vec!["AAAS(Phospho)GEAAVK"; n])) as ArrayRef,
         ),
-        ("charge", Arc::new(Int32Array::from(vec![2, 3, 4])) as ArrayRef),
-        ("run_file_name", Arc::new(StringArray::from(vec!["plex1"; n])) as ArrayRef),
-        ("is_decoy", Arc::new(BooleanArray::from(vec![false; n])) as ArrayRef),
-        ("unique", Arc::new(BooleanArray::from(vec![true; n])) as ArrayRef),
+        (
+            "charge",
+            Arc::new(Int32Array::from(vec![2, 3, 4])) as ArrayRef,
+        ),
+        (
+            "run_file_name",
+            Arc::new(StringArray::from(vec!["plex1"; n])) as ArrayRef,
+        ),
+        (
+            "is_decoy",
+            Arc::new(BooleanArray::from(vec![false; n])) as ArrayRef,
+        ),
+        (
+            "unique",
+            Arc::new(BooleanArray::from(vec![true; n])) as ArrayRef,
+        ),
         ("intensities", Arc::new(intensities) as ArrayRef),
         ("pg_accessions", Arc::new(proteins) as ArrayRef),
     ])?;
@@ -293,16 +331,32 @@ fn write_psms(path: &Path) -> TestResult {
         None,
     )?;
     let candidates = ListArray::try_new(
-        Arc::new(Field::new("element", DataType::Struct(candidate_fields()), true)),
+        Arc::new(Field::new(
+            "element",
+            DataType::Struct(candidate_fields()),
+            true,
+        )),
         OffsetBuffer::from_lengths((0..n).map(|_| 1)),
         Arc::new(candidates),
         None,
     )?;
     let batch = RecordBatch::try_from_iter([
-        ("feature_id", Arc::new(Int64Array::from(vec![1, 2, 3])) as ArrayRef),
-        ("sequence", Arc::new(StringArray::from(vec![PEPTIDE; n])) as ArrayRef),
-        ("is_decoy", Arc::new(BooleanArray::from(vec![false; n])) as ArrayRef),
-        ("anchor_protein", Arc::new(StringArray::from(vec![PROTEIN; n])) as ArrayRef),
+        (
+            "feature_id",
+            Arc::new(Int64Array::from(vec![1, 2, 3])) as ArrayRef,
+        ),
+        (
+            "sequence",
+            Arc::new(StringArray::from(vec![PEPTIDE; n])) as ArrayRef,
+        ),
+        (
+            "is_decoy",
+            Arc::new(BooleanArray::from(vec![false; n])) as ArrayRef,
+        ),
+        (
+            "anchor_protein",
+            Arc::new(StringArray::from(vec![PROTEIN; n])) as ArrayRef,
+        ),
         ("modification_candidates", Arc::new(candidates) as ArrayRef),
     ])?;
     write_batch(path, &batch)

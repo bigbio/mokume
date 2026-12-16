@@ -55,6 +55,55 @@ fn technical_replicates_merge_consistently_for_proteins_and_peptide_exports()
     Ok(())
 }
 
+#[test]
+fn technical_replicates_merge_across_ingest_batches() -> Result<(), Box<dyn Error>> {
+    let (_guard, root) = temp_root()?;
+    let parquet = root.join("features.parquet");
+    let sdrf = root.join("samples.tsv");
+    let proteins = root.join("proteins.csv");
+    std::fs::write(
+        &sdrf,
+        concat!(
+            "source name\tcomment[data file]\tcomment[technical replicate]\tcomment[label]\n",
+            "A\tr1.raw\t1\tlabel free sample\n",
+            "A\tr2.raw\t2\tlabel free sample\n",
+        ),
+    )?;
+    // More filler peptides than one pipelined ingest batch holds, so the two
+    // replicates of PEPTIDEAK arrive in different batches.
+    const AMINO_ACIDS: &[u8; 20] = b"ACDEFGHIKLMNPQRSTVWY";
+    let fillers = (0..9_000_usize)
+        .map(|index| {
+            let suffix = [index / 8_000, index / 400 % 20, index / 20 % 20, index % 20]
+                .map(|digit| char::from(AMINO_ACIDS[digit]))
+                .iter()
+                .collect::<String>();
+            format!("FILLER{suffix}K")
+        })
+        .collect::<Vec<_>>();
+    let mut rows = vec![QpxRow::new("PEPTIDEAK", "r1.raw", 100.0, &["P1"])];
+    rows.extend(
+        fillers
+            .iter()
+            .map(|sequence| QpxRow::new(sequence, "r1.raw", 1.0, &["P2"])),
+    );
+    rows.push(QpxRow::new("PEPTIDEAK", "r2.raw", 500.0, &["P1"]));
+    write_qpx_rows(&parquet, &rows)?;
+
+    let mut config = default_sum_config(parquet, sdrf, proteins.clone());
+    config.filtering.min_unique_peptides = 0;
+    config.runtime.threads = Some(4);
+    run_features_to_proteins(&config)?;
+    let table = read_csv(&proteins)?;
+    let p1 = table
+        .rows
+        .iter()
+        .find(|row| row[0] == "P1")
+        .ok_or("P1 missing from the protein matrix")?;
+    assert_eq!(p1[1].parse::<f64>()?, 300.0);
+    Ok(())
+}
+
 fn write_technical_replicate_features(parquet: &Path, sdrf: &Path) -> Result<(), Box<dyn Error>> {
     std::fs::write(
         sdrf,

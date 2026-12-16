@@ -30,6 +30,7 @@ impl PibaqFeatureAggregation {
         Self {
             core,
             ion_observations: HashMap::new(),
+            replicate_maxima: Default::default(),
             ion_to_canonical: HashMap::new(),
             canonical_names: HashMap::new(),
         }
@@ -46,6 +47,11 @@ impl PibaqFeatureAggregation {
             peptide: measurement.peptide,
             sample: measurement.sample,
         };
+        if let Some(replicate) = measurement.replicate {
+            self.replicate_maxima
+                .push(key, replicate, [measurement.intensity]);
+            return;
+        }
         self.ion_observations
             .entry(key)
             .and_modify(|current| {
@@ -54,6 +60,12 @@ impl PibaqFeatureAggregation {
                 }
             })
             .or_insert(measurement.intensity);
+    }
+
+    pub(crate) fn merge_replicates(&mut self) {
+        for (key, [intensity]) in self.replicate_maxima.take_means() {
+            self.ion_observations.insert(key, intensity);
+        }
     }
 
     fn collapse_ions(&mut self) {

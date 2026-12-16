@@ -1,8 +1,10 @@
 mod feature;
 pub(crate) mod maxlfq;
 mod vref;
+use crate::peptide_normalization::push_peptide_max;
 use crate::solvers::DirectLfqCells;
 use crate::state::{CellKey, PeptideCellKey};
+use crate::technical_replicates::{ReplicateMaxima, TechnicalReplicate};
 use crate::{
     HashMap, HashSet, PathBuf, PeptideId, PibaqFamilyRows, PibaqSharedMode, ProteinId, QuantMethod,
     RunCellKey, RunNormalizationTransform, SampleId,
@@ -11,16 +13,16 @@ pub(crate) use vref::VrefMedianAggregation;
 
 #[derive(Debug)]
 pub(crate) enum FeatureAggregation {
-    Sum(HashMap<CellKey, HashMap<PeptideId, f64>>),
-    Median(HashMap<CellKey, HashMap<PeptideId, f64>>),
-    Abd(HashMap<CellKey, HashMap<PeptideId, f64>>),
-    PeptideCount(HashMap<CellKey, HashMap<PeptideId, f64>>),
+    Sum(PeptideIntensities),
+    Median(PeptideIntensities),
+    Abd(PeptideIntensities),
+    PeptideCount(PeptideIntensities),
     Pibaq(Box<PibaqFeatureAggregation>),
     Ratio(RatioAggregation),
     VrefMedian(VrefMedianAggregation),
     TopN {
         topn: usize,
-        cells: HashMap<CellKey, HashMap<PeptideId, f64>>,
+        cells: PeptideIntensities,
         /// Weights keyed like `cells` when transferred features are
         /// down-weighted: selection then takes identified peptides first.
         weights: Option<FeatureWeights>,
@@ -34,7 +36,7 @@ pub(crate) enum FeatureAggregation {
         directlfq_min_nonan: usize,
         directlfq_num_samples_quadratic: usize,
         directlfq_normalize_samples: bool,
-        /// Contextual ion maxima. MaxLFQ preserves modification and charge;
+        /// Contextual ion intensities. MaxLFQ preserves modification and charge;
         /// DirectLFQ collapses them into canonical peptide traces.
         traces: MaxLfqFeatureAggregation,
         /// Also estimate each cell's quantification precision for
@@ -46,9 +48,69 @@ pub(crate) enum FeatureAggregation {
     },
 }
 
+impl FeatureAggregation {
+    pub(crate) fn uses_replicate_maxima(&self) -> bool {
+        match self {
+            Self::Ratio(ratio) => ratio.fraction_merge == RatioFractionMerge::Max,
+            Self::VrefMedian(_) => false,
+            _ => true,
+        }
+    }
+
+    pub(crate) fn merge_replicates(&mut self) {
+        match self {
+            Self::Sum(cells)
+            | Self::Median(cells)
+            | Self::Abd(cells)
+            | Self::PeptideCount(cells)
+            | Self::TopN { cells, .. } => cells.merge_replicates(),
+            Self::Lfq { traces, .. } => traces.ion_cells.merge_replicates(),
+            Self::Pibaq(pibaq) => pibaq.merge_replicates(),
+            Self::Ratio(_) | Self::VrefMedian(_) => {}
+        }
+    }
+}
+
+pub(crate) type PeptideCells = HashMap<CellKey, HashMap<PeptideId, f64>>;
+
+#[derive(Debug, Default)]
+pub(crate) struct PeptideIntensities {
+    pub(crate) cells: PeptideCells,
+    replicate_maxima: ReplicateMaxima<PeptideCellKey, 1>,
+}
+
+impl PeptideIntensities {
+    fn push(&mut self, cell: CellKey, measurement: AggregationMeasurement<'_>) {
+        let peptide = measurement.peptide;
+        let intensity = measurement.intensity;
+        if let Some(replicate) = measurement.replicate {
+            let key = PeptideCellKey {
+                protein: cell.protein,
+                sample: cell.sample,
+                peptide,
+            };
+            // The single-replicate cells have the same zero floor in push_peptide_max.
+            self.replicate_maxima
+                .push(key, replicate, [0.0_f64.max(intensity)]);
+        } else {
+            push_peptide_max(&mut self.cells, cell, peptide, intensity);
+        }
+    }
+
+    fn merge_replicates(&mut self) {
+        for (key, [intensity]) in self.replicate_maxima.take_means() {
+            let cell = CellKey {
+                protein: key.protein,
+                sample: key.sample,
+            };
+            push_peptide_max(&mut self.cells, cell, key.peptide, intensity);
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct MaxLfqFeatureAggregation {
-    pub(crate) ion_cells: HashMap<CellKey, HashMap<PeptideId, f64>>,
+    pub(crate) ion_cells: PeptideIntensities,
     /// Present when transferred features are down-weighted.
     pub(crate) weights: Option<Box<TraceWeights>>,
     pub(crate) ion_to_canonical: HashMap<PeptideId, PeptideId>,
@@ -167,6 +229,7 @@ pub(crate) struct PibaqAggregation {
 pub(crate) struct PibaqFeatureAggregation {
     pub(crate) core: PibaqAggregation,
     pub(crate) ion_observations: HashMap<PeptideSampleKey, f64>,
+    pub(crate) replicate_maxima: ReplicateMaxima<PeptideSampleKey, 1>,
     pub(crate) ion_to_canonical: HashMap<PeptideId, PeptideId>,
     pub(crate) canonical_names: HashMap<PeptideId, String>,
 }
@@ -174,6 +237,7 @@ pub(crate) struct PibaqFeatureAggregation {
 #[derive(Debug)]
 pub(crate) struct RatioAggregation {
     pub(crate) records: Vec<RatioPsm>,
+    pub(crate) replicate_maxima: ReplicateMaxima<RatioPsmKey, 1>,
     pub(crate) sample_names: HashMap<SampleId, String>,
     pub(crate) reference_samples: HashSet<String>,
     /// What selected the reference samples, for messages.
@@ -212,6 +276,8 @@ pub(crate) struct RatioPsm {
     pub(crate) sample: SampleId,
     pub(crate) intensity: f64,
 }
+
+pub(crate) type RatioPsmKey = (ProteinId, PeptideId, i32, SampleId);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RatioFractionMerge {
@@ -290,6 +356,7 @@ pub(crate) struct AggregationMeasurement<'a> {
     pub(crate) charge: i32,
     /// Quantified by match-between-runs without an identification in its run.
     pub(crate) transferred: bool,
+    pub(crate) replicate: Option<TechnicalReplicate>,
     /// Source row: the reporter channels of one PSM share it.
     pub(crate) row: u64,
 }

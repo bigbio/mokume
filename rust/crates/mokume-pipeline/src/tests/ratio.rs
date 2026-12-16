@@ -3,6 +3,7 @@ use crate::IrsMissingReference;
 use crate::aggregation::{
     AggregationMeasurement, RatioAggregation, RatioFractionMerge, RatioNormalization,
 };
+use crate::technical_replicates::TechnicalReplicate;
 
 mod cases {
     use super::*;
@@ -17,6 +18,7 @@ mod cases {
     ) -> RatioAggregation {
         RatioAggregation {
             records: Vec::new(),
+            replicate_maxima: Default::default(),
             sample_names: HashMap::new(),
             reference_samples: HashSet::from(["ref".to_owned()]),
             reference_source: "the test".to_owned(),
@@ -72,10 +74,22 @@ mod cases {
     /// Push one PSM of `peptide` of `protein`, measured in `sample`.
     fn push_psm(
         ratio: &mut RatioAggregation,
-        (sample, sample_name): (u32, &str),
-        (protein, peptide): (u32, u32),
+        sample: (u32, &str),
+        ids: (u32, u32),
         intensity: f64,
     ) {
+        push_replicate_psm(ratio, sample, ids, None, intensity);
+    }
+
+    /// Push one PSM measured in a technical replicate of `sample`.
+    fn push_replicate_psm(
+        ratio: &mut RatioAggregation,
+        sample: (u32, &str),
+        ids: (u32, u32),
+        replicate: Option<TechnicalReplicate>,
+        intensity: f64,
+    ) {
+        let ((sample, sample_name), (protein, peptide)) = (sample, ids);
         ratio.push(AggregationMeasurement {
             protein: ProteinId(protein),
             sample: SampleId(sample),
@@ -87,9 +101,31 @@ mod cases {
             sample_name,
             charge: 2,
             transferred: false,
+            replicate,
             // The channels of one PSM share its source row.
             row: u64::from(peptide),
         });
+    }
+
+    #[test]
+    fn ratio_max_averages_the_maxima_of_technical_replicates()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut ratio = ratio_in_one_plex(RatioNormalization::None, 1);
+        ratio.fraction_merge = RatioFractionMerge::Max;
+        push_psm(&mut ratio, (0, "ref"), (0, 0), 100.0);
+        // Replicate 1 keeps 300 of its two fractions and replicate 2 has 500;
+        // replicate 3 has no positive intensity and is not averaged.
+        for (index, intensity) in [(0, 100.0), (0, 300.0), (1, 500.0), (2, 0.0)] {
+            let replicate = Some(TechnicalReplicate { index, count: 3 });
+            push_replicate_psm(&mut ratio, (1, "case"), (0, 0), replicate, intensity);
+        }
+        let case = CellKey {
+            protein: ProteinId(0),
+            sample: SampleId(1),
+        };
+        // log2(mean(300, 500) / 100)
+        assert_eq!(ratio.finalize()?.get(&case).copied(), Some(2.0));
+        Ok(())
     }
 
     #[test]

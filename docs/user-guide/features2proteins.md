@@ -89,12 +89,17 @@ use an MSstats feature table.
 
 With `--sdrf`, the SDRF `source name` column defines the samples. All runs
 (`comment[data file]`) that carry the same source name are combined into one
-sample, which is how technical replicates and fractions are meant to be
-combined: their features are pooled before sample-level normalization and
-protein quantification, so the output has one column for that sample. For
-Median, Abd, TopN and peptide count, the highest intensity of each peptidoform
-and charge across the sample's runs is kept and these values are summed into
-the canonical peptide before the protein value is computed.
+sample, so the output has one column for that sample. Sum, Median, Abd, TopN,
+peptide count, MaxLFQ, DirectLFQ, and piBAQ keep the highest intensity of each
+peptidoform and charge within each technical replicate. This includes runs from
+different fractions and repeated files for the same fraction. The intensity
+for the sample is the arithmetic mean of the maxima from the replicates that
+measured the ion. Runs without a `comment[technical replicate]` value form one
+replicate. With `--run`, Mokume reads technical replicate numbers from the QPX
+run view. The sample-level peptide exports use the same ion merge. With
+`--tmt-row-merge best-row`, each plex keeps one row per peptidoform and charge
+before this merge, so a plex measured in several technical replicates
+contributes only the replicate whose row has the highest reporter sum.
 
 Sample-level normalization (such as the global median) and the cross-sample
 methods (MaxLFQ, DirectLFQ) use every sample, so merging runs into one sample
@@ -321,8 +326,9 @@ Identified features weigh 1. MaxLFQ weights the log ratio of each species that
 a sample pair shares by the product of its two measurements' weights, and takes
 the weighted median as the pair ratio (the midpoint when half the total weight
 falls exactly between two ratios). Within one sample, biological replicate and
-condition, a species measured more than once keeps its largest intensity and its
-largest weight, which can come from different features. Equal weights reproduce the unweighted result exactly; the summed-intensity ratio that `--stabilize` blends in stays
+condition, a species measured more than once keeps its largest weight, while its
+intensity merges as described in [Runs and samples](#runs-and-samples); the two
+can come from different features. Equal weights reproduce the unweighted result exactly; the summed-intensity ratio that `--stabilize` blends in stays
 unweighted. `top<N>` takes a protein's identified peptides before its
 transferred ones, the most intense first within each group; a peptide counts as
 identified when any of its charge states or modified forms is. The option reads
@@ -467,6 +473,10 @@ mokume quantify features2proteins \
 !!! info
     Ratio quantification handles cross-plex normalization inherently via
     per-plex reference division. Combining it with `--irs` is rejected.
+
+With `--ratio-fraction-merge max`, Mokume takes the maximum per technical
+replicate and averages the measured replicates before calculating ratios.
+The default `mean` averages the positive measurements directly.
 
 ## Ratio Quantification for SILAC
 

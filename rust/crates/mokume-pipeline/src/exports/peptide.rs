@@ -6,6 +6,7 @@ use crate::exports::{
     parquet_sibling,
 };
 use crate::state::CellKey;
+use crate::technical_replicates::TechnicalReplicate;
 use crate::{
     File, HashMap, HashSet, MokumeError, Path, PeptideId, PeptideParquetRow, ProteinId, Result,
     SampleId, WriterBuilder, create_parent_dir, csv_error, format_float, invalid_input,
@@ -60,6 +61,7 @@ impl PeptideExport {
         &mut self,
         measurement: IntermediateMeasurement<'_>,
         unnormalized: f64,
+        replicate: Option<TechnicalReplicate>,
     ) -> Result<()> {
         let key = PeptideExportKey {
             protein: measurement.protein,
@@ -81,15 +83,41 @@ impl PeptideExport {
             }
         }
         let peptide = measurement.peptide;
-        let values = IonValues {
-            intensity: measurement.intensity,
-            unnormalized,
-        };
+        let intensity = measurement.intensity;
+        if let Some(replicate) = replicate {
+            self.replicate_maxima
+                .push((key, peptide), replicate, [intensity, unnormalized]);
+        } else {
+            self.push_ion(
+                key,
+                peptide,
+                IonValues {
+                    intensity,
+                    unnormalized,
+                },
+            );
+        }
+        Ok(())
+    }
+
+    pub(crate) fn merge_replicates(&mut self) {
+        for ((key, peptide), [intensity, unnormalized]) in self.replicate_maxima.take_means() {
+            self.push_ion(
+                key,
+                peptide,
+                IonValues {
+                    intensity,
+                    unnormalized,
+                },
+            );
+        }
+    }
+
+    fn push_ion(&mut self, key: PeptideExportKey, peptide: PeptideId, values: IonValues) {
         self.rows
             .entry(key)
             .and_modify(|ions| ions.merge(peptide, values))
             .or_insert(ExportIons::One(peptide, values));
-        Ok(())
     }
 
     /// Filter and sort the row keys shared by both exports. Drops cells failing

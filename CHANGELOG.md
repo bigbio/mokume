@@ -8,6 +8,9 @@ removed (see Removed).
 
 ### Changed
 
+- Sample-level peptide exports and quantification methods that merge runs by
+  maximum take the maximum ion intensity within each technical replicate.
+  They average those maxima across the replicates that measured the ion.
 - The unique-peptide filter (`--min-unique` in `features2proteins` and
   `features2peptides`, `min_unique_peptides` in filter configs and the Python
   API) defaults to 0, no filtering; it was 2. Proteins with one peptide in a

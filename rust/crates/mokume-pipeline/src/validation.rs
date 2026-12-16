@@ -14,10 +14,11 @@ use crate::{
 /// This reuses the exact ingest, run/sample-factor normalization, and peptide
 /// export machinery that backs `features2proteins --export-peptides`, so the
 /// output is a long-format table keyed by protein, canonical peptide and
-/// sample. It takes the maximum across fractions and runs for each peptidoform
-/// and charge, then sums these maxima by canonical peptide. The `min_unique`
-/// gate counts canonical peptides per protein and sample. `--log2` transforms
-/// output intensities.
+/// sample. For each peptidoform and charge, it takes the maximum across runs
+/// within a technical replicate and averages the maxima of the replicates
+/// where the ion was measured. It then sums the ions by canonical peptide.
+/// The `min_unique` gate counts canonical peptides per protein and sample.
+/// `--log2` transforms output intensities.
 ///
 /// `--remove-ids` drops features with a parsed accession in the supplied list.
 /// `--remove-low-frequency-peptides` drops protein/peptide pairs seen in fewer

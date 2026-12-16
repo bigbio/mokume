@@ -17,6 +17,7 @@ impl FeatureToProteinState {
         options: PeptideExportOptions,
         dataset_normalization: Option<SampleNormalizationMethod>,
     ) -> Result<()> {
+        self.export_rows.rows.merge_replicates();
         let low_frequency_peptides = self
             .low_frequency
             .as_ref()
@@ -53,9 +54,9 @@ impl FeatureToProteinState {
 
     /// Dataset-normalized canonical values for `--export-peptides`. MaxLFQ
     /// reads its actual solver traces; cell-based methods rebuild the same
-    /// max-merged `(protein, sample) -> {peptide: intensity}` cells the
-    /// aggregation holds (both come from `push_peptide_max` over the same
-    /// ingest), then apply the identical [`apply_dataset_norm_to_peptide_cells`]
+    /// `(protein, sample) -> {peptide: intensity}` cells from the same
+    /// replicate-merged ions as the aggregation, then apply the identical
+    /// [`apply_dataset_norm_to_peptide_cells`]
     /// helper, so the exported peptides match the protein-matrix normalization.
     fn export_dataset_normalized_values(
         &self,

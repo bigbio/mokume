@@ -597,33 +597,17 @@ mod cases {
                 );
             }
         }
-        let proteins = ratio.finalize()?;
-        assert_eq!(
-            proteins,
-            HashMap::from([
-                (
-                    CellKey {
-                        protein: ProteinId(0),
-                        sample: SampleId(1)
-                    },
-                    -1.5
-                ),
-                (
-                    CellKey {
-                        protein: ProteinId(1),
-                        sample: SampleId(1)
-                    },
-                    4.5
-                ),
-                (
-                    CellKey {
-                        protein: ProteinId(2),
-                        sample: SampleId(1)
-                    },
-                    -10.0
-                ),
-            ])
-        );
+        let expected = (0_u32..)
+            .zip([-1.5, 4.5, -10.0])
+            .map(|(protein, value)| {
+                let key = CellKey {
+                    protein: ProteinId(protein),
+                    sample: SampleId(1),
+                };
+                (key, value)
+            })
+            .collect::<HashMap<_, _>>();
+        assert_eq!(ratio.finalize()?, expected);
         Ok(())
     }
 

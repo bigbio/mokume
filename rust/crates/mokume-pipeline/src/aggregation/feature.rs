@@ -1,13 +1,10 @@
-use crate::accessions::{
-    first_protein_name, peptide_key, protein_group_name, rename_contaminant_twins,
-};
+use crate::accessions::{peptide_key, rename_contaminant_twins};
 use crate::aggregation::{
     AggregationMeasurement, FeatureAggregation, FeatureWeights, MaxLfqFeatureAggregation,
     PeptideCells, PeptideIntensities, PibaqAggregation, PibaqFeatureAggregation, RatioAggregation,
     VrefMedianAggregation,
 };
 use crate::from_peptides::PibaqDigest;
-use crate::normalization_factors::is_unique_feature;
 use crate::peptide_normalization::{
     apply_dataset_norm_to_peptide_cells, collapse_to_canonical, sum_peptide_values,
     top_n_intensities, writes_canonical_cells,
@@ -338,19 +335,6 @@ impl FeatureAggregation {
         match self {
             Self::Ratio(_) => feature.sequence.clone(),
             _ => peptide_key(feature),
-        }
-    }
-
-    pub(crate) fn protein_name(&self, feature: &QpxFeatureRecord) -> Option<String> {
-        match self {
-            // Ratio retains its first-accession contract for unique rows. LFQ
-            // methods, and Ratio for the shared rows that `--shared-peptides
-            // razor` keeps, use the complete protein group, matching the
-            // peptide intermediate.
-            Self::Ratio(_) if is_unique_feature(feature) => {
-                first_protein_name(&feature.protein_accessions)
-            }
-            _ => protein_group_name(&feature.protein_accessions),
         }
     }
 

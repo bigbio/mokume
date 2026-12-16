@@ -274,5 +274,49 @@ fn features2proteins_shared_peptides_razor_counts_rows_for_their_own_group()
     assert_numeric_cell_close(&razor, "B", "sample-1", 200.0);
     assert_numeric_cell_close(&razor, "B", "sample-2", 400.0);
     assert_numeric_cell_close(&razor, "A;B", "sample-1", 70.0);
+
+    // The median pre-pass counts the kept shared rows: sample-1 has the
+    // median of 100, 200, 50 and 70 (85), sample-2 that of 300, 400 and 60.
+    let output = root.join("razor.global-median.csv");
+    let mut config = default_sum_config(parquet.clone(), sdrf.clone(), output.clone());
+    config.filtering.min_unique_peptides = 0;
+    config.shared_peptides = SharedPeptides::Razor;
+    config.normalization.sample_method = "global_median".to_owned();
+    run_features_to_proteins(&config)?;
+    let normalized = read_csv(&output)?;
+    let global = f64::midpoint(85.0, 300.0);
+    assert_numeric_cell_close(&normalized, "A", "sample-1", 150.0 * global / 85.0);
+    assert_numeric_cell_close(&normalized, "A", "sample-2", 360.0 * global / 300.0);
+    Ok(())
+}
+
+// Ratio names a unique row by its first accession, but under razor a shared
+// row still counts for the group written in that row.
+#[test]
+fn ratio_shared_peptides_razor_counts_rows_for_their_own_group() -> Result<(), Box<dyn Error>> {
+    let (_tempdir, root) = temp_root()?;
+    create_dir_all(&root)?;
+    let parquet = root.join("ratio_razor.features.parquet");
+    let sdrf = root.join("ratio_razor.sdrf.tsv");
+    let output = root.join("ratio_razor.protein.csv");
+    write_qpx_rows(
+        &parquet,
+        &[
+            QpxRow::new("PEPTIDEAK", "ref.raw", 100.0, &["A"]),
+            QpxRow::new("PEPTIDEAK", "case.raw", 200.0, &["A"]),
+            QpxRow::new_shared("GHILMVK", "ref.raw", 100.0, &["A", "B"]),
+            QpxRow::new_shared("GHILMVK", "case.raw", 800.0, &["A", "B"]),
+        ],
+    )?;
+    write_ratio_sdrf(&sdrf)?;
+    let mut config = default_sum_config(parquet, sdrf, output.clone());
+    config.quantification = QuantMethod::Ratio;
+    config.irs.reference_samples = Some(vec!["plexA_1".to_owned()]);
+    config.filtering.min_unique_peptides = 0;
+    config.shared_peptides = SharedPeptides::Razor;
+    run_features_to_proteins(&config)?;
+    let table = read_csv(&output)?;
+    assert_numeric_cell_close(&table, "A", "plexA_2", 1.0);
+    assert_numeric_cell_close(&table, "A;B", "plexA_2", 3.0);
     Ok(())
 }

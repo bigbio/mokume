@@ -280,6 +280,15 @@ pub(crate) fn unsupported(stage: &'static str) -> Result<()> {
     Err(MokumeError::NotImplemented { stage })
 }
 
+/// Whether the row's peptide maps to its protein group only. qpx < 1.1.3
+/// leaves `unique` null in OpenMS-derived features; it then means a
+/// one-protein group, which is how qpx >= 1.1.3 sets it.
+pub(crate) fn is_unique_feature(feature: &QpxFeatureRecord) -> bool {
+    feature
+        .unique
+        .unwrap_or(feature.protein_accessions.len() == 1)
+}
+
 pub(crate) fn passes_feature_filter(
     feature: &QpxFeatureRecord,
     filtering: FilterConfig,
@@ -287,9 +296,7 @@ pub(crate) fn passes_feature_filter(
 ) -> bool {
     feature.sequence.len() >= filtering.min_aa
         && !feature.is_decoy.unwrap_or(false)
-        // qpx < 1.1.3 leaves `unique` null in OpenMS-derived features; it then
-        // means a one-protein group, which is how qpx >= 1.1.3 sets it.
-        && (keep_shared_peptides || feature.unique.unwrap_or(feature.protein_accessions.len() == 1))
+        && (keep_shared_peptides || is_unique_feature(feature))
         && feature.intensity.is_finite()
         && feature.intensity > 0.0
         && !feature.protein_accessions.is_empty()

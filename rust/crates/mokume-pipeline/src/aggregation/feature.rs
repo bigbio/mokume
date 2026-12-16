@@ -6,6 +6,7 @@ use crate::aggregation::{
     PibaqAggregation, PibaqFeatureAggregation, RatioAggregation, VrefMedianAggregation,
 };
 use crate::from_peptides::PibaqDigest;
+use crate::normalization_factors::is_unique_feature;
 use crate::peptide_normalization::{
     apply_dataset_norm_to_peptide_cells, collapse_to_canonical, push_peptide_max,
     sum_peptide_values, top_n_intensities, writes_canonical_cells,
@@ -339,9 +340,13 @@ impl FeatureAggregation {
 
     pub(crate) fn protein_name(&self, feature: &QpxFeatureRecord) -> Option<String> {
         match self {
-            // Ratio retains its first-accession contract. LFQ methods keep the
-            // complete protein group, matching the peptide intermediate.
-            Self::Ratio(_) => first_protein_name(&feature.protein_accessions),
+            // Ratio retains its first-accession contract for unique rows. LFQ
+            // methods, and Ratio for the shared rows that `--shared-peptides
+            // razor` keeps, use the complete protein group, matching the
+            // peptide intermediate.
+            Self::Ratio(_) if is_unique_feature(feature) => {
+                first_protein_name(&feature.protein_accessions)
+            }
             _ => protein_group_name(&feature.protein_accessions),
         }
     }

@@ -223,13 +223,15 @@ Mokume uses the row's group as written and does not reassign shared peptides.
 DIA-NN writes the group that its protein inference assigned the precursor to,
 so each shared peptide counts for one group. A producer that lists every
 protein a peptide maps to makes the row a group of its own (for example
-`A;B`, next to the groups `A` and `B`). Rows without protein accessions
-belong to no group and are dropped either way. With `razor`, `--min-unique`
+`A;B`, next to the groups `A` and `B`); Ratio, which names a unique row by
+its first accession, does the same for these rows. Rows that name neither a
+protein group nor an anchor protein belong to no group and are dropped either
+way. With `razor`, `--min-unique`
 counts the kept shared peptides too, and the median normalization pre-pass
 includes them. piBAQ allocates shared peptides itself (`--pibaq-shared`) and
 `spectral-count` reads PSMs, so both reject the option. MSstats input has no
 shared flag of its own, so it rejects `razor`.
-`features2peptides --keep-shared-peptides` keeps the same rows.
+`features2peptides --keep-shared-peptides` admits the same shared rows.
 
 Keep the default unless the coverage matters more, for example when a search
 against several related proteomes of one organism marks most peptides as

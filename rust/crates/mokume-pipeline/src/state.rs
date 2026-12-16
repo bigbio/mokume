@@ -197,6 +197,8 @@ impl IngestRecord {
         &self,
         ion_name: &'a str,
         sample_name: &'a str,
+        data_file: &'a str,
+        label: Option<&'a str>,
         replicate: Option<TechnicalReplicate>,
     ) -> AggregationMeasurement<'a> {
         AggregationMeasurement {
@@ -208,6 +210,8 @@ impl IngestRecord {
             intensity: self.intensity,
             ion_name,
             sample_name,
+            data_file,
+            label,
             charge: self.charge,
             transferred: self.transferred,
             replicate,

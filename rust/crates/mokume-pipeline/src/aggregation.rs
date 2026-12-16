@@ -1,13 +1,16 @@
 mod feature;
 pub(crate) mod maxlfq;
 mod vref;
+use std::sync::Arc;
+
 use crate::peptide_normalization::push_peptide_max;
+use crate::plex::RunPlexes;
 use crate::solvers::DirectLfqCells;
 use crate::state::{CellKey, PeptideCellKey};
 use crate::technical_replicates::{ReplicateMaxima, TechnicalReplicate};
 use crate::{
-    HashMap, HashSet, PathBuf, PeptideId, PibaqFamilyRows, PibaqSharedMode, ProteinId, QuantMethod,
-    RunCellKey, RunNormalizationTransform, SampleId,
+    BTreeSet, HashMap, HashSet, PathBuf, PeptideId, PibaqFamilyRows, PibaqSharedMode, ProteinId,
+    QuantMethod, RunCellKey, RunNormalizationTransform, SampleId,
 };
 pub(crate) use vref::VrefMedianAggregation;
 
@@ -239,20 +242,25 @@ pub(crate) struct RatioAggregation {
     pub(crate) records: Vec<RatioPsm>,
     pub(crate) replicate_maxima: ReplicateMaxima<RatioPsmKey, 1>,
     pub(crate) sample_names: HashMap<SampleId, String>,
-    pub(crate) reference_samples: HashSet<String>,
+    pub(crate) reference_samples: HashSet<(String, u32)>,
     /// What selected the reference samples, for messages.
     pub(crate) reference_source: String,
     /// Leave out the samples of a plex without a measured reference sample
     /// instead of failing.
     pub(crate) drop_plexes_without_reference: bool,
-    /// SDRF-driven `source name` -> plex id map, built once via
-    /// `sample_to_plex` for the reference and log2-ratio steps.
-    pub(crate) sample_to_plex: HashMap<String, String>,
+    /// The plex of each (data file, label) channel.
+    pub(crate) plexes: Arc<RunPlexes>,
+    /// Plex lookups cached by the SDRF record's original data file and label.
+    pub(crate) channel_plexes: HashMap<String, HashMap<String, Option<u32>>>,
+    /// The (sample, plex) pairs with data.
+    pub(crate) measured: HashSet<(SampleId, u32)>,
+    /// The (`source name`, data file, label) channels with data but no plex.
+    pub(crate) without_plex: BTreeSet<(String, String, String)>,
     pub(crate) fraction_merge: RatioFractionMerge,
     pub(crate) normalization: RatioNormalization,
     pub(crate) min_unique_peptides: usize,
-    /// Median log2 ratio per (protein, peptide, sample), reduced from `records`
-    /// once ingest ends.
+    /// Log2 ratio per (protein, peptide, sample), reduced from `records` once
+    /// ingest ends.
     pub(crate) peptide_ratios: HashMap<(ProteinId, PeptideId, SampleId), f64>,
 }
 
@@ -274,10 +282,11 @@ pub(crate) struct RatioPsm {
     pub(crate) peptide: PeptideId,
     pub(crate) charge: i32,
     pub(crate) sample: SampleId,
+    pub(crate) plex: u32,
     pub(crate) intensity: f64,
 }
 
-pub(crate) type RatioPsmKey = (ProteinId, PeptideId, i32, SampleId);
+pub(crate) type RatioPsmKey = (ProteinId, PeptideId, i32, SampleId, u32);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RatioFractionMerge {
@@ -353,6 +362,10 @@ pub(crate) struct AggregationMeasurement<'a> {
     pub(crate) intensity: f64,
     pub(crate) ion_name: &'a str,
     pub(crate) sample_name: &'a str,
+    /// SDRF data file of the measured channel, empty when unknown; only the
+    /// ratio method reads it.
+    pub(crate) data_file: &'a str,
+    pub(crate) label: Option<&'a str>,
     pub(crate) charge: i32,
     /// Quantified by match-between-runs without an identification in its run.
     pub(crate) transferred: bool,

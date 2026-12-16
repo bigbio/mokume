@@ -1,6 +1,6 @@
-use crate::plex::derive_sample_plexes;
+use crate::aggregation::FeatureAggregation;
 use crate::{
-    FeatureToProteinsConfig, HashMap, InputConfig, IntoParallelIterator, MemoryPlan, MsstatsReader,
+    FeatureToProteinsConfig, InputConfig, IntoParallelIterator, MemoryPlan, MsstatsReader,
     NamedScoreFilterConfig, ParallelIterator, Path, ProteinGroupOrders, QpxFeatureRecord,
     QpxParquetReader, QpxScoreValue, Result, SdrfRawTable, SdrfTable, TransferredFeatures, info,
     invalid_input, tmt,
@@ -402,16 +402,19 @@ pub(crate) fn build_tmt_processor(
     sdrf: Option<&SdrfTable>,
     raw_sdrf: Option<&SdrfRawTable>,
     memory: &MemoryPlan,
+    aggregation: &FeatureAggregation,
 ) -> Result<Option<tmt::TmtRowProcessor>> {
     if !config.tmt.is_active() {
         return Ok(None);
     }
-    let sample_plex = match sdrf {
-        Some(table) => derive_sample_plexes(table, raw_sdrf, config.irs.plex_column.as_deref())?.0,
-        None => HashMap::new(),
-    };
+    let plexes = tmt::TmtPlexes::for_aggregation(
+        aggregation,
+        sdrf,
+        raw_sdrf,
+        config.irs.plex_column.as_deref(),
+    )?;
     let mut processor =
-        tmt::TmtRowProcessor::new(&config.tmt, sample_plex, config.input.parquet.as_deref())?;
+        tmt::TmtRowProcessor::new(&config.tmt, plexes, config.input.parquet.as_deref())?;
     if processor.needs_prepass() {
         stream_feature_rows(&config.input, sdrf, memory, |row| {
             processor.observe(row, sdrf);

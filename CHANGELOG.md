@@ -55,6 +55,14 @@ removed (see Removed).
   `global_qvalue` columns whenever the file has them, also when some rows are
   null; a null value fails the filter. QPX files without these columns still use
   `additional_scores`.
+- `--filter-score qvalue`, `pg_qvalue` and `parent_ion_fraction` read the
+  `precursor_qvalue`, `pg_global_qvalue` and `parent_ion_fraction` columns in
+  a file whose `additional_scores` holds no such score: a fixed layout that
+  does not list it, as QPX 1.4 writes Spectronaut and Proteome Discoverer
+  features, or no `additional_scores` column. Such files failed for lacking
+  the score. `parent_ion_fraction` is higher-is-better. A file with the score,
+  such as DIA-NN's run-level `pg_qvalue`, reads only its own values, so a row
+  without one has no score.
 - Protein groups are identified by their member set, so the same accessions in
   another stored order form one group, named by the smallest observed order.
   TissueMap uses the group instead of `anchor_protein` and keeps
@@ -71,14 +79,27 @@ removed (see Removed).
   a reference sample, where it wrote an empty matrix before, and names what
   selected the references. SDRF rows without data are not checked. A reference
   sample that is not a `source name` in the SDRF is an error; before, a
-  misspelled name dropped samples without a message. A measured sample without
-  a plex (no `--irs-plex-column` value in any of its rows) is an error instead
-  of being divided by a reference guessed from its name.
+  misspelled name dropped samples without a message. A measured channel whose
+  SDRF row has no `--irs-plex-column` value is an error instead of being
+  divided by a reference guessed from its name.
+- `ratio` assigns a plex to each channel (data file and label):
+  data files with the same channels form a plex, so a fraction whose SDRF rows
+  list other channels forms its own, and `--irs-plex-column` is read for each
+  SDRF row. A sample measured in several plexes, such as a label
+  swap that keeps its names, takes for each peptide the median of its ratios in
+  those plexes instead of one ratio of its intensities averaged over them, and
+  `--ratio-normalization median` centres each plex separately. A reference
+  name shared by several experiments, such as a super-SILAC mix, serves each of
+  them; it formed a plex of its own before. `--irs-sdrf-value` makes a sample a
+  reference only in the plexes of its matching rows, and `--tmt-row-merge
+  best-row` and `--tmt-interference-floor` use the same plexes.
 - SDRF label cells such as `AC=MS:1002623;nt=TMT127N` match their channel by
   the `NT=` name with the marker in any case, as `--irs-sdrf-value` does; a
   lower-case `nt=` label did not match its channel before.
-- `--irs-sdrf-value` matches an ontology cell such as
-  `NT=SILAC light;AC=PRIDE:0000326` on its `NT=` name, for IRS and `ratio`.
+- `--irs-sdrf-value` with a plain name such as `SILAC light` matches an
+  ontology cell such as `NT=SILAC light;AC=PRIDE:0000326` on its `NT=` name,
+  for IRS and `ratio`; a value with `key=value` parts matches the cells that
+  have all of them, in any order.
   When no requested value matches a row, the error lists the column's values.
 - TissueMap batch correction runs the kernel's ComBat instead of pyCombat on a
   matrix whose missing cells were filled with the protein median. Each

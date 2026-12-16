@@ -131,7 +131,7 @@ channels before aggregating.
 | `--irs-reference-regex` | `pool\|powder\|ref\|reference\|bridge` | Regex for reference auto-detection |
 | `--irs-stat` | `median` | Plex reference statistic: median or mean |
 | `--irs-remove-reference` | off | Remove reference samples from output |
-| `--irs-plex-column` | auto | SDRF column naming each channel's plex, for IRS and ratio (default: channels sharing data files) |
+| `--irs-plex-column` | auto | SDRF column naming the plex; ratio reads it for each SDRF row (channel), IRS for each `source name`, which then needs one value (default: from the data files) |
 | `--irs-missing-reference` | `keep` | A protein with values but no reference value in a plex: `keep` (leave that plex unscaled), `drop` (remove those values), `plex-median` (scale by the plex's median IRS factor). With `--quant-method ratio` only `drop` is accepted: it leaves out the samples of a plex without a reference sample instead of failing |
 
 ### TMT reporter corrections
@@ -202,16 +202,19 @@ would no longer represent an integer evidence count.
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `--ratio-fraction-merge` | `mean` | How Ratio merges the runs of a sample: `mean` averages their positive intensities, `max` keeps the maximum within each technical replicate and averages across replicates |
-| `--ratio-normalization` | `none` | `median` subtracts each sample's median peptide log2 ratio before the protein median |
+| `--ratio-fraction-merge` | `mean` | How Ratio merges the runs of a sample in a plex: `mean` averages their positive intensities, `max` keeps the maximum within each technical replicate and averages across replicates |
+| `--ratio-normalization` | `none` | `median` subtracts the median peptide log2 ratio of each sample in each plex before the protein median |
 
 Ratio takes its reference samples from `--irs-reference-sample`,
 `--irs-sdrf-column` with `--irs-sdrf-value`, `--irs-reference-regex`, or
 `characteristics[pooled sample]`, and its plexes from `--irs-plex-column`,
-without `--irs`. A reference sample must be a `source name` in the SDRF; every
-sample with data needs a plex, and every plex with data needs a reference sample
-with data. Runs that share a `source name` form one sample in one plex, so give
-each separate experiment (not each fraction) its own source names; see
+without `--irs`. `--irs-sdrf-value` makes a sample a reference only in the
+plexes of its matching rows, and `--tmt-row-merge best-row` and
+`--tmt-interference-floor` use the same plexes. A reference sample must be a `source name` in the SDRF; every
+channel with data needs a plex, and every plex with data needs a reference
+sample with data. A sample measured in several plexes, such as a label swap that
+keeps its names, takes for each peptide the median of its ratios in those
+plexes; see
 [Ratio Quantification for SILAC](../user-guide/features2proteins.md#ratio-quantification-for-silac).
 `--irs-missing-reference drop` leaves out the samples of a plex without one,
 with a warning, instead of failing. The run also fails when every sample with
@@ -460,7 +463,7 @@ them through `features2proteins`, where the full matrix exists.
 | `--filter-charge-state` | none | Charge state override; repeat for multiple states |
 | `--filter-max-missed-cleavages` | none | Max missed cleavages (override) |
 | `--filter-peptide-fdr` | none | Max QPX peptide q-value (override) |
-| `--filter-score NAME=THRESHOLD` | none | Named QPX score threshold; direction comes from `higher_better`, or from the `qpx.struct_lists` footer for struct scores; typed `peptide_qvalue`/`precursor_qvalue`/`global_qvalue` columns take precedence, including partial nulls |
+| `--filter-score NAME=THRESHOLD` | none | Named QPX score threshold; direction comes from `higher_better`, or from the `qpx.struct_lists` footer for struct scores; typed `peptide_qvalue`/`precursor_qvalue`/`global_qvalue` columns take precedence, including partial nulls; a file whose `additional_scores` has no `qvalue`, `pg_qvalue` or `parent_ion_fraction` score reads the `precursor_qvalue`, `pg_global_qvalue` or `parent_ion_fraction` column, where QPX 1.4 keeps them for Spectronaut and Proteome Discoverer |
 | `--filter-exclude-modification` | none | Modification name or accession to exclude, compared case-insensitively with the `name` and `accession` of the QPX `modifications` list when present; repeat for multiple values |
 | `--filter-protein-fdr` | none | Max QPX protein-group q-value (override) |
 | `--filter-min-features` | none | Min features per run (override) |

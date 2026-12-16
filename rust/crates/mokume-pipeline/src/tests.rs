@@ -65,7 +65,7 @@ use shared::{
     two_member_family_fixture, unique_suffix, write_temp_sdrf,
 };
 
-mod shared {
+pub(crate) mod shared {
     use super::*;
 
     pub(crate) fn contextual_peptide_export(

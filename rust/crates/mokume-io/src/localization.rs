@@ -6,6 +6,7 @@
 //! one placement was possible, LucXor scores every candidate (site score) and the
 //! chosen placement (local false localization rate); its ranking then decides.
 
+use std::collections::hash_map::Entry;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufRead, BufReader};
@@ -43,7 +44,8 @@ const COLUMNS: &[&str] = &[
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LocalizedSite {
     pub feature_id: i64,
-    /// Accession of the anchor protein (`P08237` for `sp|P08237|PFKAM_HUMAN`).
+    /// Accession of the anchor protein: `P08237` for `sp|P08237|PFKAM_HUMAN`, with any
+    /// prefix kept (`CON_P08237` for `CON_sp|P08237|PFKAM_HUMAN`).
     pub protein: String,
     pub residue: char,
     /// 1-based residue position in the protein sequence.
@@ -74,9 +76,12 @@ pub struct LocalizationCounts {
 /// The placement of each requested modification is its N best candidates by
 /// [`SITE_SCORE`] (ties keep assigned candidates first), N being the number of
 /// assigned candidates of that modification; without any site score the assigned
-/// candidates are the placement. A PSM is kept when every placed candidate either
-/// has no [`LOCAL_FLR_SCORE`] (only one placement was possible) or one at most
-/// `max_local_flr`. Sites are placed on the anchor protein at the first occurrence
+/// candidates are the placement. A modification that LucXor scored (any candidate
+/// with a site score or local FLR) passes when the largest [`LOCAL_FLR_SCORE`] over
+/// all its candidates is at most `max_local_flr`, and fails without any FLR; an
+/// unscored modification had only one possible placement and passes. A PSM is kept
+/// when every requested modification placed on it passes. Proteins are looked up by
+/// the full first token of the FASTA header, as written in `anchor_protein`. Sites are placed on the anchor protein at the first occurrence
 /// of the peptide sequence, with I and L treated as equal, and take their residue
 /// from the protein sequence; candidate position 0 (N-terminus) maps to the first
 /// residue and a position past the last residue (C-terminus) to the last one.
@@ -132,6 +137,8 @@ struct SiteReader<'a> {
 
 /// A FASTA protein and its copy with I merged into L, for matching peptides.
 struct Protein {
+    /// Name written in [`LocalizedSite::protein`].
+    name: String,
     sequence: String,
     merged: String,
 }
@@ -216,15 +223,11 @@ impl SiteReader<'_> {
                 self.counts.decoys += 1;
                 continue;
             }
-            let kept = self.placement(&candidates);
+            let (kept, localized) = self.placement(&candidates);
             if kept.is_empty() {
                 continue;
             }
-            if kept.iter().any(|candidate| {
-                candidate
-                    .local_flr
-                    .is_some_and(|flr| flr.is_nan() || flr > self.max_local_flr)
-            }) {
+            if !localized {
                 self.counts.not_localized += 1;
                 continue;
             }
@@ -247,15 +250,12 @@ impl SiteReader<'_> {
         anchor: Option<&str>,
         kept: &[&Candidate],
     ) -> Result<()> {
-        let protein_accession = anchor.map(parse_protein_accession);
-        let protein = protein_accession.and_then(|accession| self.proteins.get(accession));
+        let protein = anchor.and_then(|anchor| self.proteins.get(anchor.trim()));
         let peptide = merge_isoleucine(sequence);
         let start = protein
             .filter(|_| !peptide.is_empty())
             .and_then(|protein| protein.merged.find(&peptide));
-        let (Some(protein_accession), Some(protein), Some(start)) =
-            (protein_accession, protein, start)
-        else {
+        let (Some(protein), Some(start)) = (protein, start) else {
             self.counts.protein_missing += 1;
             return Ok(());
         };
@@ -276,7 +276,8 @@ impl SiteReader<'_> {
                     .min(last);
             let position = u32::try_from(index + 1).map_err(|_| {
                 invalid_input(format!(
-                    "protein position overflows u32 in `{protein_accession}`"
+                    "protein position overflows u32 in `{}`",
+                    protein.name
                 ))
             })?;
             let modification = candidate.accession.clone().unwrap_or_default();
@@ -295,7 +296,7 @@ impl SiteReader<'_> {
             .iter()
             .map(|(position, residue, modification)| LocalizedSite {
                 feature_id,
-                protein: protein_accession.to_owned(),
+                protein: protein.name.clone(),
                 residue: *residue,
                 position: *position,
                 modification: modification.clone(),
@@ -307,14 +308,21 @@ impl SiteReader<'_> {
     }
 
     /// The placed candidates of every requested modification on one PSM.
-    fn placement<'c>(&self, candidates: &'c [Candidate]) -> Vec<&'c Candidate> {
+    /// The placed candidates of every requested modification on one PSM, and whether
+    /// every placed modification passes the local FLR cut.
+    fn placement<'c>(&self, candidates: &'c [Candidate]) -> (Vec<&'c Candidate>, bool) {
         let mut placed = Vec::new();
+        let mut localized = true;
         for modification in self.modifications {
             let mut group = candidates
                 .iter()
                 .filter(|candidate| candidate.accession.as_deref() == Some(modification.as_str()))
                 .collect::<Vec<_>>();
             let assigned = group.iter().filter(|candidate| candidate.assigned).count();
+            if assigned == 0 {
+                continue;
+            }
+            localized &= self.passes_local_flr(&group);
             if group.iter().any(|candidate| candidate.site_score.is_some()) {
                 group.sort_by(|left, right| {
                     let score = |candidate: &Candidate| {
@@ -332,7 +340,23 @@ impl SiteReader<'_> {
                 placed.extend(group.into_iter().filter(|candidate| candidate.assigned));
             }
         }
-        placed
+        (placed, localized)
+    }
+
+    /// LucXor reports one local FLR per PSM; the largest value over the candidates is
+    /// used so a value written on only some candidates still applies.
+    fn passes_local_flr(&self, group: &[&Candidate]) -> bool {
+        let scored = group
+            .iter()
+            .any(|candidate| candidate.local_flr.is_some() || candidate.site_score.is_some());
+        if !scored {
+            return true;
+        }
+        let mut flrs = group
+            .iter()
+            .filter_map(|candidate| candidate.local_flr)
+            .peekable();
+        flrs.peek().is_some() && flrs.all(|flr| flr <= self.max_local_flr)
     }
 
     fn is_requested(&self, accession: &str) -> bool {
@@ -405,8 +429,7 @@ fn lucxor_scores(scores: &dyn Array, index: usize) -> Result<(Option<f64>, Optio
     Ok((local_flr, site_score))
 }
 
-/// Protein sequences keyed by accession (first header token, `sp|ACC|NAME` -> `ACC`).
-/// The first entry of a repeated accession wins.
+/// Protein sequences keyed by the first token of the FASTA header (`sp|ACC|NAME`).
 fn read_fasta(path: &Path) -> Result<HashMap<String, Protein>> {
     let io_error = |source: std::io::Error| MokumeError::Io {
         path: path.to_path_buf(),
@@ -424,33 +447,49 @@ fn read_fasta(path: &Path) -> Result<HashMap<String, Protein>> {
         let line = line.map_err(io_error)?;
         let line = line.trim();
         if let Some(header) = line.strip_prefix('>') {
-            if let Some((accession, sequence)) = current.take() {
-                proteins
-                    .entry(accession)
-                    .or_insert_with(|| Protein::new(sequence));
+            if let Some((identifier, sequence)) = current.take() {
+                insert_protein(&mut proteins, identifier, sequence);
             }
             let identifier = header.split_whitespace().next().unwrap_or_default();
-            current = Some((
-                parse_protein_accession(identifier).to_owned(),
-                String::new(),
-            ));
+            current = Some((identifier.to_owned(), String::new()));
         } else if let Some((_, sequence)) = current.as_mut() {
             sequence.push_str(&line.to_ascii_uppercase());
         }
     }
-    if let Some((accession, sequence)) = current {
-        proteins
-            .entry(accession)
-            .or_insert_with(|| Protein::new(sequence));
+    if let Some((identifier, sequence)) = current {
+        insert_protein(&mut proteins, identifier, sequence);
     }
     Ok(proteins)
 }
 
-impl Protein {
-    fn new(sequence: String) -> Self {
-        let merged = merge_isoleucine(&sequence);
-        Self { sequence, merged }
+/// The first entry of a repeated identifier wins.
+fn insert_protein(proteins: &mut HashMap<String, Protein>, identifier: String, sequence: String) {
+    if let Entry::Vacant(entry) = proteins.entry(identifier) {
+        let protein = Protein::new(entry.key(), sequence);
+        entry.insert(protein);
     }
+}
+
+impl Protein {
+    fn new(identifier: &str, sequence: String) -> Self {
+        let merged = merge_isoleucine(&sequence);
+        Self {
+            name: protein_name(identifier),
+            sequence,
+            merged,
+        }
+    }
+}
+
+/// The accession of a FASTA identifier with its prefix kept: `sp|P1|X` -> `P1`,
+/// `CON_sp|P1|X` -> `CON_P1`, anything else as [`parse_protein_accession`] names it.
+fn protein_name(identifier: &str) -> String {
+    let prefixed = identifier.split_once('|').and_then(|(database, rest)| {
+        let (prefix, database) = database.rsplit_once('_')?;
+        let accession = parse_protein_accession(&format!("{database}|{rest}")).to_owned();
+        (accession != database).then(|| format!("{prefix}_{accession}"))
+    });
+    prefixed.unwrap_or_else(|| parse_protein_accession(identifier).to_owned())
 }
 
 /// The sequence with every I written as L (the two residues have the same mass).

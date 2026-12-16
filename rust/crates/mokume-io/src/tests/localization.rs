@@ -710,8 +710,8 @@ fn lucxor_best_placement_overrides_assigned() -> Result<(), Box<dyn std::error::
 }
 
 #[test]
-fn flr_is_read_over_all_candidates_of_a_scored_modification() -> Result<(), Box<dyn std::error::Error>>
-{
+fn flr_is_read_over_all_candidates_of_a_scored_modification()
+-> Result<(), Box<dyn std::error::Error>> {
     let (sites, counts) = localize(
         &[
             // LucXor scored the PSM: the FLR sits on the assigned S only, and the top-ranked

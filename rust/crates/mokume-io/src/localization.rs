@@ -78,11 +78,12 @@ pub struct LocalizationCounts {
 /// assigned candidates of that modification; without any site score the assigned
 /// candidates are the placement. A modification that LucXor scored (any candidate
 /// with a site score or local FLR) passes when the largest [`LOCAL_FLR_SCORE`] over
-/// all its candidates is at most `max_local_flr`, and fails without any FLR; an
-/// unscored modification had only one possible placement and passes. A PSM is kept
-/// when every requested modification placed on it passes. Proteins are looked up by
-/// the full first token of the FASTA header, as written in `anchor_protein`. Sites are placed on the anchor protein at the first occurrence
-/// of the peptide sequence, with I and L treated as equal, and take their residue
+/// all its candidates is at most `max_local_flr`, and fails without any FLR. An
+/// unscored modification passes only when it had a single possible placement (as
+/// many candidates as placed sites). A PSM is kept when every requested modification
+/// placed on it passes. Proteins are looked up by the full first token of the FASTA
+/// header, as written in `anchor_protein`. Sites are placed on the anchor protein at
+/// the first occurrence of the peptide sequence, with I and L treated as equal, and take their residue
 /// from the protein sequence; candidate position 0 (N-terminus) maps to the first
 /// residue and a position past the last residue (C-terminus) to the last one.
 ///
@@ -322,7 +323,7 @@ impl SiteReader<'_> {
             if assigned == 0 {
                 continue;
             }
-            localized &= self.passes_local_flr(&group);
+            localized &= self.passes_local_flr(&group, assigned);
             if group.iter().any(|candidate| candidate.site_score.is_some()) {
                 group.sort_by(|left, right| {
                     let score = |candidate: &Candidate| {
@@ -344,13 +345,14 @@ impl SiteReader<'_> {
     }
 
     /// LucXor reports one local FLR per PSM; the largest value over the candidates is
-    /// used so a value written on only some candidates still applies.
-    fn passes_local_flr(&self, group: &[&Candidate]) -> bool {
+    /// used so a value written on only some candidates still applies. Without any
+    /// LucXor score only a single possible placement (every candidate placed) passes.
+    fn passes_local_flr(&self, group: &[&Candidate], placed: usize) -> bool {
         let scored = group
             .iter()
             .any(|candidate| candidate.local_flr.is_some() || candidate.site_score.is_some());
         if !scored {
-            return true;
+            return group.len() == placed;
         }
         let mut flrs = group
             .iter()

@@ -16,6 +16,7 @@ use crate::localization::{LocalizationCounts, LocalizedSite, read_localized_site
 
 const PHOSPHO: &str = "UNIMOD:21";
 const ACETYL: &str = "UNIMOD:1";
+const GG: &str = "UNIMOD:121";
 const PROTEIN: &str = "sp|P00001|TEST_HUMAN";
 // 1-based: M1 K2 A3 A4 A5 S6 G7 E8 A9 A10 V11 K12 R13 T14 P15 S16 Y17 E18 K19 L20
 const PROTEIN_SEQUENCE: &str = "MKAAASGEAAVKRTPSYEKL";
@@ -552,5 +553,86 @@ fn unknown_modification_is_an_error() -> Result<(), Box<dyn std::error::Error>> 
     };
     assert!(message.contains("UNIMOD:999"), "{message}");
     assert!(!message.contains(PHOSPHO), "{message}");
+    Ok(())
+}
+
+#[test]
+fn il_equivalent_peptide_maps_to_protein() -> Result<(), Box<dyn std::error::Error>> {
+    let directory = TempDir::new()?;
+    // The search writes I as L: ALDSPEK is AIDSPEK at residues 3-9 of the protein.
+    let file = write_psms(
+        directory.path(),
+        "run-a.psm.parquet",
+        &[
+            psm(
+                1,
+                "ALDSPEK",
+                "sp|P00003|ISO_HUMAN",
+                Some(vec![candidate(4, "S", PHOSPHO, true, None)]),
+            ),
+            psm(
+                2,
+                "ALDSPEK",
+                "sp|P00003|ISO_HUMAN",
+                Some(vec![candidate(2, "L", PHOSPHO, true, None)]),
+            ),
+        ],
+    )?;
+    let fasta = write_fasta(directory.path(), &[("sp|P00003|ISO_HUMAN", "MKAIDSPEKR")])?;
+    let (sites, counts) = read_localized_sites(&[file], &fasta, &[PHOSPHO.to_owned()], 0.01)?;
+    let protein = |site: LocalizedSite| LocalizedSite {
+        protein: "P00003".to_owned(),
+        ..site
+    };
+    // The residue comes from the protein sequence, so position 4 is I, not L.
+    assert_eq!(
+        sites,
+        vec![
+            protein(site(1, 'S', 6, PHOSPHO, 1)),
+            protein(site(2, 'I', 4, PHOSPHO, 1)),
+        ]
+    );
+    assert_eq!(counts.protein_missing, 0);
+    Ok(())
+}
+
+#[test]
+fn multiplicity_is_per_modification() -> Result<(), Box<dyn std::error::Error>> {
+    let (sites, _) = localize(
+        &[
+            // One acetyl and one GG site: each is the only site of its modification.
+            psm(
+                1,
+                "MKAAASGEAAVK",
+                PROTEIN,
+                Some(vec![
+                    candidate(2, "K", ACETYL, true, None),
+                    candidate(12, "K", GG, true, None),
+                ]),
+            ),
+            // Two acetyl sites and one GG site.
+            psm(
+                2,
+                "MKAAASGEAAVKR",
+                PROTEIN,
+                Some(vec![
+                    candidate(2, "K", ACETYL, true, None),
+                    candidate(12, "K", ACETYL, true, None),
+                    candidate(1, "M", GG, true, None),
+                ]),
+            ),
+        ],
+        &[ACETYL, GG],
+    )?;
+    assert_eq!(
+        sites,
+        vec![
+            site(1, 'K', 2, ACETYL, 1),
+            site(1, 'K', 12, GG, 1),
+            site(2, 'M', 1, GG, 1),
+            site(2, 'K', 2, ACETYL, 2),
+            site(2, 'K', 12, ACETYL, 2),
+        ]
+    );
     Ok(())
 }

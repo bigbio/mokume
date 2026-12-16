@@ -211,8 +211,8 @@ fn feature_projection(
 /// `--filter-score` names that QPX 1.4 keeps in a flat column instead of
 /// `additional_scores` (`qvalue` and `pg_qvalue` of Spectronaut,
 /// `parent_ion_fraction` of Proteome Discoverer): the column and whether
-/// higher is better. A file whose `additional_scores` holds no such score
-/// reads the column.
+/// higher is better. A file without `additional_scores`, or whose fixed
+/// layout lacks the score, reads the column.
 const FLAT_SCORES: [(&str, &str, bool); 3] = [
     ("qvalue", "precursor_qvalue", false),
     ("pg_qvalue", "pg_global_qvalue", false),
@@ -298,7 +298,8 @@ fn score_projection(
     } else {
         None
     };
-    // A file whose `additional_scores` holds no such score reads the flat column.
+    // A file without `additional_scores`, or whose fixed layout lacks the score,
+    // reads the flat column.
     let flat = (!top && (field.is_none() || structured && field_name.is_none()))
         .then(|| flat_score(name))
         .flatten()
@@ -665,8 +666,8 @@ fn requested_score_column<'a>(
     Ok(Some(ScoreColumn::List(column)))
 }
 
-/// The flat column QPX 1.4 keeps `name` in, read for a file whose
-/// `additional_scores` holds no such score.
+/// The flat column QPX 1.4 keeps `name` in, read for a file without
+/// `additional_scores` or whose fixed layout lacks the score.
 fn flat_column<'a>(batch: &'a RecordBatch, name: &str) -> Option<ScoreColumn<'a>> {
     let (column, higher_better) = flat_score(name)?;
     optional_column_by_names(batch, &[column])

@@ -106,7 +106,7 @@ peptides (default: 0, no filtering; 1 keeps the same cells as 0)"
         value_name = "MODE",
         value_parser = ["drop", "razor"],
         ignore_case = true,
-        help = "Feature rows marked shared (unique = false): drop them, or count each for the protein group in its own row (razor); not for pibaq or spectral-count; razor requires QPX --parquet input [default: drop]"
+        help = "Shared feature rows (unique = false, except QPX peptides unique to their protein group): drop them, or count each for the protein group in its own row (razor); not for pibaq or spectral-count; razor requires QPX --parquet input [default: drop]"
     )]
     shared_peptides: Option<String>,
 
@@ -323,7 +323,7 @@ equals the median of all sample medians; unavailable for count methods"
     #[arg(
         long = "irs-plex-column",
         value_name = "COLUMN",
-        help = "SDRF column naming each channel's plex, for IRS and ratio (default: channels sharing data files)"
+        help = "SDRF column naming the plex, of each channel for ratio and of each source name for IRS (default: from the data files)"
     )]
     irs_plex_column: Option<String>,
 
@@ -397,7 +397,7 @@ equals the median of all sample medians; unavailable for count methods"
         value_name = "METHOD",
         value_parser = ["none", "median"],
         ignore_case = true,
-        help = "Centre each sample's peptide log2 ratios before the protein median: none or median (ratio only)"
+        help = "Centre the peptide log2 ratios of each sample in each plex before the protein median: none or median (ratio only)"
     )]
     ratio_normalization: Option<String>,
 

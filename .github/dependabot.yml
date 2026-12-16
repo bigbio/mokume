@@ -15,6 +15,9 @@ updates:
       - "/rust"
       - "/docs"
     target-branch: "dev"
+    # Keep the lowest supported versions: raising pyOpenMS to its latest
+    # release dropped the wheels for glibc before 2.34 and macOS 14.
+    versioning-strategy: "increase-if-necessary"
     schedule:
       interval: "weekly"
     groups:

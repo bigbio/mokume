@@ -61,7 +61,7 @@ PSM-level QPX evidence and does not accept MSstats feature tables.
 | `--transferred-features` | keep | `drop` removes QPX features without an identification in their own run before normalization and quantification; see the rules below |
 | `--transferred-weight` | off | Weight in (0, 1] of QPX features without an identification in their own run: MaxLFQ takes weighted pair medians and `top<N>` takes identified peptides first (MaxLFQ and `top<N>` only) |
 | `--min-unique` | 0 | Opt-in filter: keep a protein/sample cell only with at least N distinct peptides. 0 keeps every cell; a cell always has at least one peptide, so 1 keeps the same cells as 0. piBAQ rejects this option |
-| `--shared-peptides` | drop | Feature rows marked shared (`unique = false`): `drop` leaves them out, `razor` counts each for the protein group in its own row. Not for piBAQ (see `--pibaq-shared`) or `spectral-count`; `razor` requires QPX `--parquet` input |
+| `--shared-peptides` | drop | Shared feature rows (`unique = false`, except QPX peptides unique to their protein group, see [features2proteins](../user-guide/features2proteins.md#unique-peptides)): `drop` leaves them out, `razor` counts each for the protein group in its own row. Not for piBAQ (see `--pibaq-shared`) or `spectral-count`; `razor` requires QPX `--parquet` input |
 | `--keep-contaminants` | off | Keep contaminants (a group is a contaminant only if all its accessions are); rows marked `is_decoy=true` are always removed |
 
 For `--transferred-features drop` and `--transferred-weight`,
@@ -210,7 +210,7 @@ Ratio takes its reference samples from `--irs-reference-sample`,
 `characteristics[pooled sample]`, and its plexes from `--irs-plex-column`,
 without `--irs`. `--irs-sdrf-value` makes a sample a reference only in the
 plexes of its matching rows, and `--tmt-row-merge best-row` and
-`--tmt-interference-floor` use the same plexes. A reference sample must be a `source name` in the SDRF; every
+`--tmt-interference-floor` use the same plexes, grouping the data files whose channels are in the same set of plexes. A reference sample must be a `source name` in the SDRF; every
 channel with data needs a plex, and every plex with data needs a reference
 sample with data. A sample measured in several plexes, such as a label swap that
 keeps its names, takes for each peptide the median of its ratios in those
@@ -463,7 +463,7 @@ them through `features2proteins`, where the full matrix exists.
 | `--filter-charge-state` | none | Charge state override; repeat for multiple states |
 | `--filter-max-missed-cleavages` | none | Max missed cleavages (override) |
 | `--filter-peptide-fdr` | none | Max QPX peptide q-value (override) |
-| `--filter-score NAME=THRESHOLD` | none | Named QPX score threshold; direction comes from `higher_better`, or from the `qpx.struct_lists` footer for struct scores; typed `peptide_qvalue`/`precursor_qvalue`/`global_qvalue` columns take precedence, including partial nulls; a file whose `additional_scores` has no `qvalue`, `pg_qvalue` or `parent_ion_fraction` score reads the `precursor_qvalue`, `pg_global_qvalue` or `parent_ion_fraction` column, where QPX 1.4 keeps them for Spectronaut and Proteome Discoverer |
+| `--filter-score NAME=THRESHOLD` | none | Named QPX score threshold; direction comes from `higher_better`, or from the `qpx.struct_lists` footer for struct scores; typed `peptide_qvalue`/`precursor_qvalue`/`global_qvalue` columns take precedence, including partial nulls; a file without `additional_scores`, or whose fixed layout lacks the `qvalue`, `pg_qvalue` or `parent_ion_fraction` score, reads the `precursor_qvalue`, `pg_global_qvalue` or `parent_ion_fraction` column, where QPX 1.4 keeps them for Spectronaut and Proteome Discoverer |
 | `--filter-exclude-modification` | none | Modification name or accession to exclude, compared case-insensitively with the `name` and `accession` of the QPX `modifications` list when present; repeat for multiple values |
 | `--filter-protein-fdr` | none | Max QPX protein-group q-value (override) |
 | `--filter-min-features` | none | Min features per run (override) |

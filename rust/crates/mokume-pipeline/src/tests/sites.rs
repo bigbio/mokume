@@ -163,7 +163,11 @@ fn write_features(path: &Path, features: &[Feature]) -> TestResult {
         None,
     )?;
     let intensities = ListArray::try_new(
-        Arc::new(Field::new("element", DataType::Struct(channel_fields), true)),
+        Arc::new(Field::new(
+            "element",
+            DataType::Struct(channel_fields),
+            true,
+        )),
         OffsetBuffer::from_lengths(features.iter().map(|_| 3)),
         Arc::new(channels),
         None,
@@ -239,10 +243,16 @@ fn write_psms(path: &Path, psms: &[Psm]) -> TestResult {
         candidate_fields(),
         vec![
             Arc::new(Int32Array::from(
-                sites.iter().map(|(position, _)| *position).collect::<Vec<_>>(),
+                sites
+                    .iter()
+                    .map(|(position, _)| *position)
+                    .collect::<Vec<_>>(),
             )) as ArrayRef,
             Arc::new(StringArray::from(
-                sites.iter().map(|(_, residue)| *residue).collect::<Vec<_>>(),
+                sites
+                    .iter()
+                    .map(|(_, residue)| *residue)
+                    .collect::<Vec<_>>(),
             )) as ArrayRef,
             Arc::new(StringArray::from(vec![PHOSPHO; sites.len()])) as ArrayRef,
             Arc::new(BooleanArray::from(vec![true; sites.len()])) as ArrayRef,
@@ -411,15 +421,8 @@ fn site_ratio_is_median_of_feature_ratios() -> TestResult {
     assert_cell(&table, S6, "S3", (3.0, 1))?;
     assert_cell(&table, S6, "S4", (0.0, 1))?;
     // Reference channels get no ratio of their own.
-    assert!(
-        table
-            .iter()
-            .all(|row| row[6] != "ref1" && row[6] != "ref2")
-    );
-    let row = table
-        .iter()
-        .find(|row| row[0] == S6)
-        .ok_or("no S6 row")?;
+    assert!(table.iter().all(|row| row[6] != "ref1" && row[6] != "ref2"));
+    let row = table.iter().find(|row| row[0] == S6).ok_or("no S6 row")?;
     assert_eq!(row[1..6], ["P00001", "S", "6", PHOSPHO, "1"]);
     Ok(())
 }
@@ -471,11 +474,7 @@ fn unjoined_runs_are_counted() -> TestResult {
     assert_eq!(summary.unjoined, 2);
     assert_eq!(summary.unjoined_localized, 1);
     assert_eq!(summary.localization.psms, 7);
-    assert!(
-        table
-            .iter()
-            .all(|row| row[6] == "S1" || row[6] == "S2")
-    );
+    assert!(table.iter().all(|row| row[6] == "S1" || row[6] == "S2"));
     Ok(())
 }
 

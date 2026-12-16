@@ -132,6 +132,7 @@ impl<'a> MsstatsReader<'a> {
             && self.sequence_proteins.get(&sequence).map(String::as_str) == Some(protein);
 
         Ok(QpxFeatureRecord {
+            feature_id: None,
             sequence,
             peptidoform: peptidoform.to_owned(),
             charge,

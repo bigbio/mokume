@@ -15,6 +15,8 @@ use parquet::arrow::arrow_reader::{ParquetRecordBatchReader, ParquetRecordBatchR
 use parquet::file::metadata::ParquetMetaData;
 use parquet::schema::types::SchemaDescriptor;
 
+use crate::psm::optional_i64;
+
 // Column-name candidates in priority order. The reader decodes exactly these
 // columns, so a QPX file's other (often large nested) columns are skipped.
 const SEQUENCE_COLUMNS: &[&str] = &["sequence", "Sequence"];
@@ -32,7 +34,9 @@ const PEPTIDE_QVALUE_COLUMNS: &[&str] = &["peptide_qvalue", "peptide_q_value"];
 const PG_QVALUE_COLUMNS: &[&str] = &["pg_global_qvalue", "protein_qvalue"];
 const SCORE_COLUMNS: &[&str] = &["additional_scores"];
 const ID_RUN_COLUMNS: &[&str] = &["id_run_file_name"];
-const FEATURE_COLUMNS: [&[&str]; 11] = [
+const FEATURE_ID_COLUMNS: &[&str] = &["feature_id"];
+const FEATURE_COLUMNS: [&[&str]; 12] = [
+    FEATURE_ID_COLUMNS,
     SEQUENCE_COLUMNS,
     PEPTIDOFORM_COLUMNS,
     CHARGE_COLUMNS,
@@ -48,6 +52,8 @@ const FEATURE_COLUMNS: [&[&str]; 11] = [
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct QpxFeatureRecord {
+    /// QPX `feature_id`, when the file has the column.
+    pub feature_id: Option<i64>,
     pub sequence: String,
     pub peptidoform: String,
     pub charge: i32,
@@ -358,6 +364,7 @@ impl RunKeys {
 }
 
 struct QpxBatchColumns<'a> {
+    feature_id: Option<&'a dyn Array>,
     sequence: &'a dyn Array,
     peptidoform: &'a dyn Array,
     charge: &'a dyn Array,
@@ -379,6 +386,7 @@ struct QpxBatchColumns<'a> {
 impl<'a> QpxBatchColumns<'a> {
     fn from_batch(batch: &'a RecordBatch, score_name: Option<&str>) -> Result<Self> {
         Ok(Self {
+            feature_id: optional_column_by_names(batch, FEATURE_ID_COLUMNS),
             sequence: column_by_names(batch, SEQUENCE_COLUMNS)?,
             peptidoform: column_by_names(batch, PEPTIDOFORM_COLUMNS)?,
             charge: column_by_names(batch, CHARGE_COLUMNS)?,
@@ -400,6 +408,7 @@ impl<'a> QpxBatchColumns<'a> {
 }
 
 struct QpxRowMetadata {
+    feature_id: Option<i64>,
     sequence: String,
     peptidoform: String,
     charge: i32,
@@ -437,6 +446,11 @@ impl QpxRowMetadata {
         let (peptide_qvalue, pg_global_qvalue) =
             optional_qvalue_values(columns.peptide_qvalue, columns.pg_global_qvalue, row)?;
         Ok(Self {
+            feature_id: columns
+                .feature_id
+                .map(|column| optional_i64(column, row, "feature_id"))
+                .transpose()?
+                .flatten(),
             sequence: required_string_value(columns.sequence, row, "sequence")?,
             peptidoform: required_string_value(columns.peptidoform, row, "peptidoform")?,
             charge: required_i32_value(columns.charge, row, "charge")?,
@@ -558,6 +572,7 @@ fn qpx_feature_record(
         (metadata.run_file_name.clone(), entry.label)
     };
     QpxFeatureRecord {
+        feature_id: metadata.feature_id,
         sequence: metadata.sequence.clone(),
         peptidoform: metadata.peptidoform.clone(),
         charge: metadata.charge,

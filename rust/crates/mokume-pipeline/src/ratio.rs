@@ -7,8 +7,8 @@ use crate::plex::{derive_sample_plexes, plex_of};
 use crate::state::CellKey;
 use crate::{
     DEFAULT_REFERENCE_REGEX, FeatureToProteinsConfig, HashMap, HashSet, IrsConfig,
-    IrsMissingReference, MokumeError, PeptideId, ProteinId, RegexBuilder, Result, SampleId,
-    SdrfRawTable, SdrfTable, invalid_input, median_finite,
+    IrsMissingReference, MokumeError, PeptideId, ProteinId, RatioConfig, RegexBuilder, Result,
+    SampleId, SdrfRawTable, SdrfTable, invalid_input, median_finite,
 };
 use plexes::{MeasuredPlexes, validate_plex_references};
 
@@ -24,27 +24,45 @@ impl RatioAggregation {
         let raw_sdrf = raw_sdrf.ok_or_else(|| {
             invalid_input("Ratio quantification requires readable raw SDRF metadata")
         })?;
+        Self::from_options(
+            &config.irs,
+            &config.ratio,
+            config.filtering.min_unique_peptides,
+            sdrf,
+            raw_sdrf,
+        )
+    }
+
+    /// A ratio aggregation with the reference samples, plexes and options of
+    /// `irs` and `ratio`; each of its "proteins" needs `min_unique_peptides`
+    /// peptides with a ratio.
+    pub(crate) fn from_options(
+        irs: &IrsConfig,
+        ratio: &RatioConfig,
+        min_unique_peptides: usize,
+        sdrf: &SdrfTable,
+        raw_sdrf: &SdrfRawTable,
+    ) -> Result<Self> {
         let (reference_samples, reference_source) =
-            resolve_ratio_reference_samples(sdrf, raw_sdrf, config)?;
+            resolve_ratio_reference_samples(sdrf, raw_sdrf, irs)?;
         if reference_samples.is_empty() {
             return Err(invalid_input(
                 "Ratio quantification requires reference samples; repeat --irs-reference-sample or mark references in SDRF",
             ));
         }
         let sample_to_plex =
-            derive_sample_plexes(sdrf, Some(raw_sdrf), config.irs.plex_column.as_deref())?.0;
+            derive_sample_plexes(sdrf, Some(raw_sdrf), irs.plex_column.as_deref())?.0;
         validate_reference_samples(sdrf, &reference_samples)?;
         Ok(Self {
             records: Vec::new(),
             sample_names: HashMap::new(),
             reference_samples: reference_samples.into_iter().collect(),
             reference_source,
-            drop_plexes_without_reference: config.irs.missing_reference
-                == IrsMissingReference::Drop,
+            drop_plexes_without_reference: irs.missing_reference == IrsMissingReference::Drop,
             sample_to_plex,
-            fraction_merge: parse_ratio_fraction_merge(&config.ratio.fraction_merge)?,
-            normalization: parse_ratio_normalization(&config.ratio.normalization)?,
-            min_unique_peptides: config.filtering.min_unique_peptides,
+            fraction_merge: parse_ratio_fraction_merge(&ratio.fraction_merge)?,
+            normalization: parse_ratio_normalization(&ratio.normalization)?,
+            min_unique_peptides,
             peptide_ratios: HashMap::new(),
         })
     }
@@ -225,21 +243,21 @@ pub(crate) fn detect_reference_samples(
 fn resolve_ratio_reference_samples(
     sdrf: &SdrfTable,
     raw: &SdrfRawTable,
-    config: &FeatureToProteinsConfig,
+    irs: &IrsConfig,
 ) -> Result<(Vec<String>, String)> {
-    if let Some(samples) = &config.irs.reference_samples {
+    if let Some(samples) = &irs.reference_samples {
         return Ok((
             sorted_unique(samples.iter().map(String::as_str)),
             "--irs-reference-sample".to_owned(),
         ));
     }
-    if let (Some(column), Some(values)) = (&config.irs.sdrf_column, &config.irs.sdrf_values) {
+    if let (Some(column), Some(values)) = (&irs.sdrf_column, &irs.sdrf_values) {
         return Ok((
             detect_reference_samples_by_sdrf_column(raw, column, values)?,
             format!("--irs-sdrf-value in SDRF column `{column}`"),
         ));
     }
-    let regex = config.irs.reference_regex.as_str();
+    let regex = irs.reference_regex.as_str();
     if regex != DEFAULT_REFERENCE_REGEX {
         return Ok((
             detect_reference_samples(raw, regex)?,

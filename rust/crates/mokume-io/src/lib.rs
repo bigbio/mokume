@@ -6,6 +6,7 @@ mod provenance;
 pub mod psm;
 pub mod qpx;
 pub mod sdrf;
+pub mod sites;
 
 pub use arrow::record_batch::RecordBatch;
 pub use feature_mapping::{
@@ -27,6 +28,7 @@ pub use sdrf::{
     SdrfLookupCache, SdrfRawTable, SdrfRecord, SdrfTable, SharedSourceName, normalize_file_key,
     normalize_label_key,
 };
+pub use sites::{SITE_COLUMNS, SiteRow, write_site_parquet};
 
 pub const DEFAULT_QPX_BATCH_SIZE: usize = 65_536;
 

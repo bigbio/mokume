@@ -76,7 +76,11 @@ fn score_fields() -> Fields {
 }
 
 fn candidate_fields() -> Fields {
-    let score = Arc::new(Field::new("element", DataType::Struct(score_fields()), true));
+    let score = Arc::new(Field::new(
+        "element",
+        DataType::Struct(score_fields()),
+        true,
+    ));
     Fields::from(vec![
         Field::new("position", DataType::Int32, false),
         Field::new("amino_acid", DataType::Utf8, true),
@@ -124,7 +128,11 @@ fn candidates_column(psms: &[Psm]) -> Result<ArrayRef, Box<dyn std::error::Error
         None,
     )?;
     let scores = ListArray::try_new(
-        Arc::new(Field::new("element", DataType::Struct(score_fields()), true)),
+        Arc::new(Field::new(
+            "element",
+            DataType::Struct(score_fields()),
+            true,
+        )),
         OffsetBuffer::from_lengths(score_lengths),
         Arc::new(scores),
         None,
@@ -180,7 +188,11 @@ fn candidates_column(psms: &[Psm]) -> Result<ArrayRef, Box<dyn std::error::Error
     Ok(Arc::new(list))
 }
 
-fn write_psms(directory: &Path, name: &str, psms: &[Psm]) -> Result<PathBuf, Box<dyn std::error::Error>> {
+fn write_psms(
+    directory: &Path,
+    name: &str,
+    psms: &[Psm],
+) -> Result<PathBuf, Box<dyn std::error::Error>> {
     let batch = RecordBatch::try_from_iter([
         (
             "feature_id",
@@ -213,7 +225,9 @@ fn write_psms(directory: &Path, name: &str, psms: &[Psm]) -> Result<PathBuf, Box
         (
             "anchor_protein",
             Arc::new(StringArray::from(
-                psms.iter().map(|psm| psm.anchor_protein).collect::<Vec<_>>(),
+                psms.iter()
+                    .map(|psm| psm.anchor_protein)
+                    .collect::<Vec<_>>(),
             )) as ArrayRef,
         ),
         ("modification_candidates", candidates_column(psms)?),
@@ -225,7 +239,10 @@ fn write_psms(directory: &Path, name: &str, psms: &[Psm]) -> Result<PathBuf, Box
     Ok(path)
 }
 
-fn write_fasta(directory: &Path, entries: &[(&str, &str)]) -> Result<PathBuf, Box<dyn std::error::Error>> {
+fn write_fasta(
+    directory: &Path,
+    entries: &[(&str, &str)],
+) -> Result<PathBuf, Box<dyn std::error::Error>> {
     let path = directory.join("proteins.fasta");
     let text = entries
         .iter()
@@ -448,8 +465,7 @@ fn repeated_peptide_takes_first_occurrence() -> Result<(), Box<dyn std::error::E
             ("sp|P00002|REPEAT_HUMAN", "MAPEPSKGGPEPSKR"),
         ],
     )?;
-    let (sites, counts) =
-        read_localized_sites(&[file], &fasta, &[PHOSPHO.to_owned()], 0.01)?;
+    let (sites, counts) = read_localized_sites(&[file], &fasta, &[PHOSPHO.to_owned()], 0.01)?;
     assert_eq!(
         sites,
         vec![

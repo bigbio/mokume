@@ -1,37 +1,410 @@
 //! Site localizations from QPX PSM files, placed on protein positions.
+//!
+//! Each localization file is a QPX PSM parquet whose `modification_candidates`
+//! list holds the possible placements of every modification on the peptide.
+//! A candidate marked `assigned` is the chosen placement; when more than one
+//! placement was possible it carries a local false localization rate score.
 
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::fs::File;
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 
+use arrow::array::{Array, StructArray};
+use arrow::record_batch::RecordBatch;
 use mokume_core::{MokumeError, Result};
+use parquet::arrow::ProjectionMask;
+use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
+
+use crate::DEFAULT_QPX_BATCH_SIZE;
+use crate::protein_groups::parse_protein_accession;
+use crate::psm::{optional_bool, optional_i64};
+use crate::qpx::{list_row_values, optional_f64_value, optional_i32_value, optional_string_value};
+
+/// Score holding the local false localization rate of a candidate placement.
+pub const LOCAL_FLR_SCORE: &str = "onsite_lucxor_local_flr";
+
+/// Sites per PSM above this value share the top multiplicity class ("3+").
+pub const MAX_MULTIPLICITY: u8 = 3;
+
+const COLUMNS: &[&str] = &[
+    "feature_id",
+    "sequence",
+    "is_decoy",
+    "anchor_protein",
+    "modification_candidates",
+];
 
 /// One localized modification site carried by one PSM.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LocalizedSite {
     pub feature_id: i64,
+    /// Accession of the anchor protein (`P08237` for `sp|P08237|PFKAM_HUMAN`).
     pub protein: String,
     pub residue: char,
+    /// 1-based residue position in the protein sequence.
     pub position: u32,
+    /// Modification accession, e.g. `UNIMOD:21`.
     pub modification: String,
+    /// Number of kept sites on the PSM, capped at [`MAX_MULTIPLICITY`].
     pub multiplicity: u8,
 }
 
 /// What happened to the PSMs read from the localization files.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct LocalizationCounts {
+    /// Every PSM row read, decoys included.
     pub psms: usize,
+    /// Decoy PSMs, never localized.
     pub decoys: usize,
+    /// Target PSMs carrying a requested modification whose placement failed the local FLR cut.
     pub not_localized: usize,
+    /// Localized PSMs whose anchor protein is absent from the FASTA or does not contain the peptide.
     pub protein_missing: usize,
+    /// Localized PSMs whose peptide occurs more than once in the anchor protein (first occurrence used).
     pub repeated_peptide: usize,
 }
 
+/// Reads localized sites of the requested modifications from QPX PSM files.
+///
+/// A PSM is kept when every assigned candidate of a requested modification either
+/// has no [`LOCAL_FLR_SCORE`] (only one placement was possible) or one at most
+/// `max_local_flr`. Sites are placed on the anchor protein at the first occurrence
+/// of the peptide sequence; candidate position 0 (N-terminus) maps to the first
+/// residue and a position past the last residue (C-terminus) to the last one.
+///
+/// A requested modification that appears in no candidate of any file is an error.
 pub fn read_localized_sites(
-    _files: &[PathBuf],
-    _fasta: &Path,
-    _modifications: &[String],
-    _max_local_flr: f64,
+    files: &[PathBuf],
+    fasta: &Path,
+    modifications: &[String],
+    max_local_flr: f64,
 ) -> Result<(Vec<LocalizedSite>, LocalizationCounts)> {
-    Err(MokumeError::NotImplemented {
-        stage: "localization",
-    })
+    if modifications.is_empty() {
+        return Err(invalid_input("no modification accession requested"));
+    }
+    if max_local_flr.is_nan() || max_local_flr < 0.0 {
+        return Err(invalid_input(format!(
+            "maximum local FLR must be a non-negative number, got {max_local_flr}"
+        )));
+    }
+    let mut reader = SiteReader {
+        proteins: read_fasta(fasta)?,
+        modifications,
+        max_local_flr,
+        sites: Vec::new(),
+        counts: LocalizationCounts::default(),
+        seen: HashSet::new(),
+    };
+    for file in files {
+        reader.read_file(file)?;
+    }
+    let absent = modifications
+        .iter()
+        .filter(|modification| !reader.seen.contains(modification.as_str()))
+        .map(String::as_str)
+        .collect::<Vec<_>>();
+    if !absent.is_empty() {
+        return Err(invalid_input(format!(
+            "modification {} not found in any localization file",
+            absent.join(", ")
+        )));
+    }
+    Ok((reader.sites, reader.counts))
+}
+
+struct SiteReader<'a> {
+    proteins: HashMap<String, String>,
+    modifications: &'a [String],
+    max_local_flr: f64,
+    sites: Vec<LocalizedSite>,
+    counts: LocalizationCounts,
+    seen: HashSet<String>,
+}
+
+struct Candidate {
+    position: i32,
+    accession: Option<String>,
+    assigned: bool,
+    local_flr: Option<f64>,
+}
+
+impl SiteReader<'_> {
+    fn read_file(&mut self, path: &Path) -> Result<()> {
+        if !path.exists() {
+            return Err(MokumeError::MissingInput {
+                path: path.to_path_buf(),
+            });
+        }
+        let file = File::open(path).map_err(|source| MokumeError::Io {
+            path: path.to_path_buf(),
+            source,
+        })?;
+        let builder = ParquetRecordBatchReaderBuilder::try_new(file).map_err(|source| {
+            invalid_input(format!(
+                "failed to open localization parquet `{}`: {source}",
+                path.display()
+            ))
+        })?;
+        let roots = builder
+            .schema()
+            .fields()
+            .iter()
+            .enumerate()
+            .filter_map(|(index, field)| COLUMNS.contains(&field.name().as_str()).then_some(index))
+            .collect::<Vec<_>>();
+        let projection = ProjectionMask::roots(builder.parquet_schema(), roots);
+        let batches = builder
+            .with_projection(projection)
+            .with_batch_size(DEFAULT_QPX_BATCH_SIZE)
+            .build()
+            .map_err(|source| {
+                invalid_input(format!(
+                    "failed to build localization reader `{}`: {source}",
+                    path.display()
+                ))
+            })?;
+        for batch in batches {
+            let batch = batch.map_err(|source| {
+                invalid_input(format!(
+                    "failed to read localization batch `{}`: {source}",
+                    path.display()
+                ))
+            })?;
+            self.read_batch(&batch)?;
+        }
+        Ok(())
+    }
+
+    fn read_batch(&mut self, batch: &RecordBatch) -> Result<()> {
+        let feature_id = required_column(batch, "feature_id")?;
+        let sequence = required_column(batch, "sequence")?;
+        let anchor = required_column(batch, "anchor_protein")?;
+        let candidates = required_column(batch, "modification_candidates")?;
+        let is_decoy = batch
+            .column_by_name("is_decoy")
+            .map(|column| column.as_ref());
+        for row in 0..batch.num_rows() {
+            self.counts.psms += 1;
+            let candidates = read_candidates(candidates, row)?;
+            for accession in candidates.iter().filter_map(|c| c.accession.as_deref()) {
+                if self.is_requested(accession) && !self.seen.contains(accession) {
+                    self.seen.insert(accession.to_owned());
+                }
+            }
+            let decoy = is_decoy
+                .map(|column| optional_bool(column, row, "is_decoy"))
+                .transpose()?
+                .flatten()
+                .unwrap_or(false);
+            if decoy {
+                self.counts.decoys += 1;
+                continue;
+            }
+            let kept = candidates
+                .iter()
+                .filter(|candidate| {
+                    candidate.assigned
+                        && candidate
+                            .accession
+                            .as_deref()
+                            .is_some_and(|accession| self.is_requested(accession))
+                })
+                .collect::<Vec<_>>();
+            if kept.is_empty() {
+                continue;
+            }
+            if kept.iter().any(|candidate| {
+                candidate
+                    .local_flr
+                    .is_some_and(|flr| flr.is_nan() || flr > self.max_local_flr)
+            }) {
+                self.counts.not_localized += 1;
+                continue;
+            }
+            let feature_id = optional_i64(feature_id, row, "feature_id")?.ok_or_else(|| {
+                invalid_input(format!("localization feature_id is null at row {row}"))
+            })?;
+            let sequence = optional_string_value(sequence, row, "sequence")?.ok_or_else(|| {
+                invalid_input(format!("localization sequence is null at row {row}"))
+            })?;
+            let anchor = optional_string_value(anchor, row, "anchor_protein")?;
+            self.place(feature_id, &sequence, anchor.as_deref(), &kept)?;
+        }
+        Ok(())
+    }
+
+    fn place(
+        &mut self,
+        feature_id: i64,
+        sequence: &str,
+        anchor: Option<&str>,
+        kept: &[&Candidate],
+    ) -> Result<()> {
+        let protein_accession = anchor.map(parse_protein_accession);
+        let protein = protein_accession.and_then(|accession| self.proteins.get(accession));
+        let start = protein
+            .filter(|_| !sequence.is_empty())
+            .and_then(|protein| protein.find(sequence));
+        let (Some(protein_accession), Some(protein), Some(start)) =
+            (protein_accession, protein, start)
+        else {
+            self.counts.protein_missing += 1;
+            return Ok(());
+        };
+        if protein
+            .get(start + 1..)
+            .is_some_and(|rest| rest.contains(sequence))
+        {
+            self.counts.repeated_peptide += 1;
+        }
+        let residues = sequence.as_bytes();
+        let last = residues.len() - 1;
+        let mut placed = BTreeSet::new();
+        for candidate in kept {
+            let index = usize::try_from(candidate.position.max(1) - 1)
+                .unwrap_or(0)
+                .min(last);
+            let position = u32::try_from(start + index + 1).map_err(|_| {
+                invalid_input(format!(
+                    "protein position overflows u32 in `{protein_accession}`"
+                ))
+            })?;
+            let modification = candidate.accession.clone().unwrap_or_default();
+            placed.insert((position, char::from(residues[index]), modification));
+        }
+        let multiplicity = u8::try_from(placed.len())
+            .unwrap_or(u8::MAX)
+            .min(MAX_MULTIPLICITY);
+        self.sites
+            .extend(
+                placed
+                    .into_iter()
+                    .map(|(position, residue, modification)| LocalizedSite {
+                        feature_id,
+                        protein: protein_accession.to_owned(),
+                        residue,
+                        position,
+                        modification,
+                        multiplicity,
+                    }),
+            );
+        Ok(())
+    }
+
+    fn is_requested(&self, accession: &str) -> bool {
+        self.modifications
+            .iter()
+            .any(|modification| modification == accession)
+    }
+}
+
+fn read_candidates(array: &dyn Array, row: usize) -> Result<Vec<Candidate>> {
+    let Some(values) = list_row_values(array, row, "modification_candidates")? else {
+        return Ok(Vec::new());
+    };
+    let fields = values
+        .as_any()
+        .downcast_ref::<StructArray>()
+        .ok_or_else(|| invalid_input("modification_candidates must be a list of structs"))?;
+    let position = struct_field(fields, "position")?;
+    let accession = struct_field(fields, "accession")?;
+    let assigned = struct_field(fields, "assigned")?;
+    let scores = fields
+        .column_by_name("scores")
+        .map(|column| column.as_ref());
+    let mut candidates = Vec::with_capacity(fields.len());
+    for index in 0..fields.len() {
+        if fields.is_null(index) {
+            continue;
+        }
+        let Some(position) = optional_i32_value(position, index, "position")? else {
+            continue;
+        };
+        candidates.push(Candidate {
+            position,
+            accession: optional_string_value(accession, index, "accession")?,
+            assigned: optional_bool(assigned, index, "assigned")?.unwrap_or(false),
+            local_flr: scores
+                .map(|scores| local_flr(scores, index))
+                .transpose()?
+                .flatten(),
+        });
+    }
+    Ok(candidates)
+}
+
+fn local_flr(scores: &dyn Array, index: usize) -> Result<Option<f64>> {
+    let Some(values) = list_row_values(scores, index, "scores")? else {
+        return Ok(None);
+    };
+    let fields = values
+        .as_any()
+        .downcast_ref::<StructArray>()
+        .ok_or_else(|| invalid_input("modification_candidates.scores must be a list of structs"))?;
+    let names = struct_field(fields, "score_name")?;
+    let score_values = struct_field(fields, "score_value")?;
+    for score in 0..fields.len() {
+        if optional_string_value(names, score, "score_name")?.as_deref() == Some(LOCAL_FLR_SCORE) {
+            return optional_f64_value(score_values, score, "score_value");
+        }
+    }
+    Ok(None)
+}
+
+/// Protein sequences keyed by accession (first header token, `sp|ACC|NAME` -> `ACC`).
+/// The first entry of a repeated accession wins.
+fn read_fasta(path: &Path) -> Result<HashMap<String, String>> {
+    let io_error = |source: std::io::Error| MokumeError::Io {
+        path: path.to_path_buf(),
+        source,
+    };
+    if !path.exists() {
+        return Err(MokumeError::MissingInput {
+            path: path.to_path_buf(),
+        });
+    }
+    let reader = BufReader::new(File::open(path).map_err(io_error)?);
+    let mut proteins = HashMap::new();
+    let mut current: Option<(String, String)> = None;
+    for line in reader.lines() {
+        let line = line.map_err(io_error)?;
+        let line = line.trim();
+        if let Some(header) = line.strip_prefix('>') {
+            if let Some((accession, sequence)) = current.take() {
+                proteins.entry(accession).or_insert(sequence);
+            }
+            let identifier = header.split_whitespace().next().unwrap_or_default();
+            current = Some((
+                parse_protein_accession(identifier).to_owned(),
+                String::new(),
+            ));
+        } else if let Some((_, sequence)) = current.as_mut() {
+            sequence.push_str(&line.to_ascii_uppercase());
+        }
+    }
+    if let Some((accession, sequence)) = current {
+        proteins.entry(accession).or_insert(sequence);
+    }
+    Ok(proteins)
+}
+
+fn required_column<'a>(batch: &'a RecordBatch, name: &str) -> Result<&'a dyn Array> {
+    batch
+        .column_by_name(name)
+        .map(|column| column.as_ref())
+        .ok_or_else(|| invalid_input(format!("missing localization column `{name}`")))
+}
+
+fn struct_field<'a>(fields: &'a StructArray, name: &str) -> Result<&'a dyn Array> {
+    fields
+        .column_by_name(name)
+        .map(|column| column.as_ref())
+        .ok_or_else(|| invalid_input(format!("missing modification_candidates field `{name}`")))
+}
+
+fn invalid_input(message: impl Into<String>) -> MokumeError {
+    MokumeError::InvalidInput {
+        message: message.into(),
+    }
 }

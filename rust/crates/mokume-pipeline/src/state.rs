@@ -196,6 +196,7 @@ impl IngestRecord {
         ion_name: &'a str,
         sample_name: &'a str,
         data_file: &'a str,
+        label: Option<&'a str>,
     ) -> AggregationMeasurement<'a> {
         AggregationMeasurement {
             protein: self.protein,
@@ -207,6 +208,7 @@ impl IngestRecord {
             ion_name,
             sample_name,
             data_file,
+            label,
             charge: self.charge,
             transferred: self.transferred,
             row: self.row,

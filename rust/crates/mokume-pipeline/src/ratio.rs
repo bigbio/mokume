@@ -1,9 +1,11 @@
 mod plexes;
 
+use std::sync::Arc;
+
 use crate::aggregation::{
     AggregationMeasurement, RatioAggregation, RatioFractionMerge, RatioNormalization, RatioPsm,
 };
-use crate::plex::derive_run_plexes;
+use crate::plex::{RunPlexes, derive_run_plexes};
 use crate::state::CellKey;
 use crate::{
     BTreeSet, DEFAULT_REFERENCE_REGEX, FeatureToProteinsConfig, HashMap, HashSet, IrsConfig,
@@ -24,24 +26,22 @@ impl RatioAggregation {
         let raw_sdrf = raw_sdrf.ok_or_else(|| {
             invalid_input("Ratio quantification requires readable raw SDRF metadata")
         })?;
+        let plexes = Arc::new(derive_run_plexes(
+            sdrf,
+            raw_sdrf,
+            config.irs.plex_column.as_deref(),
+        )?);
         let (reference_samples, reference_source) =
-            resolve_ratio_reference_samples(sdrf, raw_sdrf, config)?;
-        if reference_samples.is_empty() {
-            return Err(invalid_input(
-                "Ratio quantification requires reference samples; repeat --irs-reference-sample or mark references in SDRF",
-            ));
-        }
-        let plexes = derive_run_plexes(sdrf, raw_sdrf, config.irs.plex_column.as_deref())?;
-        validate_reference_samples(sdrf, &reference_samples)?;
+            resolve_ratio_reference_samples(sdrf, raw_sdrf, &config.irs, &plexes)?;
         Ok(Self {
             records: Vec::new(),
             sample_names: HashMap::new(),
-            reference_samples: reference_samples.into_iter().collect(),
+            reference_samples,
             reference_source,
             drop_plexes_without_reference: config.irs.missing_reference
                 == IrsMissingReference::Drop,
             plexes,
-            file_keys: HashMap::new(),
+            channel_plexes: HashMap::new(),
             measured: HashSet::new(),
             without_plex: BTreeSet::new(),
             fraction_merge: parse_ratio_fraction_merge(&config.ratio.fraction_merge)?,
@@ -55,10 +55,12 @@ impl RatioAggregation {
         self.sample_names
             .entry(measurement.sample)
             .or_insert_with(|| measurement.sample_name.to_owned());
-        let Some(plex) = self.plex_of(measurement.data_file, measurement.sample_name) else {
+        let label = measurement.label.unwrap_or_default();
+        let Some(plex) = self.plex_of(measurement.data_file, label) else {
             self.without_plex.insert((
                 measurement.sample_name.to_owned(),
                 measurement.data_file.to_owned(),
+                label.to_owned(),
             ));
             return;
         };
@@ -73,15 +75,34 @@ impl RatioAggregation {
         });
     }
 
-    /// The plex of a channel, by its data file and `source name`.
-    fn plex_of(&mut self, data_file: &str, sample: &str) -> Option<u32> {
-        if !self.file_keys.contains_key(data_file) {
-            self.file_keys.insert(
-                data_file.to_owned(),
-                mokume_io::normalize_file_key(data_file),
-            );
+    fn plex_of(&mut self, data_file: &str, label: &str) -> Option<u32> {
+        if let Some(plex) = self
+            .channel_plexes
+            .get(data_file)
+            .and_then(|labels| labels.get(label))
+        {
+            return *plex;
         }
-        self.plexes.plex(&self.file_keys[data_file], sample)
+        let plex = self.plexes.plex(
+            &mokume_io::normalize_file_key(data_file),
+            &mokume_io::normalize_label_key(label),
+        );
+        self.channel_plexes
+            .entry(data_file.to_owned())
+            .or_default()
+            .insert(label.to_owned(), plex);
+        plex
+    }
+
+    fn measured_references(&self) -> HashSet<(SampleId, u32)> {
+        self.measured
+            .iter()
+            .copied()
+            .filter(|(sample, plex)| {
+                self.reference_samples
+                    .contains(&(self.sample_names[sample].clone(), *plex))
+            })
+            .collect()
     }
 
     /// The median peptide ratio of each (protein, sample) with at least
@@ -90,18 +111,19 @@ impl RatioAggregation {
     /// Fails when the measured samples cannot all get a ratio; see
     /// [`validate_plex_references`].
     pub(crate) fn finalize(mut self) -> Result<HashMap<CellKey, f64>> {
+        let references = self.measured_references();
         validate_plex_references(
             MeasuredPlexes::new(
                 &self.plexes,
                 &self.sample_names,
-                &self.reference_samples,
+                &references,
                 &self.measured,
                 &self.without_plex,
             ),
             &self.reference_source,
             self.drop_plexes_without_reference,
         )?;
-        self.settle();
+        self.settle(&references);
         Ok(ratio_protein_medians(
             self.peptide_ratios,
             self.min_unique_peptides,
@@ -111,7 +133,7 @@ impl RatioAggregation {
     /// Peptides with a ratio per (protein, sample): the peptides the protein
     /// ratio is the median of.
     pub(crate) fn peptide_counts(&mut self) -> HashMap<CellKey, usize> {
-        self.settle();
+        self.settle(&self.measured_references());
         let mut counts = HashMap::new();
         for &(protein, _, sample) in self.peptide_ratios.keys() {
             *counts.entry(CellKey { protein, sample }).or_insert(0) += 1;
@@ -125,20 +147,17 @@ impl RatioAggregation {
     /// the sample and in the plex reference. A sample measured in several
     /// plexes, such as the two runs of a label swap, takes the median of its
     /// plex ratios, so each plex counts once.
-    fn settle(&mut self) {
+    fn settle(&mut self, references: &HashSet<(SampleId, u32)>) {
         let records = std::mem::take(&mut self.records);
         let averaged = average_ratio_fractions(&records, self.fraction_merge);
-        let reference_intensity =
-            ratio_reference_intensities(&averaged, &self.sample_names, &self.reference_samples);
-        let mut plex_ratios = ratio_peptide_log2_ratios(
-            &averaged,
-            &self.sample_names,
-            &self.reference_samples,
-            &reference_intensity,
-        )
-        .into_iter()
-        .filter_map(|(key, mut ratios)| median_finite(&mut ratios).map(|ratio| (key, ratio)))
-        .collect::<HashMap<_, _>>();
+        let reference_intensity = ratio_reference_intensities(&averaged, references);
+        let mut plex_ratios =
+            ratio_peptide_log2_ratios(&averaged, references, &reference_intensity)
+                .into_iter()
+                .filter_map(|(key, mut ratios)| {
+                    median_finite(&mut ratios).map(|ratio| (key, ratio))
+                })
+                .collect::<HashMap<_, _>>();
         if self.normalization == RatioNormalization::Median {
             centre_plex_medians(&mut plex_ratios);
         }
@@ -267,21 +286,63 @@ pub(crate) fn detect_reference_samples(
 fn resolve_ratio_reference_samples(
     sdrf: &SdrfTable,
     raw: &SdrfRawTable,
-    config: &FeatureToProteinsConfig,
+    config: &IrsConfig,
+    plexes: &RunPlexes,
+) -> Result<(HashSet<(String, u32)>, String)> {
+    if config.reference_samples.is_none()
+        && let (Some(column), Some(values)) = (&config.sdrf_column, &config.sdrf_values)
+    {
+        let samples = detect_reference_rows_by_sdrf_column(raw, column, values)?
+            .into_iter()
+            .map(|row| &sdrf.records()[row])
+            .filter_map(|record| {
+                Some((
+                    record.sample_accession.clone(),
+                    plexes.plex_of_record(record)?,
+                ))
+            })
+            .collect();
+        return Ok((
+            samples,
+            format!("--irs-sdrf-value in SDRF column `{column}`"),
+        ));
+    }
+
+    let (names, source) = resolve_ratio_reference_names(sdrf, raw, config)?;
+    if names.is_empty() {
+        return Err(invalid_input(
+            "Ratio quantification requires reference samples; repeat --irs-reference-sample or mark references in SDRF",
+        ));
+    }
+    if config.reference_samples.is_some() {
+        validate_reference_samples(sdrf, &names)?;
+    }
+    let samples = sdrf
+        .records()
+        .iter()
+        .filter(|record| names.binary_search(&record.sample_accession).is_ok())
+        .filter_map(|record| {
+            Some((
+                record.sample_accession.clone(),
+                plexes.plex_of_record(record)?,
+            ))
+        })
+        .collect();
+    Ok((samples, source))
+}
+
+fn resolve_ratio_reference_names(
+    sdrf: &SdrfTable,
+    raw: &SdrfRawTable,
+    config: &IrsConfig,
 ) -> Result<(Vec<String>, String)> {
-    if let Some(samples) = &config.irs.reference_samples {
+    if let Some(samples) = &config.reference_samples {
         return Ok((
             sorted_unique(samples.iter().map(String::as_str)),
             "--irs-reference-sample".to_owned(),
         ));
     }
-    if let (Some(column), Some(values)) = (&config.irs.sdrf_column, &config.irs.sdrf_values) {
-        return Ok((
-            detect_reference_samples_by_sdrf_column(raw, column, values)?,
-            format!("--irs-sdrf-value in SDRF column `{column}`"),
-        ));
-    }
-    let regex = config.irs.reference_regex.as_str();
+    let regex = config.reference_regex.as_str();
     if regex != DEFAULT_REFERENCE_REGEX {
         return Ok((
             detect_reference_samples(raw, regex)?,
@@ -334,7 +395,13 @@ pub(crate) fn resolve_irs_reference_samples(
     }
 
     if let (Some(column), Some(values)) = (&config.sdrf_column, &config.sdrf_values) {
-        return detect_reference_samples_by_sdrf_column(raw, column, values);
+        let sample_col = raw.column_index("source name").ok_or_else(|| {
+            invalid_input("SDRF reference detection requires a `source name` column")
+        })?;
+        let rows = detect_reference_rows_by_sdrf_column(raw, column, values)?;
+        return Ok(sorted_unique(
+            rows.into_iter().map(|row| raw.cell(row, sample_col)),
+        ));
     }
     if config.reference_regex != DEFAULT_REFERENCE_REGEX {
         return detect_reference_samples(raw, &config.reference_regex);
@@ -346,11 +413,11 @@ pub(crate) fn resolve_irs_reference_samples(
     detect_reference_samples(raw, DEFAULT_REFERENCE_REGEX)
 }
 
-fn detect_reference_samples_by_sdrf_column(
+fn detect_reference_rows_by_sdrf_column(
     raw: &SdrfRawTable,
     column: &str,
     values: &[String],
-) -> Result<Vec<String>> {
+) -> Result<Vec<usize>> {
     let accepted = values
         .iter()
         .filter_map(|value| ReferenceValue::parse(value))
@@ -362,17 +429,13 @@ fn detect_reference_samples_by_sdrf_column(
             raw.headers().join(", ")
         ))
     })?;
-    let sample_col = raw
-        .column_index("source name")
-        .ok_or_else(|| invalid_input("SDRF reference detection requires a `source name` column"))?;
-    let samples = (0..raw.row_count())
+    let rows = (0..raw.row_count())
         .filter(|&row| {
             let cell = raw.cell(row, value_col);
             accepted.iter().any(|value| value.matches(cell))
         })
-        .map(|row| raw.cell(row, sample_col))
         .collect::<Vec<_>>();
-    if samples.is_empty() {
+    if rows.is_empty() {
         let present = sorted_unique((0..raw.row_count()).map(|row| raw.cell(row, value_col)));
         return Err(invalid_input(format!(
             "--irs-sdrf-value {} matched no row of SDRF column `{column}`; its values are: {}",
@@ -384,7 +447,7 @@ fn detect_reference_samples_by_sdrf_column(
             present.join(", ")
         )));
     }
-    Ok(sorted_unique(samples.into_iter()))
+    Ok(rows)
 }
 
 /// A requested `--irs-sdrf-value`.
@@ -503,15 +566,11 @@ fn merge_ratio_values(mut values: Vec<f64>, fraction_merge: RatioFractionMerge) 
 
 fn ratio_reference_intensities(
     averaged: &[RatioMeasurement],
-    sample_names: &HashMap<SampleId, String>,
-    reference_samples: &HashSet<String>,
+    references: &HashSet<(SampleId, u32)>,
 ) -> HashMap<(ProteinId, PeptideId, i32, u32), f64> {
     let mut grouped = HashMap::<(ProteinId, PeptideId, i32, u32), Vec<f64>>::new();
     for (protein, peptide, charge, sample, plex, intensity) in averaged {
-        let Some(sample_name) = sample_names.get(sample) else {
-            continue;
-        };
-        if reference_samples.contains(sample_name) {
+        if references.contains(&(*sample, *plex)) {
             grouped
                 .entry((*protein, *peptide, *charge, *plex))
                 .or_default()
@@ -531,16 +590,12 @@ type RatioMeasurement = (ProteinId, PeptideId, i32, SampleId, u32, f64);
 /// reference, one per charge state.
 fn ratio_peptide_log2_ratios(
     averaged: &[RatioMeasurement],
-    sample_names: &HashMap<SampleId, String>,
-    reference_samples: &HashSet<String>,
+    references: &HashSet<(SampleId, u32)>,
     reference_intensity: &HashMap<(ProteinId, PeptideId, i32, u32), f64>,
 ) -> HashMap<PlexPeptideKey, Vec<f64>> {
     let mut ratios = HashMap::<PlexPeptideKey, Vec<f64>>::new();
     for (protein, peptide, charge, sample, plex, intensity) in averaged {
-        let Some(sample_name) = sample_names.get(sample) else {
-            continue;
-        };
-        if reference_samples.contains(sample_name) {
+        if references.contains(&(*sample, *plex)) {
             continue;
         }
         let Some(reference) = reference_intensity.get(&(*protein, *peptide, *charge, *plex)) else {

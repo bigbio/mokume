@@ -130,7 +130,7 @@ channels before aggregating.
 | `--irs-reference-regex` | `pool\|powder\|ref\|reference\|bridge` | Regex for reference auto-detection |
 | `--irs-stat` | `median` | Plex reference statistic: median or mean |
 | `--irs-remove-reference` | off | Remove reference samples from output |
-| `--irs-plex-column` | auto | SDRF column naming each channel's plex, for IRS and ratio (default: channels sharing data files) |
+| `--irs-plex-column` | auto | SDRF column naming the plex; ratio reads it for each SDRF row (channel), IRS for each `source name`, which then needs one value (default: from the data files) |
 | `--irs-missing-reference` | `keep` | A protein with values but no reference value in a plex: `keep` (leave that plex unscaled), `drop` (remove those values), `plex-median` (scale by the plex's median IRS factor). With `--quant-method ratio` only `drop` is accepted: it leaves out the samples of a plex without a reference sample instead of failing |
 
 ### TMT reporter corrections
@@ -207,7 +207,9 @@ would no longer represent an integer evidence count.
 Ratio takes its reference samples from `--irs-reference-sample`,
 `--irs-sdrf-column` with `--irs-sdrf-value`, `--irs-reference-regex`, or
 `characteristics[pooled sample]`, and its plexes from `--irs-plex-column`,
-without `--irs`. A reference sample must be a `source name` in the SDRF; every
+without `--irs`. `--irs-sdrf-value` makes a sample a reference only in the
+plexes of its matching rows, and `--tmt-row-merge best-row` and
+`--tmt-interference-floor` use the same plexes. A reference sample must be a `source name` in the SDRF; every
 channel with data needs a plex, and every plex with data needs a reference
 sample with data. A sample measured in several plexes, such as a label swap that
 keeps its names, takes for each peptide the median of its ratios in those

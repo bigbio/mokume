@@ -134,10 +134,12 @@ fn aggregate_protein_features(
     Option<crate::SampleNormalizationMethod>,
 )> {
     let protein_fdr_allowed = protein_fdr_groups(config)?;
+    let mut state = FeatureToProteinState::new(config, sdrf, raw_sdrf, pibaq_digest)?;
+    let mut tmt_processor =
+        build_tmt_processor(config, sdrf, raw_sdrf, memory, &state.aggregation)?;
     // The protein pipeline has no custom contaminant patterns; an empty slice
     // makes the median pre-pass fall back to the default `is_contaminant` path.
     // The median pre-pass keeps shared peptides only for piBAQ.
-    let mut tmt_processor = build_tmt_processor(config, sdrf, raw_sdrf, memory)?;
     let intensity_factors = collect_intensity_factors(
         config,
         sdrf,
@@ -150,7 +152,6 @@ fn aggregate_protein_features(
     memory.check("normalization pre-pass")?;
     let intensity_factors = (!intensity_factors.is_empty()).then_some(&intensity_factors);
     let dataset_normalization = dataset_sample_normalization_method(config)?;
-    let mut state = FeatureToProteinState::new(config, sdrf, raw_sdrf, pibaq_digest)?;
     state.protein_fdr_allowed = protein_fdr_allowed;
     ingest_protein_features(
         &mut state,
@@ -324,7 +325,7 @@ impl IngestSinks {
                     for record in &mut batch {
                         contextual_ids.resolve(record, contextual)?;
                         // These methods read only the ids of a measurement.
-                        aggregation.push(record.measurement("", "", ""))?;
+                        aggregation.push(record.measurement("", "", "", None))?;
                     }
                     if to_index.send(batch).is_err() {
                         break;

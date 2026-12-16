@@ -77,14 +77,17 @@ removed (see Removed).
   misspelled name dropped samples without a message. A measured channel whose
   SDRF row has no `--irs-plex-column` value is an error instead of being
   divided by a reference guessed from its name.
-- `ratio` assigns a plex to each channel, a data file and `source name`:
-  data files with the same channels form a plex, and `--irs-plex-column` is
-  read for each SDRF row. A sample measured in several plexes, such as a label
+- `ratio` assigns a plex to each channel (data file and label):
+  data files with the same channels form a plex, so a fraction whose SDRF rows
+  list other channels forms its own, and `--irs-plex-column` is read for each
+  SDRF row. A sample measured in several plexes, such as a label
   swap that keeps its names, takes for each peptide the median of its ratios in
   those plexes instead of one ratio of its intensities averaged over them, and
   `--ratio-normalization median` centres each plex separately. A reference
   name shared by several experiments, such as a super-SILAC mix, serves each of
-  them; it formed a plex of its own before.
+  them; it formed a plex of its own before. `--irs-sdrf-value` makes a sample a
+  reference only in the plexes of its matching rows, and `--tmt-row-merge
+  best-row` and `--tmt-interference-floor` use the same plexes.
 - SDRF label cells such as `AC=MS:1002623;nt=TMT127N` match their channel by
   the `NT=` name with the marker in any case, as `--irs-sdrf-value` does; a
   lower-case `nt=` label did not match its channel before.

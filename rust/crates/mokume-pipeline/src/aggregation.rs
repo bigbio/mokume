@@ -1,6 +1,8 @@
 mod feature;
 pub(crate) mod maxlfq;
 mod vref;
+use std::sync::Arc;
+
 use crate::plex::RunPlexes;
 use crate::solvers::DirectLfqCells;
 use crate::state::{CellKey, PeptideCellKey};
@@ -176,20 +178,20 @@ pub(crate) struct PibaqFeatureAggregation {
 pub(crate) struct RatioAggregation {
     pub(crate) records: Vec<RatioPsm>,
     pub(crate) sample_names: HashMap<SampleId, String>,
-    pub(crate) reference_samples: HashSet<String>,
+    pub(crate) reference_samples: HashSet<(String, u32)>,
     /// What selected the reference samples, for messages.
     pub(crate) reference_source: String,
     /// Leave out the samples of a plex without a measured reference sample
     /// instead of failing.
     pub(crate) drop_plexes_without_reference: bool,
-    /// The plex of each (data file, `source name`) channel.
-    pub(crate) plexes: RunPlexes,
-    /// [`mokume_io::normalize_file_key`] of each data file seen so far.
-    pub(crate) file_keys: HashMap<String, String>,
+    /// The plex of each (data file, label) channel.
+    pub(crate) plexes: Arc<RunPlexes>,
+    /// Plex lookups cached by the SDRF record's original data file and label.
+    pub(crate) channel_plexes: HashMap<String, HashMap<String, Option<u32>>>,
     /// The (sample, plex) pairs with data.
     pub(crate) measured: HashSet<(SampleId, u32)>,
-    /// The (`source name`, data file) channels with data but no plex.
-    pub(crate) without_plex: BTreeSet<(String, String)>,
+    /// The (`source name`, data file, label) channels with data but no plex.
+    pub(crate) without_plex: BTreeSet<(String, String, String)>,
     pub(crate) fraction_merge: RatioFractionMerge,
     pub(crate) normalization: RatioNormalization,
     pub(crate) min_unique_peptides: usize,
@@ -297,6 +299,7 @@ pub(crate) struct AggregationMeasurement<'a> {
     /// SDRF data file of the measured channel, empty when unknown; only the
     /// ratio method reads it.
     pub(crate) data_file: &'a str,
+    pub(crate) label: Option<&'a str>,
     pub(crate) charge: i32,
     /// Quantified by match-between-runs without an identification in its run.
     pub(crate) transferred: bool,

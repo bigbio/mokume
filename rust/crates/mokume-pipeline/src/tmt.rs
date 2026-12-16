@@ -7,10 +7,14 @@ use std::collections::hash_map::DefaultHasher;
 use std::collections::{BTreeMap, HashMap};
 use std::hash::{Hash, Hasher};
 use std::path::Path;
+use std::sync::Arc;
 
 use mokume_core::{MokumeError, Result, TmtConfig, TmtRowMerge};
-use mokume_io::{QpxFeatureRecord, SdrfTable, reject_isotope_corrected};
+use mokume_io::{QpxFeatureRecord, SdrfRawTable, SdrfRecord, SdrfTable, reject_isotope_corrected};
 use tracing::{info, warn};
+
+use crate::aggregation::FeatureAggregation;
+use crate::plex::{RunPlexes, derive_sample_plexes};
 
 use floor::{PlexModel, PlexSample, plex_model};
 use impurity::{ImpurityMatrix, channel_key};
@@ -26,12 +30,43 @@ struct TmtStats {
     dropped_rows: u64,
 }
 
+#[derive(Debug)]
+pub(crate) enum TmtPlexes {
+    BySample(HashMap<String, String>),
+    ByChannel(Arc<RunPlexes>),
+}
+
+impl TmtPlexes {
+    pub(crate) fn for_aggregation(
+        aggregation: &FeatureAggregation,
+        sdrf: Option<&SdrfTable>,
+        raw_sdrf: Option<&SdrfRawTable>,
+        plex_column: Option<&str>,
+    ) -> Result<Self> {
+        if let FeatureAggregation::Ratio(ratio) = aggregation {
+            return Ok(Self::ByChannel(Arc::clone(&ratio.plexes)));
+        }
+        let sample_plex = match sdrf {
+            Some(table) => derive_sample_plexes(table, raw_sdrf, plex_column)?.0,
+            None => HashMap::new(),
+        };
+        Ok(Self::BySample(sample_plex))
+    }
+
+    fn name(&self, record: &SdrfRecord) -> Option<&str> {
+        match self {
+            Self::BySample(plexes) => plexes.get(&record.sample_accession).map(String::as_str),
+            Self::ByChannel(plexes) => plexes.plex_of_record(record).map(|id| plexes.name(id)),
+        }
+    }
+}
+
 /// Applies impurity correction, the interference floor and best-row selection to rows.
 #[derive(Debug)]
 pub(crate) struct TmtRowProcessor {
     config: TmtConfig,
     impurity: Option<ImpurityMatrix>,
-    sample_plex: HashMap<String, String>,
+    plexes: TmtPlexes,
     run_plex: HashMap<String, String>,
     samples: BTreeMap<String, PlexSample>,
     models: HashMap<String, PlexModel>,
@@ -43,7 +78,7 @@ pub(crate) struct TmtRowProcessor {
 impl TmtRowProcessor {
     pub(crate) fn new(
         config: &TmtConfig,
-        sample_plex: HashMap<String, String>,
+        plexes: TmtPlexes,
         feature: Option<&Path>,
     ) -> Result<Self> {
         if let (Some(_), Some(feature)) = (&config.impurity_table, feature) {
@@ -57,7 +92,7 @@ impl TmtRowProcessor {
         Ok(Self {
             config: config.clone(),
             impurity,
-            sample_plex,
+            plexes,
             run_plex: HashMap::new(),
             samples: BTreeMap::new(),
             models: HashMap::new(),
@@ -85,7 +120,7 @@ impl TmtRowProcessor {
                 let sample = sdrf?
                     .lookup(&record.run_file_name, record.label.as_deref())
                     .ok()?;
-                self.sample_plex.get(&sample.sample_accession).cloned()
+                self.plexes.name(sample).map(ToOwned::to_owned)
             })
             .unwrap_or_else(|| first.run_file_name.clone());
         self.run_plex
@@ -300,11 +335,15 @@ fn invalid_input(message: impl Into<String>) -> MokumeError {
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
+    use std::path::PathBuf;
 
-    use mokume_core::{TmtConfig, TmtRowMerge};
-    use mokume_io::QpxFeatureRecord;
+    use mokume_core::{QuantMethod, TmtConfig, TmtRowMerge};
+    use mokume_io::{QpxFeatureRecord, SdrfLookupCache, SdrfRawTable, SdrfTable};
 
-    use super::TmtRowProcessor;
+    use super::{TmtPlexes, TmtRowProcessor};
+    use crate::aggregation::FeatureAggregation;
+    use crate::state::FeatureToProteinState;
+    use crate::tests::shared::base_config;
 
     fn row(peptidoform: &str, values: &[(&str, f64)]) -> Vec<QpxFeatureRecord> {
         values
@@ -338,7 +377,8 @@ mod tests {
             row_merge: TmtRowMerge::BestRow,
             ..TmtConfig::default()
         };
-        let mut processor = TmtRowProcessor::new(&config, HashMap::new(), None)?;
+        let mut processor =
+            TmtRowProcessor::new(&config, TmtPlexes::BySample(HashMap::new()), None)?;
         let low = row("PEPTIDEK", &[("TMT126", 10.0), ("TMT127N", 90.0)]);
         let high = row("PEPTIDEK", &[("TMT126", 100.0), ("TMT127N", 50.0)]);
         processor.observe(low.clone(), None);
@@ -351,6 +391,106 @@ mod tests {
                 .map(|record| record.intensity)
                 .collect::<Vec<_>>(),
             vec![100.0, 50.0]
+        );
+        Ok(())
+    }
+
+    fn paired_row(file: &str, values: [f64; 2]) -> Vec<QpxFeatureRecord> {
+        let mut row = row("PEPTIDEK", &[("TMT126", values[0]), ("TMT127N", values[1])]);
+        for channel in &mut row {
+            channel.run_file_name = file.to_owned();
+            channel.protein_accessions = vec!["P2".to_owned()];
+        }
+        row
+    }
+
+    type NamedRatios = HashMap<(String, String), f64>;
+
+    fn best_row_ratios(
+        text: &str,
+        plex_column: Option<&str>,
+        rows: Vec<Vec<QpxFeatureRecord>>,
+    ) -> Result<NamedRatios, Box<dyn std::error::Error>> {
+        let raw = SdrfRawTable::from_reader(text.as_bytes())?;
+        let sdrf = SdrfTable::from_reader(text.as_bytes())?;
+        let mut config = base_config(PathBuf::new());
+        config.quantification = QuantMethod::Ratio;
+        config.irs.reference_samples = Some(vec!["ref".to_owned()]);
+        config.irs.plex_column = plex_column.map(ToOwned::to_owned);
+        config.tmt.row_merge = TmtRowMerge::BestRow;
+        let mut state = FeatureToProteinState::new(&config, Some(&sdrf), Some(&raw), None)?;
+        let plexes =
+            TmtPlexes::for_aggregation(&state.aggregation, Some(&sdrf), Some(&raw), plex_column)?;
+        let mut processor = TmtRowProcessor::new(&config.tmt, plexes, None)?;
+        for row in &rows {
+            processor.observe(row.clone(), Some(&sdrf));
+        }
+        processor.finish_prepass();
+        let mut lookups = SdrfLookupCache::new(&sdrf);
+        for row in rows {
+            for channel in processor.process(row, Some(&sdrf)) {
+                state.ingest(&channel, Some(&mut lookups), config.filtering, None, None)?;
+            }
+        }
+        let FeatureAggregation::Ratio(ratio) = state.aggregation else {
+            unreachable!("test configured Ratio");
+        };
+        ratio
+            .finalize()?
+            .into_iter()
+            .map(|(cell, value)| {
+                let protein = state
+                    .proteins
+                    .resolve(cell.protein)
+                    .ok_or("unknown protein")?;
+                let sample = state.samples.resolve(cell.sample).ok_or("unknown sample")?;
+                Ok(((protein.to_owned(), sample.to_owned()), value))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn ratio_best_row_supports_a_shared_reference_with_explicit_plexes()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let text = concat!(
+            "source name\tcomment[data file]\tcomment[label]\tcomment[plex]\n",
+            "ref\ta.raw\tTMT126\tA\n",
+            "case_a\ta.raw\tTMT127N\tA\n",
+            "ref\tb.raw\tTMT126\tB\n",
+            "case_b\tb.raw\tTMT127N\tB\n",
+        );
+        let rows = vec![
+            paired_row("a", [100.0, 400.0]),
+            paired_row("b", [200.0, 100.0]),
+        ];
+        assert_eq!(
+            best_row_ratios(text, Some("comment[plex]"), rows)?,
+            HashMap::from([
+                (("P2".to_owned(), "case_a".to_owned()), 2.0),
+                (("P2".to_owned(), "case_b".to_owned()), -1.0),
+            ])
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn ratio_best_row_keeps_one_row_per_label_swap_plex() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let text = concat!(
+            "source name\tcomment[data file]\tcomment[label]\n",
+            "ref\tfwd.raw\tTMT126\n",
+            "case\tfwd.raw\tTMT127N\n",
+            "case\trev.raw\tTMT126\n",
+            "ref\trev.raw\tTMT127N\n",
+        );
+        let rows = vec![
+            paired_row("fwd", [1.0, 128.0]),
+            paired_row("fwd", [1.0, 256.0]),
+            paired_row("rev", [65_536.0, 1.0]),
+        ];
+        assert_eq!(
+            best_row_ratios(text, None, rows)?,
+            HashMap::from([(("P2".to_owned(), "case".to_owned()), 12.0)])
         );
         Ok(())
     }

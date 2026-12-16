@@ -385,7 +385,7 @@ mokume quantify features2proteins \
 | `--irs-reference-regex` | `pool\|powder\|ref\|reference\|bridge` | Regex for auto-detection |
 | `--irs-stat` | `median` | Statistic for plex reference: median or mean |
 | `--irs-remove-reference` | off | Remove reference samples from output |
-| `--irs-plex-column` | auto | SDRF column naming each channel's plex, for IRS and ratio (default: channels sharing data files) |
+| `--irs-plex-column` | auto | SDRF column naming the plex; ratio reads it for each SDRF row (channel), IRS for each `source name`, which then needs one value (default: from the data files) |
 
 Every IRS sub-option requires `--irs` and an SDRF, except that ratio
 quantification takes the reference selectors and `--irs-plex-column` without
@@ -450,17 +450,21 @@ mokume quantify features2proteins \
   plain value such as `SILAC light` matches the `NT=` name of an ontology cell
   such as `NT=SILAC light;AC=PRIDE:0000326`; a value with `key=value` parts,
   such as `NT=SILAC light;AC=PRIDE:0000326`, matches the cells that have all
-  of them, in any order. For label-swapped runs, choose the reference by a
+  of them, in any order. A matched channel makes its sample a reference in
+  that channel's plex. For label-swapped runs, choose the reference by a
   condition column instead, for example
   `--irs-sdrf-column "factor value[treatment]" --irs-sdrf-value control`.
 - A plex is a set of data files with the same channels (`source name` and
   label), so the fractions of one SILAC experiment form one plex and each run of
   a label swap forms its own. Use `--irs-plex-column` when this does not hold;
-  its value is read for each SDRF row. Every channel with data needs a plex, and
+  its value is read for each SDRF row. A fraction whose SDRF rows list other
+  channels than the other fractions forms a plex of its own. Every channel with
+  data needs a plex, and
   every plex with data needs a reference sample with data; SDRF rows without
   data are not checked. Add `--irs-missing-reference drop` to leave out the
   samples of a plex without a reference, with a warning, instead of stopping the
-  run.
+  run. `--tmt-row-merge best-row` and `--tmt-interference-floor` use the same
+  plexes.
 - A `source name` that appears in several plexes gets a ratio within each of
   them, and each peptide takes the median of its plex ratios, so every
   experiment counts once. This covers a label swap that keeps the same names in

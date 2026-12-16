@@ -264,10 +264,14 @@ impl FeatureToProteinState {
             let data_file = measurement
                 .sdrf_record
                 .map_or("", |record| record.data_file.as_str());
+            let label = measurement
+                .sdrf_record
+                .and_then(|record| record.label.as_deref());
             self.aggregation.push(record.measurement(
                 &feature.sequence,
                 measurement.sample_name,
                 data_file,
+                label,
             ))?;
         }
         if let Some(tracker) = &mut self.low_frequency {

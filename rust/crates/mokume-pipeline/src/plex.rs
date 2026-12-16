@@ -1,3 +1,5 @@
+use mokume_io::{SdrfRecord, normalize_file_key, normalize_label_key};
+
 use crate::{
     BTreeMap, BTreeSet, HashMap, HashSet, IrsConfig, Result, SdrfRawTable, SdrfTable, info,
     invalid_input, warn,
@@ -188,9 +190,7 @@ fn plexes_from_data_files(sdrf: &SdrfTable) -> Option<HashMap<String, String>> {
 }
 
 /// The plex of each channel for ratio quantification, keyed by data file and
-/// `source name`: a name reused in several plexes, such as the samples of a
-/// label swap or a reference shared by several experiments, gets the plex of
-/// each of its runs.
+/// label. A sample reused across plexes gets the plex of its measured channel.
 #[derive(Debug, Default)]
 pub(crate) struct RunPlexes {
     names: Vec<String>,
@@ -208,19 +208,23 @@ impl RunPlexes {
             .map(|(id, name)| (name.as_str(), id as u32))
             .collect::<HashMap<_, _>>();
         let mut by_file = HashMap::<String, HashMap<String, u32>>::new();
-        for ((file, sample), plex) in &assignments {
+        for ((file, label), plex) in assignments {
             by_file
-                .entry(file.clone())
+                .entry(file)
                 .or_default()
-                .insert(sample.clone(), ids[plex.as_str()]);
+                .insert(label, ids[plex.as_str()]);
         }
         Self { names, by_file }
     }
 
-    /// The plex of `sample` in the data file whose
-    /// [`mokume_io::normalize_file_key`] is `file_key`.
-    pub(crate) fn plex(&self, file_key: &str, sample: &str) -> Option<u32> {
-        self.by_file.get(file_key)?.get(sample).copied()
+    /// The plex of a channel, given its normalized data file and label.
+    pub(crate) fn plex(&self, file_key: &str, label_key: &str) -> Option<u32> {
+        self.by_file.get(file_key)?.get(label_key).copied()
+    }
+
+    pub(crate) fn plex_of_record(&self, record: &SdrfRecord) -> Option<u32> {
+        let (file, label) = channel_key(record);
+        self.plex(&file, &label)
     }
 
     pub(crate) fn name(&self, plex: u32) -> &str {
@@ -237,7 +241,7 @@ pub(crate) fn derive_run_plexes(
 ) -> Result<RunPlexes> {
     let (assignments, source) = if let Some(column) = plex_column {
         (
-            run_plexes_from_column(raw_sdrf, column)?,
+            run_plexes_from_column(sdrf, raw_sdrf, column)?,
             PlexSource::Column,
         )
     } else if let Some(assignments) = run_plexes_from_data_files(sdrf) {
@@ -245,16 +249,24 @@ pub(crate) fn derive_run_plexes(
     } else {
         (run_plexes_from_source_names(sdrf), PlexSource::SourceName)
     };
+    let plexes = RunPlexes::new(assignments);
+    log_run_plexes(sdrf, &plexes, source);
+    Ok(plexes)
+}
+
+fn log_run_plexes(sdrf: &SdrfTable, plexes: &RunPlexes, source: PlexSource) {
     let mut samples = BTreeMap::<&str, BTreeSet<&str>>::new();
-    for ((_, sample), plex) in &assignments {
-        samples
-            .entry(plex.as_str())
-            .or_default()
-            .insert(sample.as_str());
+    for record in sdrf.records() {
+        if let Some(plex) = plexes.plex_of_record(record) {
+            samples
+                .entry(plexes.name(plex))
+                .or_default()
+                .insert(&record.sample_accession);
+        }
     }
     let channels = samples
-        .iter()
-        .map(|(plex, samples)| (*plex, samples.len()))
+        .into_iter()
+        .map(|(plex, samples)| (plex, samples.len()))
         .collect::<BTreeMap<_, _>>();
     info!(
         plexes = channels.len(),
@@ -262,21 +274,22 @@ pub(crate) fn derive_run_plexes(
         channels_per_plex = ?channels,
         "Ratio plex assignment"
     );
-    Ok(RunPlexes::new(assignments))
 }
 
-/// SDRF columns that name a row's data file, in the order the SDRF reader
-/// prefers them.
-const DATA_FILE_COLUMNS: [&str; 5] = [
-    "comment[data file]",
-    "comment[raw file]",
-    "data file",
-    "comment[file uri]",
-    "comment[associated file uri]",
-];
+fn channel_key(record: &SdrfRecord) -> (String, String) {
+    (
+        normalize_file_key(&record.data_file),
+        record
+            .label
+            .as_deref()
+            .map(normalize_label_key)
+            .unwrap_or_default(),
+    )
+}
 
 /// Each row's value in `column`; rows with an empty value get no plex.
 fn run_plexes_from_column(
+    sdrf: &SdrfTable,
     raw: &SdrfRawTable,
     column: &str,
 ) -> Result<HashMap<(String, String), String>> {
@@ -287,27 +300,20 @@ fn run_plexes_from_column(
             raw.headers().join(", ")
         ))
     })?;
-    let sample_col = raw
-        .column_index("source name")
-        .ok_or_else(|| invalid_input("--irs-plex-column requires a `source name` column"))?;
-    let file_col = DATA_FILE_COLUMNS
-        .iter()
-        .find_map(|name| raw.column_index(name))
-        .ok_or_else(|| invalid_input("--irs-plex-column requires a `comment[data file]` column"))?;
     let mut plexes = HashMap::<(String, String), String>::new();
-    for row in 0..raw.row_count() {
-        let sample = raw.cell(row, sample_col).trim();
-        let file = raw.cell(row, file_col).trim();
+    // Both tables preserve the rows of the same SDRF file in order.
+    for (row, record) in sdrf.records().iter().enumerate() {
         let plex = raw.cell(row, value_col).trim();
-        if sample.is_empty() || plex.is_empty() {
+        if plex.is_empty() {
             continue;
         }
-        let key = (mokume_io::normalize_file_key(file), sample.to_owned());
-        if let Some(previous) = plexes.insert(key, plex.to_owned())
+        if let Some(previous) = plexes.insert(channel_key(record), plex.to_owned())
             && previous != plex
         {
             return Err(invalid_input(format!(
-                "sample `{sample}` in data file `{file}` has more than one value in plex column `{column}`"
+                "data file `{}` and label `{}` have more than one value in plex column `{column}`",
+                record.data_file,
+                record.label.as_deref().unwrap_or_default(),
             )));
         }
     }
@@ -325,15 +331,10 @@ type FileChannels<'a> = BTreeMap<String, BTreeSet<(&'a str, String)>>;
 fn channels_by_file(sdrf: &SdrfTable) -> FileChannels<'_> {
     let mut channels = FileChannels::new();
     for record in sdrf.records() {
-        let file = mokume_io::normalize_file_key(&record.data_file);
+        let (file, label) = channel_key(record);
         if file.is_empty() {
             continue;
         }
-        let label = record
-            .label
-            .as_deref()
-            .map(mokume_io::normalize_label_key)
-            .unwrap_or_default();
         channels
             .entry(file)
             .or_default()
@@ -367,8 +368,8 @@ fn run_plexes_from_data_files(sdrf: &SdrfTable) -> Option<HashMap<(String, Strin
     let mut plexes = HashMap::new();
     for ((channels, files), plex) in files_by_channels.iter().zip(names) {
         for file in files {
-            for (sample, _) in channels.iter() {
-                plexes.insert(((*file).to_owned(), (*sample).to_owned()), plex.clone());
+            for (_, label) in channels.iter() {
+                plexes.insert(((*file).to_owned(), label.clone()), plex.clone());
             }
         }
     }
@@ -401,15 +402,7 @@ fn plex_names<'a>(plexes: impl Iterator<Item = &'a BTreeSet<(&'a str, String)>>)
 fn run_plexes_from_source_names(sdrf: &SdrfTable) -> HashMap<(String, String), String> {
     sdrf.records()
         .iter()
-        .map(|record| {
-            (
-                (
-                    mokume_io::normalize_file_key(&record.data_file),
-                    record.sample_accession.clone(),
-                ),
-                sample_plex(&record.sample_accession),
-            )
-        })
+        .map(|record| (channel_key(record), sample_plex(&record.sample_accession)))
         .collect()
 }
 

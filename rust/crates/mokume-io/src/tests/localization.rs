@@ -27,6 +27,7 @@ struct Candidate {
     accession: &'static str,
     assigned: bool,
     local_flr: Option<f64>,
+    site_score: Option<f64>,
 }
 
 fn candidate(
@@ -42,6 +43,7 @@ fn candidate(
         accession,
         assigned,
         local_flr,
+        site_score: None,
     }
 }
 
@@ -96,7 +98,8 @@ fn candidate_fields() -> Fields {
 }
 
 /// A candidate list in the shape onsite writes: every candidate carries a
-/// diagnostic-ion score, and the local FLR only when LucXor chose between placements.
+/// diagnostic-ion score, and the local FLR and site score only when LucXor chose
+/// between placements.
 fn candidates_column(psms: &[Psm]) -> Result<ArrayRef, Box<dyn std::error::Error>> {
     let all = psms
         .iter()
@@ -113,7 +116,14 @@ fn candidates_column(psms: &[Psm]) -> Result<ArrayRef, Box<dyn std::error::Error
             score_names.push("onsite_lucxor_local_flr");
             score_values.push(flr);
         }
-        score_lengths.push(1 + usize::from(candidate.local_flr.is_some()));
+        if let Some(score) = candidate.site_score {
+            score_names.push("onsite_lucxor_site_score");
+            score_values.push(score);
+        }
+        score_lengths.push(
+            1 + usize::from(candidate.local_flr.is_some())
+                + usize::from(candidate.site_score.is_some()),
+        );
     }
     let higher_better = score_names
         .iter()
@@ -633,6 +643,48 @@ fn multiplicity_is_per_modification() -> Result<(), Box<dyn std::error::Error>> 
             site(2, 'K', 2, ACETYL, 2),
             site(2, 'K', 12, ACETYL, 2),
         ]
+    );
+    Ok(())
+}
+
+fn scored(candidate: Candidate, site_score: f64) -> Candidate {
+    Candidate {
+        site_score: Some(site_score),
+        ..candidate
+    }
+}
+
+#[test]
+fn lucxor_best_placement_overrides_assigned() -> Result<(), Box<dyn std::error::Error>> {
+    let (sites, _) = localize(
+        &[
+            // The assigned S16 is the original placement; LucXor ranks T14 first.
+            psm(
+                1,
+                "TPSYEK",
+                PROTEIN,
+                Some(vec![
+                    scored(candidate(1, "T", PHOSPHO, false, Some(0.001)), 2.5),
+                    scored(candidate(3, "S", PHOSPHO, true, Some(0.001)), -2.5),
+                    scored(candidate(4, "Y", PHOSPHO, false, Some(0.001)), -7.0),
+                ]),
+            ),
+            // Tied site scores keep the assigned placement.
+            psm(
+                2,
+                "TPSYEK",
+                PROTEIN,
+                Some(vec![
+                    scored(candidate(1, "T", PHOSPHO, false, Some(0.001)), 0.0),
+                    scored(candidate(3, "S", PHOSPHO, true, Some(0.001)), 0.0),
+                ]),
+            ),
+        ],
+        &[PHOSPHO],
+    )?;
+    assert_eq!(
+        sites,
+        vec![site(1, 'T', 14, PHOSPHO, 1), site(2, 'S', 16, PHOSPHO, 1)]
     );
     Ok(())
 }

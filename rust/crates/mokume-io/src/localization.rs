@@ -2,8 +2,9 @@
 //!
 //! Each localization file is a QPX PSM parquet whose `modification_candidates`
 //! list holds the possible placements of every modification on the peptide.
-//! A candidate marked `assigned` is the chosen placement; when more than one
-//! placement was possible it carries a local false localization rate score.
+//! A candidate marked `assigned` is the search engine's placement. When more than
+//! one placement was possible, LucXor scores every candidate (site score) and the
+//! chosen placement (local false localization rate); its ranking then decides.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs::File;
@@ -23,6 +24,9 @@ use crate::qpx::{list_row_values, optional_f64_value, optional_i32_value, option
 
 /// Score holding the local false localization rate of a candidate placement.
 pub const LOCAL_FLR_SCORE: &str = "onsite_lucxor_local_flr";
+
+/// Score ranking the candidate placements of one modification (higher is better).
+pub const SITE_SCORE: &str = "onsite_lucxor_site_score";
 
 /// Sites of one modification per PSM above this value share the top multiplicity class ("3+").
 pub const MAX_MULTIPLICITY: u8 = 3;
@@ -67,7 +71,10 @@ pub struct LocalizationCounts {
 
 /// Reads localized sites of the requested modifications from QPX PSM files.
 ///
-/// A PSM is kept when every assigned candidate of a requested modification either
+/// The placement of each requested modification is its N best candidates by
+/// [`SITE_SCORE`] (ties keep assigned candidates first), N being the number of
+/// assigned candidates of that modification; without any site score the assigned
+/// candidates are the placement. A PSM is kept when every placed candidate either
 /// has no [`LOCAL_FLR_SCORE`] (only one placement was possible) or one at most
 /// `max_local_flr`. Sites are placed on the anchor protein at the first occurrence
 /// of the peptide sequence, with I and L treated as equal, and take their residue
@@ -134,6 +141,7 @@ struct Candidate {
     accession: Option<String>,
     assigned: bool,
     local_flr: Option<f64>,
+    site_score: Option<f64>,
 }
 
 impl SiteReader<'_> {
@@ -208,16 +216,7 @@ impl SiteReader<'_> {
                 self.counts.decoys += 1;
                 continue;
             }
-            let kept = candidates
-                .iter()
-                .filter(|candidate| {
-                    candidate.assigned
-                        && candidate
-                            .accession
-                            .as_deref()
-                            .is_some_and(|accession| self.is_requested(accession))
-                })
-                .collect::<Vec<_>>();
+            let kept = self.placement(&candidates);
             if kept.is_empty() {
                 continue;
             }
@@ -307,6 +306,35 @@ impl SiteReader<'_> {
         Ok(())
     }
 
+    /// The placed candidates of every requested modification on one PSM.
+    fn placement<'c>(&self, candidates: &'c [Candidate]) -> Vec<&'c Candidate> {
+        let mut placed = Vec::new();
+        for modification in self.modifications {
+            let mut group = candidates
+                .iter()
+                .filter(|candidate| candidate.accession.as_deref() == Some(modification.as_str()))
+                .collect::<Vec<_>>();
+            let assigned = group.iter().filter(|candidate| candidate.assigned).count();
+            if group.iter().any(|candidate| candidate.site_score.is_some()) {
+                group.sort_by(|left, right| {
+                    let score = |candidate: &Candidate| {
+                        candidate
+                            .site_score
+                            .filter(|score| !score.is_nan())
+                            .unwrap_or(f64::NEG_INFINITY)
+                    };
+                    score(right)
+                        .total_cmp(&score(left))
+                        .then(right.assigned.cmp(&left.assigned))
+                });
+                placed.extend(group.into_iter().take(assigned));
+            } else {
+                placed.extend(group.into_iter().filter(|candidate| candidate.assigned));
+            }
+        }
+        placed
+    }
+
     fn is_requested(&self, accession: &str) -> bool {
         self.modifications
             .iter()
@@ -336,22 +364,25 @@ fn read_candidates(array: &dyn Array, row: usize) -> Result<Vec<Candidate>> {
         let Some(position) = optional_i32_value(position, index, "position")? else {
             continue;
         };
+        let (local_flr, site_score) = match scores {
+            Some(scores) => lucxor_scores(scores, index)?,
+            None => (None, None),
+        };
         candidates.push(Candidate {
             position,
             accession: optional_string_value(accession, index, "accession")?,
             assigned: optional_bool(assigned, index, "assigned")?.unwrap_or(false),
-            local_flr: scores
-                .map(|scores| local_flr(scores, index))
-                .transpose()?
-                .flatten(),
+            local_flr,
+            site_score,
         });
     }
     Ok(candidates)
 }
 
-fn local_flr(scores: &dyn Array, index: usize) -> Result<Option<f64>> {
+/// The local FLR and site score of one candidate, when LucXor scored it.
+fn lucxor_scores(scores: &dyn Array, index: usize) -> Result<(Option<f64>, Option<f64>)> {
     let Some(values) = list_row_values(scores, index, "scores")? else {
-        return Ok(None);
+        return Ok((None, None));
     };
     let fields = values
         .as_any()
@@ -359,12 +390,19 @@ fn local_flr(scores: &dyn Array, index: usize) -> Result<Option<f64>> {
         .ok_or_else(|| invalid_input("modification_candidates.scores must be a list of structs"))?;
     let names = struct_field(fields, "score_name")?;
     let score_values = struct_field(fields, "score_value")?;
+    let (mut local_flr, mut site_score) = (None, None);
     for score in 0..fields.len() {
-        if optional_string_value(names, score, "score_name")?.as_deref() == Some(LOCAL_FLR_SCORE) {
-            return optional_f64_value(score_values, score, "score_value");
+        match optional_string_value(names, score, "score_name")?.as_deref() {
+            Some(LOCAL_FLR_SCORE) => {
+                local_flr = optional_f64_value(score_values, score, "score_value")?;
+            }
+            Some(SITE_SCORE) => {
+                site_score = optional_f64_value(score_values, score, "score_value")?;
+            }
+            _ => {}
         }
     }
-    Ok(None)
+    Ok((local_flr, site_score))
 }
 
 /// Protein sequences keyed by accession (first header token, `sp|ACC|NAME` -> `ACC`).
@@ -388,8 +426,8 @@ fn read_fasta(path: &Path) -> Result<HashMap<String, Protein>> {
         if let Some(header) = line.strip_prefix('>') {
             if let Some((accession, sequence)) = current.take() {
                 proteins
-                .entry(accession)
-                .or_insert_with(|| Protein::new(sequence));
+                    .entry(accession)
+                    .or_insert_with(|| Protein::new(sequence));
             }
             let identifier = header.split_whitespace().next().unwrap_or_default();
             current = Some((
@@ -402,8 +440,8 @@ fn read_fasta(path: &Path) -> Result<HashMap<String, Protein>> {
     }
     if let Some((accession, sequence)) = current {
         proteins
-                .entry(accession)
-                .or_insert_with(|| Protein::new(sequence));
+            .entry(accession)
+            .or_insert_with(|| Protein::new(sequence));
     }
     Ok(proteins)
 }

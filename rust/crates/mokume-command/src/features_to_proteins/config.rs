@@ -232,16 +232,24 @@ fn validate_shared_peptides_request(
             "--shared-peptides does not apply to pibaq, which allocates shared peptides itself (--pibaq-shared), or to spectral-count",
         ));
     }
-    let razor = args
-        .shared_peptides
-        .as_deref()
-        .is_some_and(|mode| mode.eq_ignore_ascii_case("razor"));
-    if razor && args.msstats.is_some() {
+    if shared_peptides(args) == SharedPeptides::Razor && args.msstats.is_some() {
         return Err(invalid_input(
             "--shared-peptides razor requires QPX --parquet feature input",
         ));
     }
     Ok(())
+}
+
+fn shared_peptides(args: &Features2ProteinsArgs) -> SharedPeptides {
+    if args
+        .shared_peptides
+        .as_deref()
+        .is_some_and(|mode| mode.eq_ignore_ascii_case("razor"))
+    {
+        SharedPeptides::Razor
+    } else {
+        SharedPeptides::Drop
+    }
 }
 
 /// Inputs, outputs, and FASTA options that only some quantification methods use.
@@ -490,15 +498,7 @@ fn build_config(
         coverage_threshold: args.coverage_threshold,
         sample_correlation_threshold: args.min_sample_correlation,
         protein_fdr_threshold: args.filter_protein_fdr,
-        shared_peptides: if args
-            .shared_peptides
-            .as_deref()
-            .is_some_and(|mode| mode.eq_ignore_ascii_case("razor"))
-        {
-            SharedPeptides::Razor
-        } else {
-            SharedPeptides::Drop
-        },
+        shared_peptides: shared_peptides(args),
         ratio: resolved.ratio,
         imputation: resolved.imputation,
         differential_expression: resolved.differential_expression,

@@ -896,3 +896,32 @@ fn nan_local_flr_is_not_localized() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(counts.not_localized, 1);
     Ok(())
 }
+
+#[test]
+fn unscored_multi_candidate_is_not_localized() -> Result<(), Box<dyn std::error::Error>> {
+    let (sites, counts) = localize(
+        &[
+            // Two possible placements and no LucXor score: the placement is unknown.
+            psm(
+                1,
+                "TPSYEK",
+                PROTEIN,
+                Some(vec![
+                    candidate(1, "T", PHOSPHO, false, None),
+                    candidate(3, "S", PHOSPHO, true, None),
+                ]),
+            ),
+            // One possible placement: localized without a score.
+            psm(
+                2,
+                "SGEAAVK",
+                PROTEIN,
+                Some(vec![candidate(1, "S", PHOSPHO, true, None)]),
+            ),
+        ],
+        &[PHOSPHO],
+    )?;
+    assert_eq!(sites, vec![site(2, 'S', 6, PHOSPHO, 1)]);
+    assert_eq!(counts.not_localized, 1);
+    Ok(())
+}

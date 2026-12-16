@@ -290,15 +290,14 @@ fn features2proteins_shared_peptides_razor_counts_rows_for_their_own_group()
     Ok(())
 }
 
-// Ratio names a unique row by its first accession, but under razor a shared
-// row still counts for the group written in that row.
+// Ratio names a row by its whole group, as the other methods do: the unique
+// row of A;B counts for A;B, not for A, and under razor so does its shared row.
 #[test]
 fn ratio_shared_peptides_razor_counts_rows_for_their_own_group() -> Result<(), Box<dyn Error>> {
     let (_tempdir, root) = temp_root()?;
     create_dir_all(&root)?;
     let parquet = root.join("ratio_razor.features.parquet");
     let sdrf = root.join("ratio_razor.sdrf.tsv");
-    let output = root.join("ratio_razor.protein.csv");
     write_qpx_rows(
         &parquet,
         &[
@@ -306,17 +305,23 @@ fn ratio_shared_peptides_razor_counts_rows_for_their_own_group() -> Result<(), B
             QpxRow::new("PEPTIDEAK", "case.raw", 200.0, &["A"]),
             QpxRow::new_shared("GHILMVK", "ref.raw", 100.0, &["A", "B"]),
             QpxRow::new_shared("GHILMVK", "case.raw", 800.0, &["A", "B"]),
+            QpxRow::new("LMNPEPK", "ref.raw", 100.0, &["A", "B"]),
+            QpxRow::new("LMNPEPK", "case.raw", 1600.0, &["A", "B"]),
         ],
     )?;
     write_ratio_sdrf(&sdrf)?;
-    let mut config = default_sum_config(parquet, sdrf, output.clone());
-    config.quantification = QuantMethod::Ratio;
-    config.irs.reference_samples = Some(vec!["plexA_1".to_owned()]);
-    config.filtering.min_unique_peptides = 0;
-    config.shared_peptides = SharedPeptides::Razor;
-    run_features_to_proteins(&config)?;
-    let table = read_csv(&output)?;
-    assert_numeric_cell_close(&table, "A", "plexA_2", 1.0);
-    assert_numeric_cell_close(&table, "A;B", "plexA_2", 3.0);
+    // A;B: log2 16, and with razor the median of log2 8 and log2 16.
+    for (shared, expected) in [(SharedPeptides::Drop, 4.0), (SharedPeptides::Razor, 3.5)] {
+        let output = root.join(format!("ratio_razor.{shared:?}.csv"));
+        let mut config = default_sum_config(parquet.clone(), sdrf.clone(), output.clone());
+        config.quantification = QuantMethod::Ratio;
+        config.irs.reference_samples = Some(vec!["plexA_1".to_owned()]);
+        config.filtering.min_unique_peptides = 0;
+        config.shared_peptides = shared;
+        run_features_to_proteins(&config)?;
+        let table = read_csv(&output)?;
+        assert_numeric_cell_close(&table, "A", "plexA_2", 1.0);
+        assert_numeric_cell_close(&table, "A;B", "plexA_2", expected);
+    }
     Ok(())
 }

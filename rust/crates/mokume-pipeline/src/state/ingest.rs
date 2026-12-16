@@ -1,6 +1,6 @@
 use crate::accessions::{
-    matches_protein_contaminant, register_id, register_loading_context, run_qc_key, sample_name,
-    sdrf_record, strip_contaminant_members,
+    matches_protein_contaminant, protein_group_name, register_id, register_loading_context,
+    run_qc_key, sample_name, sdrf_record, strip_contaminant_members,
 };
 use crate::aggregation::{FeatureAggregation, IntensityFactors};
 use crate::exports::{IntermediateExports, IntermediateMeasurement};
@@ -122,7 +122,7 @@ impl FeatureToProteinState {
             return None;
         }
 
-        let protein_group = self.aggregation.protein_name(feature)?;
+        let protein_group = protein_group_name(&feature.protein_accessions)?;
         // The CV pre-pass keys groups by the name before the twin and
         // contaminant-member rewrites below.
         let cv_group = (!self.cv_dropped.is_empty()).then(|| protein_group.clone());

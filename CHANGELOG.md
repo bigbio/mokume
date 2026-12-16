@@ -93,6 +93,13 @@ removed (see Removed).
   them; it formed a plex of its own before. `--irs-sdrf-value` makes a sample a
   reference only in the plexes of its matching rows, and `--tmt-row-merge
   best-row` and `--tmt-interference-floor` use the same plexes.
+- `ratio` names each protein by its whole group, as the other methods do. It
+  named a unique row by its first accession, so the unique rows of a group such
+  as `A;B` counted for `A`, together with those of a group `A`, and with
+  `--shared-peptides razor` the shared rows of `A;B` formed a protein of their
+  own. Files whose `unique` marks only rows of one-protein groups, such as
+  those of QPX specification 1.3 or later and MSstats input, give the same
+  output.
 - SDRF label cells such as `AC=MS:1002623;nt=TMT127N` match their channel by
   the `NT=` name with the marker in any case, as `--irs-sdrf-value` does; a
   lower-case `nt=` label did not match its channel before.

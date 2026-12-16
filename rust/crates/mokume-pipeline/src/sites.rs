@@ -90,7 +90,7 @@ pub fn run_features_to_sites(config: &FeatureToSitesConfig) -> Result<SitesSumma
     })?;
     if join.features > 0 && join.with_feature_id == 0 {
         return Err(invalid_input(format!(
-            "QPX parquet `{}` has no feature_id; features2sites joins features to localizations on it",
+            "QPX parquet `{}` has no feature_id readable as an integer; features2sites joins features to localizations on it",
             config.parquet.display()
         )));
     }
@@ -355,6 +355,8 @@ fn log_summary(config: &FeatureToSitesConfig, summary: &SitesSummary, rows: usiz
         not_localized = counts.not_localized,
         protein_missing = counts.protein_missing,
         repeated_peptide = counts.repeated_peptide,
+        no_feature = counts.no_feature,
+        conflicting_features = counts.conflicting_features,
         output = %config.output.display(),
         "features2sites finished"
     );

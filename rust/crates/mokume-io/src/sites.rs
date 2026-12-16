@@ -4,7 +4,7 @@ use std::fs::File;
 use std::path::Path;
 use std::sync::Arc;
 
-use arrow::array::{ArrayRef, Float64Array, Int32Array, Int64Array, StringArray};
+use arrow::array::{ArrayRef, Float64Array, Int64Array, StringArray};
 use arrow::datatypes::{DataType, Field, Schema};
 use arrow::record_batch::RecordBatch;
 use mokume_core::{MokumeError, Result};
@@ -57,7 +57,7 @@ pub fn write_site_parquet(path: &Path, rows: &[SiteRow]) -> Result<()> {
         Field::new(SITE_COLUMNS[2], DataType::Utf8, false),
         Field::new(SITE_COLUMNS[3], DataType::Int64, false),
         Field::new(SITE_COLUMNS[4], DataType::Utf8, false),
-        Field::new(SITE_COLUMNS[5], DataType::Int32, false),
+        Field::new(SITE_COLUMNS[5], DataType::Int64, false),
         Field::new(SITE_COLUMNS[6], DataType::Utf8, false),
         Field::new(SITE_COLUMNS[7], DataType::Float64, false),
         Field::new(SITE_COLUMNS[8], DataType::Int64, false),
@@ -73,9 +73,9 @@ pub fn write_site_parquet(path: &Path, rows: &[SiteRow]) -> Result<()> {
             strings(|row| row.residue.to_string()),
             Arc::new(Int64Array::from(positions)) as ArrayRef,
             strings(|row| row.modification.clone()),
-            Arc::new(Int32Array::from(
+            Arc::new(Int64Array::from(
                 rows.iter()
-                    .map(|row| i32::from(row.multiplicity))
+                    .map(|row| i64::from(row.multiplicity))
                     .collect::<Vec<_>>(),
             )) as ArrayRef,
             strings(|row| row.sample.clone()),

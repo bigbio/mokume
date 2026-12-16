@@ -524,18 +524,20 @@ fn unreadable_feature_id_is_an_error() -> TestResult {
     for ids in ids {
         // The feature reader takes an unsupported type or an id beyond i64 as
         // no feature_id; features2sites then has nothing to join on.
-        let replaced = RecordBatch::try_from_iter(batch.schema().fields().iter().zip(batch.columns()).map(
-            |(field, column)| {
-                let column = if field.name() == "feature_id" {
-                    ids.clone()
-                } else {
-                    column.clone()
-                };
-                (field.name().clone(), column)
-            },
-        ))?;
+        let replaced =
+            RecordBatch::try_from_iter(batch.schema().fields().iter().zip(batch.columns()).map(
+                |(field, column)| {
+                    let column = if field.name() == "feature_id" {
+                        ids.clone()
+                    } else {
+                        column.clone()
+                    };
+                    (field.name().clone(), column)
+                },
+            ))?;
         write_batch(&fixture.parquet, &replaced)?;
-        let message = match run_features_to_sites(&fixture.config(&["plex1"], "none", "sites.tsv")) {
+        let message = match run_features_to_sites(&fixture.config(&["plex1"], "none", "sites.tsv"))
+        {
             Ok(_) => return Err("features without a readable feature_id must be an error".into()),
             Err(error) => error.to_string(),
         };

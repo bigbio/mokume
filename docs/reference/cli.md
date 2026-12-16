@@ -508,6 +508,14 @@ its precursors (peptidoform and charge); a feature that carries several sites
 counts for each of them. A PSM is kept when the local false localization rate
 of each requested modification on it is at most `--max-local-flr`.
 
+Terminal candidates (position 0, the peptide N-terminus, or past the last
+residue, the C-terminus) are not residue sites: they count for the local FLR
+cut of their PSM but give no row in the output and do not raise the multiplicity
+of residue sites on the same peptide. A protein N-terminal acetyl is therefore
+not reported. A kept PSM without a `feature_id` is skipped and counted. The same
+localization file named twice (directly and through its directory) is read
+once.
+
 One call quantifies one enrichment. `--modification` may be repeated for
 modifications that occur in the same localization files, but modifications of
 different enrichments (for example acetyl and ubiquitin remnant runs) are
@@ -533,10 +541,12 @@ The output has one row per site and sample, with the columns `site_id`,
 `protein`, `residue`, `position`, `modification`, `multiplicity`, `sample`,
 `log2_ratio`, `n_features`, where
 `site_id = <protein>_<residue><position>_<modification>_<multiplicity>`.
-`n_features` is the number of precursors behind the ratio. The command prints
+`n_features` is the number of precursors behind the ratio. In parquet output,
+`position`, `multiplicity` and `n_features` are int64. The command prints
 how many features joined to a localized site, how many sites were quantified,
-and how many PSMs were dropped for decoy status, local FLR, or a missing
-protein.
+how many PSMs were dropped for decoy status, local FLR, a missing protein or a
+missing `feature_id`, and how many features had PSMs that placed a modification
+on different residues (such a feature feeds each of those sites).
 
 ---
 

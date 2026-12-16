@@ -15,8 +15,6 @@ use parquet::arrow::arrow_reader::{ParquetRecordBatchReader, ParquetRecordBatchR
 use parquet::file::metadata::ParquetMetaData;
 use parquet::schema::types::SchemaDescriptor;
 
-use crate::psm::optional_i64;
-
 // Column-name candidates in priority order. The reader decodes exactly these
 // columns, so a QPX file's other (often large nested) columns are skipped.
 const SEQUENCE_COLUMNS: &[&str] = &["sequence", "Sequence"];
@@ -52,7 +50,8 @@ const FEATURE_COLUMNS: [&[&str]; 12] = [
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct QpxFeatureRecord {
-    /// QPX `feature_id`, when the file has the column.
+    /// QPX `feature_id`; `None` when the column is absent, null, or not readable as an
+    /// `i64` (an unsupported type or an unsigned id beyond `i64::MAX`).
     pub feature_id: Option<i64>,
     pub sequence: String,
     pub peptidoform: String,
@@ -448,9 +447,7 @@ impl QpxRowMetadata {
         Ok(Self {
             feature_id: columns
                 .feature_id
-                .map(|column| optional_i64(column, row, "feature_id"))
-                .transpose()?
-                .flatten(),
+                .and_then(|column| feature_id_value(column, row)),
             sequence: required_string_value(columns.sequence, row, "sequence")?,
             peptidoform: required_string_value(columns.peptidoform, row, "peptidoform")?,
             charge: required_i32_value(columns.charge, row, "charge")?,
@@ -767,6 +764,31 @@ fn optional_qvalue_values(
 fn column_by_names<'a>(batch: &'a RecordBatch, candidates: &[&str]) -> Result<&'a dyn Array> {
     optional_column_by_names(batch, candidates)
         .ok_or_else(|| invalid_input(format!("missing QPX column: {}", candidates.join(" | "))))
+}
+
+/// A `feature_id`, read leniently: only `features2sites` joins on it, so a null, an
+/// unsupported column type or an unsigned id beyond `i64` gives `None` instead of
+/// failing the other commands that read the same file.
+fn feature_id_value(array: &dyn Array, row: usize) -> Option<i64> {
+    if array.is_null(row) {
+        return None;
+    }
+    let any = array.as_any();
+    match array.data_type() {
+        DataType::Int32 => any
+            .downcast_ref::<Int32Array>()
+            .map(|values| i64::from(values.value(row))),
+        DataType::Int64 => any
+            .downcast_ref::<Int64Array>()
+            .map(|values| values.value(row)),
+        DataType::UInt32 => any
+            .downcast_ref::<UInt32Array>()
+            .map(|values| i64::from(values.value(row))),
+        DataType::UInt64 => any
+            .downcast_ref::<UInt64Array>()
+            .and_then(|values| i64::try_from(values.value(row)).ok()),
+        _ => None,
+    }
 }
 
 fn optional_column_by_names<'a>(

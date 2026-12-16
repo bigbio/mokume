@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use clap::Args;
@@ -106,13 +107,23 @@ impl Features2SitesArgs {
     }
 }
 
+/// The localization files in the order given, each read once however often it is
+/// named (directly, through its directory, or by another spelling of its path).
 fn expand_localization(paths: &[PathBuf]) -> mokume_core::Result<Vec<PathBuf>> {
+    let mut seen = HashSet::new();
     let mut files = Vec::new();
     for path in paths {
-        if path.is_dir() {
-            files.extend(psm_files(path)?);
+        let expanded = if path.is_dir() {
+            psm_files(path)?
         } else {
-            files.push(path.clone());
+            vec![path.clone()]
+        };
+        for file in expanded {
+            // A path that cannot be resolved is kept as given; the reader reports it.
+            let key = std::fs::canonicalize(&file).unwrap_or_else(|_| file.clone());
+            if seen.insert(key) {
+                files.push(file);
+            }
         }
     }
     Ok(files)
@@ -173,5 +184,10 @@ fn print_summary(summary: &SitesSummary) {
     println!(
         "  peptide repeated in its protein: {}",
         counts.repeated_peptide
+    );
+    println!("  without a feature_id: {}", counts.no_feature);
+    println!(
+        "features localized to different residues by their PSMs: {}",
+        counts.conflicting_features
     );
 }

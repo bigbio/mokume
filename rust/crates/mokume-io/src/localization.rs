@@ -69,6 +69,11 @@ pub struct LocalizationCounts {
     pub protein_missing: usize,
     /// Localized PSMs whose peptide occurs more than once in the anchor protein (first occurrence used).
     pub repeated_peptide: usize,
+    /// Localized PSMs without a `feature_id` (QPX allows a null one), so no feature to join.
+    pub no_feature: usize,
+    /// Features whose PSMs placed a modification on different residues, so the feature feeds
+    /// more sites of that modification than any one of its PSMs carries.
+    pub conflicting_features: usize,
 }
 
 /// Reads localized sites of the requested modifications from QPX PSM files.
@@ -83,9 +88,11 @@ pub struct LocalizationCounts {
 /// many candidates as placed sites). A PSM is kept when every requested modification
 /// placed on it passes. Proteins are looked up by the full first token of the FASTA
 /// header, as written in `anchor_protein`. Sites are placed on the anchor protein at
-/// the first occurrence of the peptide sequence, with I and L treated as equal, and take their residue
-/// from the protein sequence; candidate position 0 (N-terminus) maps to the first
-/// residue and a position past the last residue (C-terminus) to the last one.
+/// the first occurrence of the peptide sequence, with I and L treated as equal, and
+/// take their residue from the protein sequence. Terminal candidates (position 0,
+/// the N-terminus, or past the last residue, the C-terminus) count for the local
+/// FLR cut but give no site and no multiplicity. A kept PSM without a `feature_id`
+/// is counted in [`LocalizationCounts::no_feature`] and skipped.
 ///
 /// A requested modification that appears in no candidate of any file is an error.
 pub fn read_localized_sites(
@@ -109,10 +116,12 @@ pub fn read_localized_sites(
         sites: Vec::new(),
         counts: LocalizationCounts::default(),
         seen: HashSet::new(),
+        feature_sites: HashMap::new(),
     };
     for file in files {
         reader.read_file(file)?;
     }
+    reader.counts.conflicting_features = reader.conflicting_features();
     let absent = modifications
         .iter()
         .filter(|modification| !reader.seen.contains(modification.as_str()))
@@ -134,6 +143,9 @@ struct SiteReader<'a> {
     sites: Vec<LocalizedSite>,
     counts: LocalizationCounts,
     seen: HashSet<String>,
+    /// Per feature and modification: the residue positions placed by any of its PSMs,
+    /// and the most placed by a single PSM.
+    feature_sites: HashMap<(i64, String), (BTreeSet<u32>, usize)>,
 }
 
 /// A FASTA protein and its copy with I merged into L, for matching peptides.
@@ -232,9 +244,10 @@ impl SiteReader<'_> {
                 self.counts.not_localized += 1;
                 continue;
             }
-            let feature_id = optional_i64(feature_id, row, "feature_id")?.ok_or_else(|| {
-                invalid_input(format!("localization feature_id is null at row {row}"))
-            })?;
+            let Some(feature_id) = optional_i64(feature_id, row, "feature_id")? else {
+                self.counts.no_feature += 1;
+                continue;
+            };
             let sequence = optional_string_value(sequence, row, "sequence")?.ok_or_else(|| {
                 invalid_input(format!("localization sequence is null at row {row}"))
             })?;
@@ -268,13 +281,17 @@ impl SiteReader<'_> {
             self.counts.repeated_peptide += 1;
         }
         let residues = protein.sequence.as_bytes();
-        let last = peptide.len() - 1;
         let mut placed = BTreeSet::new();
         for candidate in kept {
-            let index = start
-                + usize::try_from(candidate.position.max(1) - 1)
-                    .unwrap_or(0)
-                    .min(last);
+            // Terminal candidates (0 and past the last residue) are no residue site.
+            let Some(offset) = usize::try_from(candidate.position)
+                .ok()
+                .and_then(|position| position.checked_sub(1))
+                .filter(|offset| *offset < peptide.len())
+            else {
+                continue;
+            };
+            let index = start + offset;
             let position = u32::try_from(index + 1).map_err(|_| {
                 invalid_input(format!(
                     "protein position overflows u32 in `{}`",
@@ -287,6 +304,18 @@ impl SiteReader<'_> {
         let mut per_modification = HashMap::<&str, usize>::new();
         for (_, _, modification) in &placed {
             *per_modification.entry(modification.as_str()).or_default() += 1;
+        }
+        for (position, _, modification) in &placed {
+            let (positions, most) = self
+                .feature_sites
+                .entry((feature_id, modification.clone()))
+                .or_default();
+            positions.insert(*position);
+            let count = per_modification
+                .get(modification.as_str())
+                .copied()
+                .unwrap_or(0);
+            *most = (*most).max(count);
         }
         let multiplicity = |modification: &str| {
             u8::try_from(per_modification.get(modification).copied().unwrap_or(0))
@@ -308,7 +337,6 @@ impl SiteReader<'_> {
         Ok(())
     }
 
-    /// The placed candidates of every requested modification on one PSM.
     /// The placed candidates of every requested modification on one PSM, and whether
     /// every placed modification passes the local FLR cut.
     fn placement<'c>(&self, candidates: &'c [Candidate]) -> (Vec<&'c Candidate>, bool) {
@@ -359,6 +387,16 @@ impl SiteReader<'_> {
             .filter_map(|candidate| candidate.local_flr)
             .peekable();
         flrs.peek().is_some() && flrs.all(|flr| flr <= self.max_local_flr)
+    }
+
+    /// Features with a modification placed on more residues than any one PSM carries.
+    fn conflicting_features(&self) -> usize {
+        self.feature_sites
+            .iter()
+            .filter(|(_, (positions, most))| positions.len() > *most)
+            .map(|((feature_id, _), _)| *feature_id)
+            .collect::<HashSet<_>>()
+            .len()
     }
 
     fn is_requested(&self, accession: &str) -> bool {

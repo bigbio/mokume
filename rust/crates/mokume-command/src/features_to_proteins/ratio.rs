@@ -29,7 +29,7 @@ pub(crate) struct RatioArgs {
         value_name = "MODE",
         value_parser = ["keep", "drop", "plex-median"],
         ignore_case = true,
-        help = "Proteins without a reference value in a plex: keep unscaled, drop, or use the plex median factor [default: keep]; with ratio, drop leaves out a plex without a reference sample instead of failing"
+        help = "A plex without a reference value. features2proteins IRS: keep (leave it unscaled, the default), drop, or plex-median (scale by the plex median factor). The ratio method (features2proteins --quant-method ratio, and features2sites) accepts only drop, which leaves out the samples of that plex; without it such a plex is an error"
     )]
     pub(crate) irs_missing_reference: Option<String>,
 

@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use arrow::array::{
     ArrayRef, BooleanArray, Float64Array, Int32Array, Int64Array, ListArray, StringArray,
-    StructArray,
+    StructArray, UInt64Array,
 };
 use arrow::buffer::OffsetBuffer;
 use arrow::datatypes::{DataType, Field, Fields};
@@ -142,6 +142,10 @@ const PLEX3_PSMS: [Psm; 1] = [Psm {
 }];
 
 fn write_features(path: &Path, features: &[Feature]) -> TestResult {
+    write_batch(path, &features_batch(features)?)
+}
+
+fn features_batch(features: &[Feature]) -> TestResult<RecordBatch> {
     let channel_fields = Fields::from(vec![
         Field::new("label", DataType::Utf8, false),
         Field::new("intensity", DataType::Float64, false),
@@ -220,7 +224,7 @@ fn write_features(path: &Path, features: &[Feature]) -> TestResult {
         ("intensities", Arc::new(intensities) as ArrayRef),
         ("pg_accessions", Arc::new(proteins) as ArrayRef),
     ])?;
-    write_batch(path, &batch)
+    Ok(batch)
 }
 
 fn candidate_fields() -> Fields {
@@ -496,8 +500,46 @@ fn parquet_output_keeps_the_columns() -> TestResult {
             .map(|field| field.name().clone())
             .collect::<Vec<_>>();
         assert_eq!(names, HEADER);
+        for column in ["position", "multiplicity", "n_features"] {
+            assert_eq!(
+                batch.schema().field_with_name(column)?.data_type(),
+                &DataType::Int64,
+                "{column}"
+            );
+        }
         rows += batch.num_rows();
     }
     assert_eq!(rows, table.len());
+    Ok(())
+}
+
+#[test]
+fn unreadable_feature_id_is_an_error() -> TestResult {
+    let fixture = Fixture::new()?;
+    let batch = features_batch(&FEATURES)?;
+    let ids = [
+        Arc::new(StringArray::from(vec!["1"; FEATURES.len()])) as ArrayRef,
+        Arc::new(UInt64Array::from(vec![u64::MAX; FEATURES.len()])) as ArrayRef,
+    ];
+    for ids in ids {
+        // The feature reader takes an unsupported type or an id beyond i64 as
+        // no feature_id; features2sites then has nothing to join on.
+        let replaced = RecordBatch::try_from_iter(batch.schema().fields().iter().zip(batch.columns()).map(
+            |(field, column)| {
+                let column = if field.name() == "feature_id" {
+                    ids.clone()
+                } else {
+                    column.clone()
+                };
+                (field.name().clone(), column)
+            },
+        ))?;
+        write_batch(&fixture.parquet, &replaced)?;
+        let message = match run_features_to_sites(&fixture.config(&["plex1"], "none", "sites.tsv")) {
+            Ok(_) => return Err("features without a readable feature_id must be an error".into()),
+            Err(error) => error.to_string(),
+        };
+        assert!(message.contains("has no feature_id"), "{message}");
+    }
     Ok(())
 }

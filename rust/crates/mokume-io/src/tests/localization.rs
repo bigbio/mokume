@@ -60,7 +60,7 @@ fn candidate(
 }
 
 struct Psm {
-    feature_id: i64,
+    feature_id: Option<i64>,
     sequence: &'static str,
     is_decoy: bool,
     anchor_protein: &'static str,
@@ -74,7 +74,7 @@ fn psm(
     candidates: Option<Vec<Candidate>>,
 ) -> Psm {
     Psm {
-        feature_id,
+        feature_id: Some(feature_id),
         sequence,
         is_decoy: false,
         anchor_protein,
@@ -224,7 +224,11 @@ fn write_psms(
     name: &str,
     psms: &[Psm],
 ) -> Result<PathBuf, Box<dyn std::error::Error>> {
-    let batch = RecordBatch::try_from_iter([
+    write_batch(directory, name, &psms_batch(psms)?)
+}
+
+fn psms_batch(psms: &[Psm]) -> Result<RecordBatch, Box<dyn std::error::Error>> {
+    Ok(RecordBatch::try_from_iter([
         (
             "feature_id",
             Arc::new(Int64Array::from(
@@ -262,10 +266,17 @@ fn write_psms(
             )) as ArrayRef,
         ),
         ("modification_candidates", candidates_column(psms)?),
-    ])?;
+    ])?)
+}
+
+fn write_batch(
+    directory: &Path,
+    name: &str,
+    batch: &RecordBatch,
+) -> Result<PathBuf, Box<dyn std::error::Error>> {
     let path = directory.join(name);
     let mut writer = ArrowWriter::try_new(File::create(&path)?, batch.schema(), None)?;
-    writer.write(&batch)?;
+    writer.write(batch)?;
     writer.close()?;
     Ok(path)
 }
@@ -437,33 +448,6 @@ fn two_site_peptidoform_has_multiplicity_2() -> Result<(), Box<dyn std::error::E
         ]
     );
     assert_eq!(counts.psms, 2);
-    Ok(())
-}
-
-#[test]
-fn n_terminal_position_maps_to_first_residue() -> Result<(), Box<dyn std::error::Error>> {
-    let (sites, _) = localize(
-        &[
-            psm(
-                1,
-                "SGEAAVK",
-                PROTEIN,
-                Some(vec![candidate(0, "N-term", ACETYL, true, None)]),
-            ),
-            // Not requested: a phospho candidate on an acetyl run is ignored.
-            psm(
-                2,
-                "SGEAAVK",
-                PROTEIN,
-                Some(vec![
-                    candidate(1, "S", PHOSPHO, true, None),
-                    candidate(7, "K", ACETYL, false, None),
-                ]),
-            ),
-        ],
-        &[ACETYL],
-    )?;
-    assert_eq!(sites, vec![site(1, 'S', 6, ACETYL, 1)]);
     Ok(())
 }
 
@@ -790,24 +774,6 @@ fn prefixed_accessions_stay_apart() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[test]
-fn c_terminal_position_maps_to_last_residue() -> Result<(), Box<dyn std::error::Error>> {
-    let (sites, _) = localize(
-        &[
-            psm(
-                1,
-                "SGEAAVK",
-                PROTEIN,
-                Some(vec![candidate(8, "C-term", PHOSPHO, true, None)]),
-            ),
-            psm(2, "SGEAAVK", PROTEIN, None),
-        ],
-        &[PHOSPHO],
-    )?;
-    assert_eq!(sites, vec![site(1, 'K', 12, PHOSPHO, 1)]);
-    Ok(())
-}
-
-#[test]
 fn null_or_empty_scores_are_a_single_placement() -> Result<(), Box<dyn std::error::Error>> {
     let (sites, counts) = localize(
         &[
@@ -923,5 +889,151 @@ fn unscored_multi_candidate_is_not_localized() -> Result<(), Box<dyn std::error:
     )?;
     assert_eq!(sites, vec![site(2, 'S', 6, PHOSPHO, 1)]);
     assert_eq!(counts.not_localized, 1);
+    Ok(())
+}
+
+#[test]
+fn terminal_candidates_yield_no_site() -> Result<(), Box<dyn std::error::Error>> {
+    let (sites, counts) = localize(
+        &[
+            // A peptide N-terminal acetyl next to a K acetyl: only K12 is a site, and the
+            // terminal candidate does not raise its multiplicity.
+            psm(
+                1,
+                "SGEAAVK",
+                PROTEIN,
+                Some(vec![
+                    candidate(0, "N-term", ACETYL, true, None),
+                    candidate(7, "K", ACETYL, true, None),
+                ]),
+            ),
+            // A C-terminal candidate alone: localized, but no site.
+            psm(
+                2,
+                "SGEAAVK",
+                PROTEIN,
+                Some(vec![candidate(8, "C-term", ACETYL, true, None)]),
+            ),
+            // The terminal candidate's FLR still gates the PSM.
+            psm(
+                3,
+                "SGEAAVK",
+                PROTEIN,
+                Some(vec![
+                    candidate(0, "N-term", ACETYL, true, Some(0.3)),
+                    candidate(7, "K", ACETYL, true, Some(0.001)),
+                ]),
+            ),
+        ],
+        &[ACETYL],
+    )?;
+    assert_eq!(sites, vec![site(1, 'K', 12, ACETYL, 1)]);
+    assert_eq!(counts.not_localized, 1);
+    Ok(())
+}
+
+#[test]
+fn null_feature_id_is_skipped_and_counted() -> Result<(), Box<dyn std::error::Error>> {
+    let (sites, counts) = localize(
+        &[
+            Psm {
+                feature_id: None,
+                ..psm(
+                    1,
+                    "SGEAAVK",
+                    PROTEIN,
+                    Some(vec![candidate(1, "S", PHOSPHO, true, None)]),
+                )
+            },
+            psm(
+                2,
+                "SGEAAVK",
+                PROTEIN,
+                Some(vec![candidate(1, "S", PHOSPHO, true, None)]),
+            ),
+        ],
+        &[PHOSPHO],
+    )?;
+    assert_eq!(sites, vec![site(2, 'S', 6, PHOSPHO, 1)]);
+    assert_eq!(counts.no_feature, 1);
+    assert_eq!(counts.psms, 2);
+    Ok(())
+}
+
+#[test]
+fn missing_feature_id_column_is_an_error() -> Result<(), Box<dyn std::error::Error>> {
+    let directory = TempDir::new()?;
+    let mut batch = psms_batch(&[psm(
+        1,
+        "SGEAAVK",
+        PROTEIN,
+        Some(vec![candidate(1, "S", PHOSPHO, true, None)]),
+    )])?;
+    batch.remove_column(batch.schema().index_of("feature_id")?);
+    let file = write_batch(directory.path(), "run-a.psm.parquet", &batch)?;
+    let fasta = write_fasta(directory.path(), &[(PROTEIN, PROTEIN_SEQUENCE)])?;
+    let message = match read_localized_sites(&[file], &fasta, &[PHOSPHO.to_owned()], 0.01) {
+        Ok(_) => return Err("a file without feature_id must be an error".into()),
+        Err(error) => error.to_string(),
+    };
+    assert!(message.contains("feature_id"), "{message}");
+    Ok(())
+}
+
+#[test]
+fn conflicting_localizations_are_counted() -> Result<(), Box<dyn std::error::Error>> {
+    let (sites, counts) = localize(
+        &[
+            // Feature 1: one PSM places the phospho on S16, another on T14.
+            psm(
+                1,
+                "TPSYEK",
+                PROTEIN,
+                Some(vec![candidate(3, "S", PHOSPHO, true, None)]),
+            ),
+            psm(
+                1,
+                "TPSYEK",
+                PROTEIN,
+                Some(vec![candidate(1, "T", PHOSPHO, true, None)]),
+            ),
+            // Feature 2: a doubly phosphorylated peptidoform seen twice, not a conflict.
+            psm(
+                2,
+                "TPSYEK",
+                PROTEIN,
+                Some(vec![
+                    candidate(1, "T", PHOSPHO, true, None),
+                    candidate(3, "S", PHOSPHO, true, None),
+                ]),
+            ),
+            psm(
+                2,
+                "TPSYEK",
+                PROTEIN,
+                Some(vec![
+                    candidate(1, "T", PHOSPHO, true, None),
+                    candidate(3, "S", PHOSPHO, true, None),
+                ]),
+            ),
+            // Feature 3: the same site twice.
+            psm(
+                3,
+                "SGEAAVK",
+                PROTEIN,
+                Some(vec![candidate(1, "S", PHOSPHO, true, None)]),
+            ),
+            psm(
+                3,
+                "SGEAAVK",
+                PROTEIN,
+                Some(vec![candidate(1, "S", PHOSPHO, true, None)]),
+            ),
+        ],
+        &[PHOSPHO],
+    )?;
+    assert_eq!(counts.conflicting_features, 1);
+    assert!(sites.contains(&site(1, 'S', 16, PHOSPHO, 1)));
+    assert!(sites.contains(&site(1, 'T', 14, PHOSPHO, 1)));
     Ok(())
 }

@@ -164,3 +164,24 @@ def test_wrappers_cover_every_native_flag() -> None:
         assert keys - _command_flags._ALLOWED[name] == set(), name
         assert _command_flags._BOOLEAN[name] & keys == booleans, name
         assert wrapper_repeats & keys == repeats, name
+
+
+def test_features2sites_repeatable_options_translate() -> None:
+    """Localization paths and modifications repeat their singular flags."""
+    assert flags_for(
+        "features2sites",
+        {
+            "localization": ["plex1.psm.parquet", "runs/"],
+            "modification": ["UNIMOD:21"],
+            "max_local_flr": 0.05,
+        },
+    ) == [
+        "--localization",
+        "plex1.psm.parquet",
+        "--localization",
+        "runs/",
+        "--modification",
+        "UNIMOD:21",
+        "--max-local-flr",
+        "0.05",
+    ]

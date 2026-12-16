@@ -190,6 +190,66 @@ fn features2sites_localization_directory_takes_sorted_psm_parquets() -> TestResu
 }
 
 #[test]
+fn features2sites_localization_paths_are_read_once() -> TestResult {
+    let directory = TempDir::new()?;
+    for name in ["a.psm.parquet", "b.psm.parquet"] {
+        File::create(directory.path().join(name))?;
+    }
+    let dir = directory.path().to_string_lossy().into_owned();
+    let file = directory
+        .path()
+        .join("a.psm.parquet")
+        .to_string_lossy()
+        .into_owned();
+    // The same file directly, through its directory, and through a second spelling of it.
+    let mut args = argv(&[
+        "--modification",
+        "UNIMOD:21",
+        "--localization",
+        &dir,
+        "--localization",
+        &format!("{dir}/./a.psm.parquet"),
+    ]);
+    args[6] = file;
+    let config = sites_args(&args)?.into_config()?;
+    let names = config
+        .localization
+        .iter()
+        .map(|path| {
+            path.file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        names,
+        [
+            Some("a.psm.parquet".to_owned()),
+            Some("b.psm.parquet".to_owned())
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn features2sites_missing_reference_help_has_no_keep_default() -> TestResult {
+    let mut command = <Cli as clap::CommandFactory>::command();
+    command.build();
+    let sites = command
+        .find_subcommand_mut("quantify")
+        .and_then(|quantify| quantify.find_subcommand_mut("features2sites"))
+        .ok_or("no features2sites")?;
+    let help = sites
+        .get_arguments()
+        .find(|argument| argument.get_id() == "irs_missing_reference")
+        .and_then(|argument| argument.get_help())
+        .ok_or("no --irs-missing-reference help")?
+        .to_string();
+    assert!(!help.contains("[default: keep]"), "{help}");
+    assert!(help.contains("features2sites"), "{help}");
+    Ok(())
+}
+
+#[test]
 fn features2sites_localization_files_are_repeatable() -> TestResult {
     let config = config(&[
         "--modification",

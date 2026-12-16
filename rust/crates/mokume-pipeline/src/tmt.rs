@@ -418,7 +418,7 @@ mod tests {
         config.irs.reference_samples = Some(vec!["ref".to_owned()]);
         config.irs.plex_column = plex_column.map(ToOwned::to_owned);
         config.tmt.row_merge = TmtRowMerge::BestRow;
-        let mut state = FeatureToProteinState::new(&config, Some(&sdrf), Some(&raw), None)?;
+        let mut state = FeatureToProteinState::new(&config, Some(&sdrf), Some(&raw), None, false)?;
         let plexes =
             TmtPlexes::for_aggregation(&state.aggregation, Some(&sdrf), Some(&raw), plex_column)?;
         let mut processor = TmtRowProcessor::new(&config.tmt, plexes, None)?;

@@ -89,12 +89,17 @@ use an MSstats feature table.
 
 With `--sdrf`, the SDRF `source name` column defines the samples. All runs
 (`comment[data file]`) that carry the same source name are combined into one
-sample, which is how technical replicates and fractions are meant to be
-combined: their features are pooled before sample-level normalization and
-protein quantification, so the output has one column for that sample. For
-Median, Abd, TopN and peptide count, the highest intensity of each peptidoform
-and charge across the sample's runs is kept and these values are summed into
-the canonical peptide before the protein value is computed.
+sample, so the output has one column for that sample. Sum, Median, Abd, TopN,
+peptide count, MaxLFQ, DirectLFQ, and piBAQ keep the highest intensity of each
+peptidoform and charge within each technical replicate. This includes runs from
+different fractions and repeated files for the same fraction. The intensity
+for the sample is the arithmetic mean of the maxima from the replicates that
+measured the ion. Runs without a `comment[technical replicate]` value form one
+replicate. With `--run`, Mokume reads technical replicate numbers from the QPX
+run view. The sample-level peptide exports use the same ion merge. With
+`--tmt-row-merge best-row`, each plex keeps one row per peptidoform and charge
+before this merge, so a plex measured in several technical replicates
+contributes only the replicate whose row has the highest reporter sum.
 
 Sample-level normalization (such as the global median) and the cross-sample
 methods (MaxLFQ, DirectLFQ) use every sample, so merging runs into one sample
@@ -204,6 +209,44 @@ created only from a peptide row, so it always has at least one peptide and
 two peptides per cell, the default of earlier releases. piBAQ rejects the
 option.
 
+## Shared Peptides
+
+A search engine marks a feature row as shared (`unique = false`) when its
+peptide maps to more than one protein; a row without a `unique` value counts
+as shared when it lists more than one accession. By default these rows are
+dropped, so a protein group is quantified from its unique peptides only. Pass
+`--shared-peptides razor` to count each shared row for the protein group
+written in that row, as MaxQuant's "unique + razor" setting does:
+
+```bash
+mokume quantify features2proteins \
+    -p features.parquet -o proteins.csv -s experiment.sdrf.tsv \
+    --quant-method maxlfq --shared-peptides razor
+```
+
+Mokume uses the row's group as written and does not reassign shared peptides.
+DIA-NN writes the group that its protein inference assigned the precursor to,
+so each shared peptide counts for one group. A producer that lists every
+protein a peptide maps to makes the row a group of its own (for example
+`A;B`, next to the groups `A` and `B`); Ratio, which names a unique row by
+its first accession, does the same for these rows. Rows that name neither a
+protein group nor an anchor protein belong to no group and are dropped either
+way. With `razor`, `--min-unique`
+counts the kept shared peptides too, and the median normalization pre-pass
+includes them. piBAQ allocates shared peptides itself (`--pibaq-shared`) and
+`spectral-count` reads PSMs, so both reject the option. MSstats input has no
+shared flag of its own, so it rejects `razor`.
+`features2peptides --keep-shared-peptides` admits the same shared rows.
+
+Keep the default unless the coverage matters more, for example when a search
+against several related proteomes of one organism marks most peptides as
+shared. A shared peptide carries the signal of every protein it maps to, so it
+misleads when those proteins change differently. On 15 DIA-NN spike-in
+datasets, `razor` reported 1–2% more protein groups and left the fold changes
+of the groups that `drop` also reports about unchanged, but the added groups
+were called false positives two to seven times as often as those groups, and
+peptides shared between species did the most harm.
+
 ## Protein FDR Filter
 
 QPX feature tables are not always filtered at the same protein FDR: DIA-NN
@@ -283,8 +326,9 @@ Identified features weigh 1. MaxLFQ weights the log ratio of each species that
 a sample pair shares by the product of its two measurements' weights, and takes
 the weighted median as the pair ratio (the midpoint when half the total weight
 falls exactly between two ratios). Within one sample, biological replicate and
-condition, a species measured more than once keeps its largest intensity and its
-largest weight, which can come from different features. Equal weights reproduce the unweighted result exactly; the summed-intensity ratio that `--stabilize` blends in stays
+condition, a species measured more than once keeps its largest weight, while its
+intensity merges as described in [Runs and samples](#runs-and-samples); the two
+can come from different features. Equal weights reproduce the unweighted result exactly; the summed-intensity ratio that `--stabilize` blends in stays
 unweighted. `top<N>` takes a protein's identified peptides before its
 transferred ones, the most intense first within each group; a peptide counts as
 identified when any of its charge states or modified forms is. The option reads
@@ -430,6 +474,10 @@ mokume quantify features2proteins \
     Ratio quantification handles cross-plex normalization inherently via
     per-plex reference division. Combining it with `--irs` is rejected.
 
+With `--ratio-fraction-merge max`, Mokume takes the maximum per technical
+replicate and averages the measured replicates before calculating ratios.
+The default `mean` averages the positive measurements directly.
+
 ## Ratio Quantification for SILAC
 
 A SILAC run is a plex of two or three channels. Ratio quantification gives each
@@ -469,8 +517,8 @@ mokume quantify features2proteins \
   them, and each peptide takes the median of its plex ratios, so every
   experiment counts once. This covers a label swap that keeps the same names in
   both experiments and a reference with one name in every experiment, such as a
-  super-SILAC mix. Within a plex, the fractions of a channel are merged before
-  the ratio (`--ratio-fraction-merge`).
+  super-SILAC mix. Within a plex, the runs of a sample are merged before the
+  ratio (`--ratio-fraction-merge`).
 - `--ratio-normalization median` subtracts the median peptide log2 ratio of
   each sample in each plex, which removes the mixing error of the run (the same
   assumption as MaxQuant's normalized ratios: most proteins do not change).

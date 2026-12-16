@@ -2,7 +2,7 @@ use mokume_core::{
     BatchCorrectionConfig, DifferentialExpressionConfig, DirectLfqConfig, FeatureToProteinsConfig,
     FilterConfig, ImputationConfig, InputConfig, IrsConfig, MaxLfqConfig, MokumeError,
     NormalizationConfig, OutputConfig, OutputFormat, QuantMethod, RatioConfig, RuntimeConfig,
-    TmtConfig, TmtRowMerge, TransferredFeatures,
+    SharedPeptides, TmtConfig, TmtRowMerge, TransferredFeatures,
 };
 
 mod differential_expression;
@@ -79,6 +79,7 @@ fn resolve_quantification(
     validate_input_for_quantification(args, method)?;
     validate_protein_fdr_request(args, method)?;
     validate_transferred_features_request(args, method)?;
+    validate_shared_peptides_request(args, method)?;
     validate_method_requirements(args, method)?;
     let manages_normalization = matches!(
         method,
@@ -214,6 +215,41 @@ fn validate_transferred_features_request(
         ));
     }
     Ok(())
+}
+
+/// `--shared-peptides` reads the QPX `unique` flag. piBAQ allocates shared
+/// peptides itself and spectral-count reads PSMs. MSstats input derives the
+/// flag from the protein lists, so with `razor` a peptide listed under several
+/// groups would count for each of them.
+fn validate_shared_peptides_request(
+    args: &Features2ProteinsArgs,
+    method: QuantMethod,
+) -> mokume_core::Result<()> {
+    if args.shared_peptides.is_some()
+        && matches!(method, QuantMethod::Pibaq | QuantMethod::SpectralCount)
+    {
+        return Err(invalid_input(
+            "--shared-peptides does not apply to pibaq, which allocates shared peptides itself (--pibaq-shared), or to spectral-count",
+        ));
+    }
+    if shared_peptides(args) == SharedPeptides::Razor && args.msstats.is_some() {
+        return Err(invalid_input(
+            "--shared-peptides razor requires QPX --parquet feature input",
+        ));
+    }
+    Ok(())
+}
+
+fn shared_peptides(args: &Features2ProteinsArgs) -> SharedPeptides {
+    if args
+        .shared_peptides
+        .as_deref()
+        .is_some_and(|mode| mode.eq_ignore_ascii_case("razor"))
+    {
+        SharedPeptides::Razor
+    } else {
+        SharedPeptides::Drop
+    }
 }
 
 /// Inputs, outputs, and FASTA options that only some quantification methods use.
@@ -462,6 +498,7 @@ fn build_config(
         coverage_threshold: args.coverage_threshold,
         sample_correlation_threshold: args.min_sample_correlation,
         protein_fdr_threshold: args.filter_protein_fdr,
+        shared_peptides: shared_peptides(args),
         ratio: resolved.ratio,
         imputation: resolved.imputation,
         differential_expression: resolved.differential_expression,

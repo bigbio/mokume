@@ -5,6 +5,7 @@ use crate::aggregation::{
     AggregationMeasurement, RatioAggregation, RatioFractionMerge, RatioNormalization,
 };
 use crate::plex::RunPlexes;
+use crate::technical_replicates::TechnicalReplicate;
 
 mod cases {
     use super::*;
@@ -19,6 +20,7 @@ mod cases {
     ) -> RatioAggregation {
         RatioAggregation {
             records: Vec::new(),
+            replicate_maxima: Default::default(),
             sample_names: HashMap::new(),
             reference_samples: HashSet::from([("ref".to_owned(), 0)]),
             reference_source: "the test".to_owned(),
@@ -81,21 +83,33 @@ mod cases {
     /// `run.raw` for a name without one.
     fn push_psm(
         ratio: &mut RatioAggregation,
-        (sample, sample_name): (u32, &str),
-        (protein, peptide): (u32, u32),
+        sample: (u32, &str),
+        ids: (u32, u32),
         intensity: f64,
     ) {
-        let (data_file, label) = match sample_name.split_once('_') {
+        push_replicate_psm(ratio, sample, ids, None, intensity);
+    }
+
+    /// Push one PSM measured in a technical replicate of `sample`, in the
+    /// data file named by the sample's run prefix as for [`push_psm`].
+    fn push_replicate_psm(
+        ratio: &mut RatioAggregation,
+        sample: (u32, &str),
+        ids: (u32, u32),
+        replicate: Option<TechnicalReplicate>,
+        intensity: f64,
+    ) {
+        let (sample, sample_name) = sample;
+        let (data_file, label) = match sample_name.split_once("_") {
             Some((run, "L")) => (format!("{run}.raw"), "SILAC light"),
             Some((run, "H")) => (format!("{run}.raw"), "SILAC heavy"),
             _ => ("run.raw".to_owned(), sample_name),
         };
-        push_channel(
-            ratio,
-            (sample, sample_name, &data_file, label),
-            (protein, peptide),
-            intensity,
-        );
+        let channel = (sample, sample_name, data_file.as_str(), label);
+        ratio.push(AggregationMeasurement {
+            replicate,
+            ..channel_measurement(channel, ids, intensity)
+        });
     }
 
     /// Push one PSM of `peptide` of `protein`, measured in `sample` in
@@ -106,9 +120,18 @@ mod cases {
         ids: (u32, u32),
         intensity: f64,
     ) {
+        ratio.push(channel_measurement(channel, ids, intensity));
+    }
+
+    /// One PSM of `peptide` of `protein` without a technical replicate.
+    fn channel_measurement<'a>(
+        channel: (u32, &'a str, &'a str, &'a str),
+        ids: (u32, u32),
+        intensity: f64,
+    ) -> AggregationMeasurement<'a> {
         let (sample, sample_name, data_file, label) = channel;
         let (protein, peptide) = ids;
-        ratio.push(AggregationMeasurement {
+        AggregationMeasurement {
             protein: ProteinId(protein),
             sample: SampleId(sample),
             peptide: PeptideId(peptide),
@@ -121,9 +144,31 @@ mod cases {
             label: Some(label),
             charge: 2,
             transferred: false,
+            replicate: None,
             // The channels of one PSM share its source row.
             row: u64::from(peptide),
-        });
+        }
+    }
+
+    #[test]
+    fn ratio_max_averages_the_maxima_of_technical_replicates()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut ratio = ratio_in_one_plex(RatioNormalization::None, 1);
+        ratio.fraction_merge = RatioFractionMerge::Max;
+        push_psm(&mut ratio, (0, "ref"), (0, 0), 100.0);
+        // Replicate 1 keeps 300 of its two fractions and replicate 2 has 500;
+        // replicate 3 has no positive intensity and is not averaged.
+        for (index, intensity) in [(0, 100.0), (0, 300.0), (1, 500.0), (2, 0.0)] {
+            let replicate = Some(TechnicalReplicate { index, count: 3 });
+            push_replicate_psm(&mut ratio, (1, "case"), (0, 0), replicate, intensity);
+        }
+        let case = CellKey {
+            protein: ProteinId(0),
+            sample: SampleId(1),
+        };
+        // log2(mean(300, 500) / 100)
+        assert_eq!(ratio.finalize()?.get(&case).copied(), Some(2.0));
+        Ok(())
     }
 
     #[test]
@@ -476,6 +521,39 @@ mod cases {
         let expected = (2.0_f64.log2() + 9.0_f64.log2()) / 2.0;
         let value = protein_ratio(&ratio.finalize()?, 0);
         assert!((value - expected).abs() < 1e-12, "{value}");
+        Ok(())
+    }
+
+    #[test]
+    fn ratio_max_averages_technical_replicates_within_each_plex()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let sdrf = concat!(
+            "source name\tcomment[data file]\tcomment[label]\n",
+            "case\tfwd.raw\tSILAC heavy\n",
+            "control\tfwd.raw\tSILAC light\n",
+            "case\trev.raw\tSILAC light\n",
+            "control\trev.raw\tSILAC heavy\n",
+        );
+        let mut ratio = ratio_over(sdrf, None, "control")?;
+        ratio.fraction_merge = RatioFractionMerge::Max;
+        for (file, case_label, control_label, replicates) in [
+            ("fwd.raw", "SILAC heavy", "SILAC light", [200.0, 600.0]),
+            ("rev.raw", "SILAC light", "SILAC heavy", [800.0, 800.0]),
+        ] {
+            for (index, case) in (0..).zip(replicates) {
+                let replicate = Some(TechnicalReplicate { index, count: 2 });
+                let channel = (0, "case", file, case_label);
+                let measurement = channel_measurement(channel, (0, 0), case);
+                ratio.push(AggregationMeasurement {
+                    replicate,
+                    ..measurement
+                });
+            }
+            let channel = (1, "control", file, control_label);
+            push_channel(&mut ratio, channel, (0, 0), 100.0);
+        }
+        // log2 4 in fwd and log2 8 in rev: each plex averages its own replicates.
+        assert_eq!(protein_ratio(&ratio.finalize()?, 0), 2.5);
         Ok(())
     }
 

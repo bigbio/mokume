@@ -101,6 +101,15 @@ peptides (default: 0, no filtering; 1 keeps the same cells as 0)"
     )]
     transferred_weight: Option<f64>,
 
+    #[arg(
+        long = "shared-peptides",
+        value_name = "MODE",
+        value_parser = ["drop", "razor"],
+        ignore_case = true,
+        help = "Feature rows marked shared (unique = false): drop them, or count each for the protein group in its own row (razor); not for pibaq or spectral-count; razor requires QPX --parquet input [default: drop]"
+    )]
+    shared_peptides: Option<String>,
+
     #[arg(long = "keep-contaminants", help = "Decoys are always removed")]
     keep_contaminants: bool,
 

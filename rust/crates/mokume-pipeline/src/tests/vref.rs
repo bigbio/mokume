@@ -27,6 +27,7 @@ mod cases {
                     label: None,
                     charge: 2,
                     transferred: false,
+                    replicate: None,
                     row,
                 });
             }
@@ -123,6 +124,7 @@ mod cases {
             label: None,
             charge: 2,
             transferred: false,
+            replicate: None,
             row,
         }
     }
@@ -190,6 +192,7 @@ mod cases {
                 label: None,
                 charge: 2,
                 transferred: false,
+                replicate: None,
                 row: 1,
             });
         }

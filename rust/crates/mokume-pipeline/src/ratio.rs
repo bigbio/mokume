@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use crate::aggregation::{
     AggregationMeasurement, RatioAggregation, RatioFractionMerge, RatioNormalization, RatioPsm,
+    RatioPsmKey,
 };
 use crate::plex::{RunPlexes, derive_run_plexes};
 use crate::state::CellKey;
@@ -35,6 +36,7 @@ impl RatioAggregation {
             resolve_ratio_reference_samples(sdrf, raw_sdrf, &config.irs, &plexes)?;
         Ok(Self {
             records: Vec::new(),
+            replicate_maxima: Default::default(),
             sample_names: HashMap::new(),
             reference_samples,
             reference_source,
@@ -65,14 +67,24 @@ impl RatioAggregation {
             return;
         };
         self.measured.insert((measurement.sample, plex));
-        self.records.push(RatioPsm {
+        let record = RatioPsm {
             protein: measurement.protein,
             peptide: measurement.peptide,
             charge: measurement.charge,
             sample: measurement.sample,
             plex,
             intensity: measurement.intensity,
-        });
+        };
+        if self.fraction_merge == RatioFractionMerge::Max
+            && let Some(replicate) = measurement.replicate
+        {
+            if usable_ratio_intensity(record.intensity) {
+                self.replicate_maxima
+                    .push(record.key(), replicate, [record.intensity]);
+            }
+        } else {
+            self.records.push(record);
+        }
     }
 
     fn plex_of(&mut self, data_file: &str, label: &str) -> Option<u32> {
@@ -149,7 +161,12 @@ impl RatioAggregation {
     /// plex ratios, so each plex counts once.
     fn settle(&mut self, references: &HashSet<(SampleId, u32)>) {
         let records = std::mem::take(&mut self.records);
-        let averaged = average_ratio_fractions(&records, self.fraction_merge);
+        let mut averaged = average_ratio_fractions(&records, self.fraction_merge);
+        averaged.extend(self.replicate_maxima.take_means().map(
+            |((protein, peptide, charge, sample, plex), [intensity])| {
+                (protein, peptide, charge, sample, plex, intensity)
+            },
+        ));
         let reference_intensity = ratio_reference_intensities(&averaged, references);
         let mut plex_ratios =
             ratio_peptide_log2_ratios(&averaged, references, &reference_intensity)
@@ -173,6 +190,18 @@ impl RatioAggregation {
                 median_finite(&mut ratios).map(|ratio| (key, ratio))
             }),
         );
+    }
+}
+
+impl RatioPsm {
+    fn key(&self) -> RatioPsmKey {
+        (
+            self.protein,
+            self.peptide,
+            self.charge,
+            self.sample,
+            self.plex,
+        )
     }
 }
 
@@ -531,16 +560,10 @@ fn average_ratio_fractions(
     records: &[RatioPsm],
     fraction_merge: RatioFractionMerge,
 ) -> Vec<RatioMeasurement> {
-    let mut grouped = HashMap::<(ProteinId, PeptideId, i32, SampleId, u32), Vec<f64>>::new();
+    let mut grouped = HashMap::<RatioPsmKey, Vec<f64>>::new();
     for record in records {
         grouped
-            .entry((
-                record.protein,
-                record.peptide,
-                record.charge,
-                record.sample,
-                record.plex,
-            ))
+            .entry(record.key())
             .or_default()
             .push(record.intensity);
     }
@@ -554,7 +577,7 @@ fn average_ratio_fractions(
 }
 
 fn merge_ratio_values(mut values: Vec<f64>, fraction_merge: RatioFractionMerge) -> Option<f64> {
-    values.retain(|value| value.is_finite() && *value > 0.0);
+    values.retain(|&value| usable_ratio_intensity(value));
     if values.is_empty() {
         return None;
     }
@@ -562,6 +585,10 @@ fn merge_ratio_values(mut values: Vec<f64>, fraction_merge: RatioFractionMerge) 
         RatioFractionMerge::Mean => Some(values.iter().sum::<f64>() / values.len() as f64),
         RatioFractionMerge::Max => values.into_iter().max_by(f64::total_cmp),
     }
+}
+
+fn usable_ratio_intensity(value: f64) -> bool {
+    value.is_finite() && value > 0.0
 }
 
 fn ratio_reference_intensities(

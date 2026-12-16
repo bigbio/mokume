@@ -24,7 +24,7 @@ use crate::qpx::{list_row_values, optional_f64_value, optional_i32_value, option
 /// Score holding the local false localization rate of a candidate placement.
 pub const LOCAL_FLR_SCORE: &str = "onsite_lucxor_local_flr";
 
-/// Sites per PSM above this value share the top multiplicity class ("3+").
+/// Sites of one modification per PSM above this value share the top multiplicity class ("3+").
 pub const MAX_MULTIPLICITY: u8 = 3;
 
 const COLUMNS: &[&str] = &[
@@ -46,7 +46,7 @@ pub struct LocalizedSite {
     pub position: u32,
     /// Modification accession, e.g. `UNIMOD:21`.
     pub modification: String,
-    /// Number of kept sites on the PSM, capped at [`MAX_MULTIPLICITY`].
+    /// Number of kept sites of the same modification on the PSM, capped at [`MAX_MULTIPLICITY`].
     pub multiplicity: u8,
 }
 
@@ -70,7 +70,8 @@ pub struct LocalizationCounts {
 /// A PSM is kept when every assigned candidate of a requested modification either
 /// has no [`LOCAL_FLR_SCORE`] (only one placement was possible) or one at most
 /// `max_local_flr`. Sites are placed on the anchor protein at the first occurrence
-/// of the peptide sequence; candidate position 0 (N-terminus) maps to the first
+/// of the peptide sequence, with I and L treated as equal, and take their residue
+/// from the protein sequence; candidate position 0 (N-terminus) maps to the first
 /// residue and a position past the last residue (C-terminus) to the last one.
 ///
 /// A requested modification that appears in no candidate of any file is an error.
@@ -114,12 +115,18 @@ pub fn read_localized_sites(
 }
 
 struct SiteReader<'a> {
-    proteins: HashMap<String, String>,
+    proteins: HashMap<String, Protein>,
     modifications: &'a [String],
     max_local_flr: f64,
     sites: Vec<LocalizedSite>,
     counts: LocalizationCounts,
     seen: HashSet<String>,
+}
+
+/// A FASTA protein and its copy with I merged into L, for matching peptides.
+struct Protein {
+    sequence: String,
+    merged: String,
 }
 
 struct Candidate {
@@ -243,9 +250,10 @@ impl SiteReader<'_> {
     ) -> Result<()> {
         let protein_accession = anchor.map(parse_protein_accession);
         let protein = protein_accession.and_then(|accession| self.proteins.get(accession));
+        let peptide = merge_isoleucine(sequence);
         let start = protein
-            .filter(|_| !sequence.is_empty())
-            .and_then(|protein| protein.find(sequence));
+            .filter(|_| !peptide.is_empty())
+            .and_then(|protein| protein.merged.find(&peptide));
         let (Some(protein_accession), Some(protein), Some(start)) =
             (protein_accession, protein, start)
         else {
@@ -253,19 +261,21 @@ impl SiteReader<'_> {
             return Ok(());
         };
         if protein
+            .merged
             .get(start + 1..)
-            .is_some_and(|rest| rest.contains(sequence))
+            .is_some_and(|rest| rest.contains(&peptide))
         {
             self.counts.repeated_peptide += 1;
         }
-        let residues = sequence.as_bytes();
-        let last = residues.len() - 1;
+        let residues = protein.sequence.as_bytes();
+        let last = peptide.len() - 1;
         let mut placed = BTreeSet::new();
         for candidate in kept {
-            let index = usize::try_from(candidate.position.max(1) - 1)
-                .unwrap_or(0)
-                .min(last);
-            let position = u32::try_from(start + index + 1).map_err(|_| {
+            let index = start
+                + usize::try_from(candidate.position.max(1) - 1)
+                    .unwrap_or(0)
+                    .min(last);
+            let position = u32::try_from(index + 1).map_err(|_| {
                 invalid_input(format!(
                     "protein position overflows u32 in `{protein_accession}`"
                 ))
@@ -273,22 +283,27 @@ impl SiteReader<'_> {
             let modification = candidate.accession.clone().unwrap_or_default();
             placed.insert((position, char::from(residues[index]), modification));
         }
-        let multiplicity = u8::try_from(placed.len())
-            .unwrap_or(u8::MAX)
-            .min(MAX_MULTIPLICITY);
-        self.sites
-            .extend(
-                placed
-                    .into_iter()
-                    .map(|(position, residue, modification)| LocalizedSite {
-                        feature_id,
-                        protein: protein_accession.to_owned(),
-                        residue,
-                        position,
-                        modification,
-                        multiplicity,
-                    }),
-            );
+        let mut per_modification = HashMap::<&str, usize>::new();
+        for (_, _, modification) in &placed {
+            *per_modification.entry(modification.as_str()).or_default() += 1;
+        }
+        let multiplicity = |modification: &str| {
+            u8::try_from(per_modification.get(modification).copied().unwrap_or(0))
+                .unwrap_or(u8::MAX)
+                .min(MAX_MULTIPLICITY)
+        };
+        let sites = placed
+            .iter()
+            .map(|(position, residue, modification)| LocalizedSite {
+                feature_id,
+                protein: protein_accession.to_owned(),
+                residue: *residue,
+                position: *position,
+                modification: modification.clone(),
+                multiplicity: multiplicity(modification),
+            })
+            .collect::<Vec<_>>();
+        self.sites.extend(sites);
         Ok(())
     }
 
@@ -354,7 +369,7 @@ fn local_flr(scores: &dyn Array, index: usize) -> Result<Option<f64>> {
 
 /// Protein sequences keyed by accession (first header token, `sp|ACC|NAME` -> `ACC`).
 /// The first entry of a repeated accession wins.
-fn read_fasta(path: &Path) -> Result<HashMap<String, String>> {
+fn read_fasta(path: &Path) -> Result<HashMap<String, Protein>> {
     let io_error = |source: std::io::Error| MokumeError::Io {
         path: path.to_path_buf(),
         source,
@@ -372,7 +387,9 @@ fn read_fasta(path: &Path) -> Result<HashMap<String, String>> {
         let line = line.trim();
         if let Some(header) = line.strip_prefix('>') {
             if let Some((accession, sequence)) = current.take() {
-                proteins.entry(accession).or_insert(sequence);
+                proteins
+                .entry(accession)
+                .or_insert_with(|| Protein::new(sequence));
             }
             let identifier = header.split_whitespace().next().unwrap_or_default();
             current = Some((
@@ -384,9 +401,23 @@ fn read_fasta(path: &Path) -> Result<HashMap<String, String>> {
         }
     }
     if let Some((accession, sequence)) = current {
-        proteins.entry(accession).or_insert(sequence);
+        proteins
+                .entry(accession)
+                .or_insert_with(|| Protein::new(sequence));
     }
     Ok(proteins)
+}
+
+impl Protein {
+    fn new(sequence: String) -> Self {
+        let merged = merge_isoleucine(&sequence);
+        Self { sequence, merged }
+    }
+}
+
+/// The sequence with every I written as L (the two residues have the same mass).
+fn merge_isoleucine(sequence: &str) -> String {
+    sequence.replace('I', "L")
 }
 
 fn required_column<'a>(batch: &'a RecordBatch, name: &str) -> Result<&'a dyn Array> {

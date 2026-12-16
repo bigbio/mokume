@@ -38,10 +38,11 @@ pub enum GroupSpecificity {
     ByPepmap,
     /// The converter writes no pepmap, so the group decides: unique to it.
     WithoutPepmap,
-    /// The pepmap maps the peptide to a protein of another group.
+    /// The pepmap maps the peptide to a protein of another group, which may be
+    /// a member of its own group that another group also lists.
     Shared,
-    /// The list shares a member with another list of the file, so it is not
-    /// one protein group.
+    /// Without a mapping, the group shares a member with another group of the
+    /// file, so the group cannot tell whether the peptide is in both.
     NotOneGroup,
     /// No pepmap maps the peptide to its group, though its converter records
     /// the mapping there: `unique` is kept.
@@ -116,31 +117,31 @@ impl GroupSpecificPeptides {
         if members.len() < 2 {
             return GroupSpecificity::Unchanged;
         }
-        if groups.overlaps_another_list(&feature.protein_accessions) {
-            return GroupSpecificity::NotOneGroup;
-        }
-        // A mapping without a member of the group says nothing about it.
+        // Groups may overlap (DIA-NN without protein inference reports `A` and
+        // `A;B`), so a member counts as in another group when another list has
+        // it; a protein in no list of the file is in no other group.
+        let in_another_group = |accession: &str| {
+            groups.lists_with(accession) > usize::from(members.contains(accession))
+        };
         let mapped = self
             .pepmap
             .as_ref()
             .and_then(|pepmap| pepmap.get(&feature.sequence))
-            .filter(|mapped| {
-                mapped
-                    .iter()
-                    .any(|accession| members.contains(accession.as_str()))
-            });
-        let specificity = match mapped {
-            // A mapped protein in no list of the file is in no other group.
-            Some(mapped)
-                if mapped.iter().all(|accession| {
-                    members.contains(accession.as_str()) || !groups.is_grouped(accession)
-                }) =>
-            {
-                GroupSpecificity::ByPepmap
-            }
-            Some(_) => return GroupSpecificity::Shared,
-            None if self.group_decides => GroupSpecificity::WithoutPepmap,
-            None => return GroupSpecificity::NoMapping,
+            .map_or(&[][..], Vec::as_slice);
+        let specificity = if mapped.iter().any(|accession| in_another_group(accession)) {
+            return GroupSpecificity::Shared;
+        } else if mapped
+            .iter()
+            .any(|accession| members.contains(accession.as_str()))
+        {
+            GroupSpecificity::ByPepmap
+        } else if !self.group_decides {
+            // A mapping without a member of the group says nothing about it.
+            return GroupSpecificity::NoMapping;
+        } else if members.iter().any(|member| in_another_group(member)) {
+            return GroupSpecificity::NotOneGroup;
+        } else {
+            GroupSpecificity::WithoutPepmap
         };
         feature.unique = Some(true);
         specificity
@@ -226,12 +227,18 @@ fn sibling_pepmap(feature: &Path) -> Option<PathBuf> {
 fn read_pepmap(path: &Path) -> Result<HashMap<String, Vec<String>>> {
     let builder = ParquetRecordBatchReaderBuilder::try_new(open_file(path)?)
         .map_err(|error| read_error(path, &error))?;
-    let roots = ["sequence", "pg_accessions"]
-        .map(|name| builder.schema().index_of(name))
-        .into_iter()
-        .collect::<std::result::Result<Vec<_>, _>>()
+    // `pg_accessions` is optional in a pepmap; without it no peptide is mapped.
+    let Ok(protein_root) = builder.schema().index_of("pg_accessions") else {
+        return Ok(HashMap::new());
+    };
+    let sequence_root = builder
+        .schema()
+        .index_of("sequence")
         .map_err(|error| read_error(path, &error))?;
-    let projection = ProjectionMask::roots(builder.parquet_schema(), roots);
+    let projection = ProjectionMask::roots(builder.parquet_schema(), [sequence_root, protein_root]);
+    // The projection keeps the file's column order.
+    let protein_column = usize::from(sequence_root < protein_root);
+    let sequence_column = 1 - protein_column;
     let reader = builder
         .with_projection(projection)
         .build()
@@ -239,13 +246,7 @@ fn read_pepmap(path: &Path) -> Result<HashMap<String, Vec<String>>> {
     let mut mapped = HashMap::<String, Vec<String>>::new();
     for batch in reader {
         let batch = batch.map_err(|error| read_error(path, &error))?;
-        // The projection keeps the file's column order, so look columns up by name.
-        let column = |name: &str| {
-            batch
-                .column_by_name(name)
-                .ok_or_else(|| read_error(path, &format!("no `{name}` column")))
-        };
-        let (sequences, proteins) = (column("sequence")?, column("pg_accessions")?);
+        let (sequences, proteins) = (batch.column(sequence_column), batch.column(protein_column));
         for row in 0..batch.num_rows() {
             let accessions = list_string_values(
                 proteins.as_ref(),
@@ -518,6 +519,7 @@ mod tests {
             ("UNGROUPED", &["A", "X"]),
             ("SHARED", &["A"]),
             ("SHARED", &["C"]),
+            ("OTHER", &["C"]),
             ("ELSEWHERE", &["X"]),
             ("UNMAPPED", &[]),
         ];
@@ -527,6 +529,7 @@ mod tests {
             ("INGROUP", GroupSpecificity::ByPepmap, true),
             ("UNGROUPED", GroupSpecificity::ByPepmap, true),
             ("SHARED", GroupSpecificity::Shared, false),
+            ("OTHER", GroupSpecificity::Shared, false),
             ("ELSEWHERE", GroupSpecificity::NoMapping, false),
             ("UNMAPPED", GroupSpecificity::NoMapping, false),
             ("ABSENT", GroupSpecificity::NoMapping, false),
@@ -540,23 +543,63 @@ mod tests {
     }
 
     #[test]
-    fn a_list_that_overlaps_another_list_is_not_one_group() {
-        // Leading proteins of two groups, as MaxQuant without proteinGroups.txt.
-        let (_dir, path) = dataset_with(
-            &footer("openms-consensus"),
-            &[&["A", "B"], &["A"], &["B"]],
-            None,
-        );
+    fn a_pepmap_decides_before_the_converter_does() {
+        let pepmap: PepmapRows<'_> = &[("OTHER", &["C"]), ("ELSEWHERE", &["X"])];
+        let (_dir, path) = dataset(&footer("openms-consensus"), Some(pepmap));
+        for (sequence, expected, unique) in [
+            ("OTHER", GroupSpecificity::Shared, false),
+            ("ELSEWHERE", GroupSpecificity::WithoutPepmap, true),
+            ("ABSENT", GroupSpecificity::WithoutPepmap, true),
+        ] {
+            assert_eq!(
+                decide(&path, sequence),
+                (expected, Some(unique)),
+                "{sequence}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_member_another_group_lists_is_in_another_group() {
+        // DIA-NN without protein inference reports `A` and `A;B`.
+        let groups: &[&[&str]] = &[&["A", "B"], &["A"]];
+        let (_dir, path) = dataset_with(&footer("openms-consensus"), groups, None);
         assert_eq!(
             decide(&path, "SEQ"),
             (GroupSpecificity::NotOneGroup, Some(false))
+        );
+        let pepmap: PepmapRows<'_> = &[("BOTH", &["A", "B"]), ("ONLY_B", &["B"])];
+        let (_dir, path) = dataset_with(&footer("diann"), groups, Some(pepmap));
+        assert_eq!(
+            decide(&path, "BOTH"),
+            (GroupSpecificity::Shared, Some(false))
+        );
+        assert_eq!(
+            decide(&path, "ONLY_B"),
+            (GroupSpecificity::ByPepmap, Some(true))
+        );
+    }
+
+    #[test]
+    fn a_pepmap_without_protein_accessions_maps_no_peptide() {
+        let (dir, path) = dataset(&footer("maxquant"), None);
+        let sequences: ArrayRef = Arc::new(StringArray::from(vec!["SEQ"]));
+        write(
+            &dir.path().join("ds.pepmap.parquet"),
+            vec![("sequence", sequences)],
+            &footer("maxquant"),
+        );
+        assert!(open(&path).0.pepmap_path().is_some());
+        assert_eq!(
+            decide(&path, "SEQ"),
+            (GroupSpecificity::NoMapping, Some(false))
         );
     }
 
     #[test]
     fn only_a_feature_file_name_has_a_sibling_pepmap() {
         let dir = tempfile::tempdir().unwrap();
-        for name in ["pepmap.parquet", "x.pepmap.parquet"] {
+        for name in ["pepmap.parquet", "x.pepmap.parquet", "xpepmap.parquet"] {
             File::create(dir.path().join(name)).unwrap();
         }
         assert_eq!(

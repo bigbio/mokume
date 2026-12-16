@@ -196,7 +196,9 @@ synchronous batches may reduce throughput. Use an external cgroup, scheduler,
 Windows Job Object, or container limit when a hard ceiling is required.
 
 Runtime pyOpenMS FASTA digestion for piBAQ occurs before the Rust pipeline
-starts, so it is not covered by `--memory`.
+starts, so it is not covered by `--memory`. The pepmap beside a QPX feature
+file (see [Unique Peptides](#unique-peptides)) is read whole, at about 300 MB
+per million peptide sequences, and counts toward the budget.
 
 ## Unique Peptides
 
@@ -213,21 +215,22 @@ the feature file (`<prefix>.pepmap.parquet` next to
 `<prefix>.feature.parquet`) maps it to the group and to no protein of another
 group in the file. It stays shared when:
 
-- its accession list shares a protein with another list in the file. Protein
-  groups do not overlap, so the list is not one group: a MaxQuant conversion
-  without `proteinGroups.txt` lists, for a peptide shared by several groups,
-  the leading protein of each;
 - the pepmap maps it to a protein of another group, as for a MaxQuant razor
-  peptide;
+  peptide. Groups may share proteins, as `A` and `A;B` of DIA-NN without
+  protein inference, so a protein of its own group counts when another group
+  lists it too. A MaxQuant conversion without `proteinGroups.txt` lists, for a
+  peptide shared by several groups, the leading protein of each; the peptide
+  stays shared when another list of the file holds one of them;
 - no pepmap maps it to its group. QPX 1.4.0 writes a pepmap for MaxQuant,
   DIA-NN, FragPipe and Proteome Discoverer; convert datasets of earlier
   releases again, since `qpxc migrate` adds none.
 
 The OpenMS consensusXML, Spectronaut, CDAP and quantms MSstats converters
 write no pepmap and mark every peptide of a multi-protein group
-`unique = false`; for their files a list that shares no protein with another
-list is enough. The log reports how many feature rows each rule kept or left
-shared. Other files and `--msstats` input use `unique` as written.
+`unique = false`; for their files a group that shares no protein with another
+group of the file is enough. The log reports how many feature rows each rule
+kept or left shared. Other files and `--msstats` input use `unique` as
+written.
 
 ## Minimum Unique Peptides Filter
 
@@ -244,8 +247,10 @@ option.
 
 A search engine marks a feature row as shared (`unique = false`) when its
 peptide maps to more than one protein; a row without a `unique` value counts
-as shared when it lists more than one accession. By default these rows are
-dropped, so a protein group is quantified from its unique peptides only. Pass
+as shared when it lists more than one accession. In QPX files a peptide
+unique to its multi-protein group is not shared (see
+[Unique Peptides](#unique-peptides)). By default shared rows are dropped, so a
+protein group is quantified from its unique peptides only. Pass
 `--shared-peptides razor` to count each shared row for the protein group
 written in that row, as MaxQuant's "unique + razor" setting does:
 

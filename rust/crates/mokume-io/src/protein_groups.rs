@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
 use std::path::Path;
 
@@ -13,13 +13,8 @@ use crate::qpx::{PROTEIN_GROUP_COLUMNS, PROTEIN_GROUP_FIELDS, list_string_values
 #[derive(Default, Clone)]
 pub struct ProteinGroupOrders {
     orders: HashMap<Vec<String>, Vec<String>>,
-    /// Member sets that share a member with another member set of the file.
-    /// Protein groups partition the proteins, so such a list is not one group:
-    /// a MaxQuant conversion without proteinGroups.txt lists, for a peptide
-    /// shared by several groups, the leading protein of each.
-    overlapping: HashSet<Vec<String>>,
-    /// Every member of the lists of the file.
-    members: HashSet<String>,
+    /// Member -> the number of distinct member sets of the file that have it.
+    lists: HashMap<String, usize>,
 }
 
 impl ProteinGroupOrders {
@@ -51,18 +46,9 @@ impl ProteinGroupOrders {
             .map_or_else(|| accessions.to_vec(), Clone::clone)
     }
 
-    /// Whether the stored list `accessions` shares a member with another
-    /// list of the file, so it is not one protein group.
-    pub fn overlaps_another_list(&self, accessions: &[String]) -> bool {
-        !self.overlapping.is_empty()
-            && self
-                .overlapping
-                .contains(&member_set(&distinct_members(accessions)))
-    }
-
-    /// Whether `accession` is a member of a list of the file.
-    pub fn is_grouped(&self, accession: &str) -> bool {
-        self.members.contains(accession.trim())
+    /// How many lists of the file, counted by member set, have `accession`.
+    pub fn lists_with(&self, accession: &str) -> usize {
+        self.lists.get(accession.trim()).copied().unwrap_or(0)
     }
 }
 
@@ -133,8 +119,10 @@ impl ObservedOrders {
     }
 
     fn finish(self) -> ProteinGroupOrders {
-        let overlapping = self.overlapping();
-        let members = self.orders.keys().flatten().cloned().collect();
+        let mut lists = HashMap::<String, usize>::new();
+        for member in self.orders.keys().flatten() {
+            *lists.entry(member.clone()).or_default() += 1;
+        }
         let orders = if self
             .raw_lists
             .iter()
@@ -147,23 +135,7 @@ impl ObservedOrders {
                 .map(|(raw, key)| (raw, self.orders[&key].1.clone()))
                 .collect()
         };
-        ProteinGroupOrders {
-            orders,
-            overlapping,
-            members,
-        }
-    }
-
-    fn overlapping(&self) -> HashSet<Vec<String>> {
-        let mut lists = HashMap::<&str, usize>::new();
-        for member in self.orders.keys().flatten() {
-            *lists.entry(member.as_str()).or_default() += 1;
-        }
-        self.orders
-            .keys()
-            .filter(|key| key.iter().any(|member| lists[member.as_str()] > 1))
-            .cloned()
-            .collect()
+        ProteinGroupOrders { orders, lists }
     }
 }
 

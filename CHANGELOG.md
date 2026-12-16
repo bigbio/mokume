@@ -17,15 +17,16 @@ removed (see Removed).
   dropped every multi-protein group of these files when they quantify from
   unique peptides. A `unique = false` peptide of a multi-protein group now
   counts as unique to its group when the pepmap view beside the feature file
-  maps it to no protein of another group or, for converters that write no
-  pepmap (OpenMS consensusXML, Spectronaut, CDAP and quantms MSstats), when its
-  accession list shares no protein with another list of the file. MaxQuant,
+  maps it to its group and to no protein of another group, a protein of its
+  group included when another group lists it too, or, for converters that write
+  no pepmap (OpenMS consensusXML, Spectronaut, CDAP and quantms MSstats), when
+  its group shares no protein with another group of the file. MaxQuant,
   DIA-NN, FragPipe and Proteome Discoverer files without a pepmap keep
   `unique` as written. More groups are reported: 900 instead of 820 on
   PXD001819 MaxQuant and 786 instead of 762 on PXD036609 DIA-NN converted with
   QPX 1.4.0, and 838 instead of 824 on the quantms PXD070151 consensusXML
   converted with QPX 1.1.4. With run and sample normalization off the other
-  groups are unchanged; with the defaults they move by a median 0.1 to 0.9%
+  groups are unchanged; with the defaults they move by a median 0.06 to 0.9%
   (at most 2.5%) because the added peptides enter normalization. Other files
   and `--msstats` input are unchanged.
 - The unique-peptide filter (`--min-unique` in `features2proteins` and

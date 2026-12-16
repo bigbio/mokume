@@ -113,10 +113,10 @@ impl QpxFeatureFixes {
             no_mapping = self.no_mapping,
             "QPX feature rows of multi-protein groups with unique = false (unique marks one-protein groups only)"
         );
-        if self.no_mapping > 0 && pepmap.is_none() {
+        if self.no_mapping > 0 {
             warn!(
                 rows = self.no_mapping,
-                "QPX feature rows of multi-protein groups stay shared: no <prefix>.pepmap.parquet beside the feature file says which proteins their peptides map to (QPX 1.4.0 writes one for MaxQuant, DIA-NN, FragPipe and Proteome Discoverer)"
+                "QPX feature rows of multi-protein groups stay shared: no <prefix>.pepmap.parquet beside the feature file maps their peptides to their group (QPX 1.4.0 writes one for MaxQuant, DIA-NN, FragPipe and Proteome Discoverer)"
             );
         }
     }

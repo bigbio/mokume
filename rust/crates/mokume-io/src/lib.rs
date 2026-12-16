@@ -1,4 +1,5 @@
 pub mod feature_mapping;
+mod group_specificity;
 pub mod msstats;
 pub mod peptide_parquet;
 mod provenance;
@@ -10,6 +11,7 @@ pub use arrow::record_batch::RecordBatch;
 pub use feature_mapping::{
     QpxFeatureProteinGroup, QpxFeatureProteinGroupReader, flatten_feature_protein_groups,
 };
+pub use group_specificity::{GroupSpecificPeptides, GroupSpecificity};
 pub use msstats::MsstatsReader;
 pub use peptide_parquet::{
     PeptideParquetRow, RawPeptideRow, RawPeptideTable, read_peptide_parquet,

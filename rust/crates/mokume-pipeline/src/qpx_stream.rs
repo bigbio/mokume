@@ -3,8 +3,9 @@ use crate::{
     FeatureToProteinsConfig, InputConfig, IntoParallelIterator, MemoryPlan, MsstatsReader,
     NamedScoreFilterConfig, ParallelIterator, Path, ProteinGroupOrders, QpxFeatureRecord,
     QpxParquetReader, QpxScoreValue, Result, SdrfRawTable, SdrfTable, TransferredFeatures, info,
-    invalid_input, tmt,
+    invalid_input, tmt, warn,
 };
+use mokume_io::{GroupSpecificPeptides, GroupSpecificity};
 
 /// Streams QPX features through `consume`, overlapping the parallelizable
 /// decode + flatten work with the serial consumer.
@@ -47,14 +48,78 @@ where
         false,
         with_modifications,
     )?;
-    let groups = ProteinGroupOrders::from_path(parquet)?;
-    if groups.is_identity() {
-        return stream_qpx_reader(&mut reader, memory, score, &mut consume);
-    }
+    let mut fixes = QpxFeatureFixes::open(parquet)?;
     stream_qpx_reader(&mut reader, memory, score, &mut |mut feature| {
-        feature.protein_accessions = groups.resolve(&feature.protein_accessions);
+        fixes.apply(&mut feature);
         consume(feature)
-    })
+    })?;
+    fixes.log();
+    Ok(())
+}
+
+/// The per-file corrections a QPX feature gets before it reaches a consumer:
+/// group specificity (on the stored accessions), then the preferred member
+/// order of its protein group.
+struct QpxFeatureFixes {
+    groups: ProteinGroupOrders,
+    specificity: GroupSpecificPeptides,
+    by_pepmap: usize,
+    without_pepmap: usize,
+    shared: usize,
+    not_one_group: usize,
+    no_mapping: usize,
+}
+
+impl QpxFeatureFixes {
+    fn open(parquet: &Path) -> Result<Self> {
+        Ok(Self {
+            groups: ProteinGroupOrders::from_path(parquet)?,
+            specificity: GroupSpecificPeptides::from_path(parquet)?,
+            by_pepmap: 0,
+            without_pepmap: 0,
+            shared: 0,
+            not_one_group: 0,
+            no_mapping: 0,
+        })
+    }
+
+    fn apply(&mut self, feature: &mut QpxFeatureRecord) {
+        let rows = usize::from(feature.row_start);
+        match self.specificity.classify(feature, &self.groups) {
+            GroupSpecificity::Unchanged => {}
+            GroupSpecificity::ByPepmap => self.by_pepmap += rows,
+            GroupSpecificity::WithoutPepmap => self.without_pepmap += rows,
+            GroupSpecificity::Shared => self.shared += rows,
+            GroupSpecificity::NotOneGroup => self.not_one_group += rows,
+            GroupSpecificity::NoMapping => self.no_mapping += rows,
+        }
+        if !self.groups.is_identity() {
+            feature.protein_accessions = self.groups.resolve(&feature.protein_accessions);
+        }
+    }
+
+    fn log(&self) {
+        if !self.specificity.applies() {
+            return;
+        }
+        let pepmap = self.specificity.pepmap_path();
+        info!(
+            creator = self.specificity.creator().unwrap_or("none"),
+            pepmap = %pepmap.map_or_else(|| "none".to_owned(), |path| path.display().to_string()),
+            group_specific_by_pepmap = self.by_pepmap,
+            group_specific_without_pepmap = self.without_pepmap,
+            shared = self.shared,
+            not_one_group = self.not_one_group,
+            no_mapping = self.no_mapping,
+            "QPX feature rows of multi-protein groups with unique = false (unique marks one-protein groups only)"
+        );
+        if self.no_mapping > 0 {
+            warn!(
+                rows = self.no_mapping,
+                "QPX feature rows of multi-protein groups stay shared: no <prefix>.pepmap.parquet beside the feature file maps their peptides to their group (QPX 1.4.0 writes one for MaxQuant, DIA-NN, FragPipe and Proteome Discoverer)"
+            );
+        }
+    }
 }
 
 /// [`stream_qpx_features`] for quantification input: `TransferredFeatures::Drop`
@@ -81,21 +146,22 @@ where
         true,
         false,
     )?;
-    let groups = ProteinGroupOrders::from_path(parquet)?;
-    if !drop {
-        return stream_qpx_reader(&mut reader, memory, score, &mut |mut feature| {
-            if !groups.is_identity() {
-                feature.protein_accessions = groups.resolve(&feature.protein_accessions);
-            }
+    let mut fixes = QpxFeatureFixes::open(parquet)?;
+    if drop {
+        stream_direct_qpx_features(&mut reader, &mut fixes, memory, score, consume)?;
+    } else {
+        stream_qpx_reader(&mut reader, memory, score, &mut |mut feature| {
+            fixes.apply(&mut feature);
             consume(feature)
-        });
+        })?;
     }
-    stream_direct_qpx_features(&mut reader, &groups, memory, score, consume)
+    fixes.log();
+    Ok(())
 }
 
 fn stream_direct_qpx_features<F>(
     reader: &mut QpxParquetReader,
-    groups: &ProteinGroupOrders,
+    fixes: &mut QpxFeatureFixes,
     memory: &MemoryPlan,
     score: Option<&NamedScoreFilterConfig>,
     mut consume: F,
@@ -110,14 +176,12 @@ where
         memory,
         score,
         &mut |mut feature: QpxFeatureRecord| {
-            if !groups.is_identity() {
-                feature.protein_accessions = groups.resolve(&feature.protein_accessions);
-            }
             if feature.transferred {
                 dropped += 1;
                 return Ok(());
             }
             kept += 1;
+            fixes.apply(&mut feature);
             consume(feature)
         },
     )?;

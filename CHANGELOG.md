@@ -11,6 +11,24 @@ removed (see Removed).
 - Sample-level peptide exports and quantification methods that merge runs by
   maximum take the maximum ion intensity within each technical replicate.
   They average those maxima across the replicates that measured the ion.
+- QPX marks `unique` true only for a peptide of a one-protein group, in
+  feature files of specification 1.3 or later and in OpenMS consensusXML
+  conversions from QPX 1.1.4, so `features2proteins` and `features2peptides`
+  dropped every multi-protein group of these files when they quantify from
+  unique peptides. A `unique = false` peptide of a multi-protein group now
+  counts as unique to its group when the pepmap view beside the feature file
+  maps it to its group and to no protein of another group, a protein of its
+  group included when another group lists it too, or, for converters that write
+  no pepmap (OpenMS consensusXML, Spectronaut, CDAP and quantms MSstats), when
+  its group shares no protein with another group of the file. MaxQuant,
+  DIA-NN, FragPipe and Proteome Discoverer files without a pepmap keep
+  `unique` as written. More groups are reported: 900 instead of 820 on
+  PXD001819 MaxQuant and 786 instead of 762 on PXD036609 DIA-NN converted with
+  QPX 1.4.0, and 838 instead of 824 on the quantms PXD070151 consensusXML
+  converted with QPX 1.1.4. With run and sample normalization off the other
+  groups are unchanged; with the defaults they move by a median 0.06 to 0.9%
+  (at most 2.5%) because the added peptides enter normalization. Other files
+  and `--msstats` input are unchanged.
 - The unique-peptide filter (`--min-unique` in `features2proteins` and
   `features2peptides`, `min_unique_peptides` in filter configs and the Python
   API) defaults to 0, no filtering; it was 2. Proteins with one peptide in a

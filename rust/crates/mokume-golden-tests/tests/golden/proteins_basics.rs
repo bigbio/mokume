@@ -325,3 +325,59 @@ fn ratio_shared_peptides_razor_counts_rows_for_their_own_group() -> Result<(), B
     }
     Ok(())
 }
+
+// QPX 1.4 marks every MaxQuant peptide of the group A;B shared. The pepmap
+// maps PEPTIDEAK to the group only, so it counts as unique to A;B, and
+// GHILMVK also to C, so it stays shared and `razor` counts it for A;B too.
+// Both count for the group, under its name.
+#[test]
+fn ratio_counts_group_specific_and_razor_peptides_for_one_group() -> Result<(), Box<dyn Error>> {
+    let (_tempdir, root) = temp_root()?;
+    create_dir_all(&root)?;
+    let parquet = root.join("ds.feature.parquet");
+    let sdrf = root.join("ds.sdrf.tsv");
+    write_qpx_rows_with_footer(
+        &parquet,
+        &[
+            QpxRow::new_shared("PEPTIDEAK", "ref.raw", 100.0, &["A", "B"]),
+            QpxRow::new_shared("PEPTIDEAK", "case.raw", 200.0, &["A", "B"]),
+            QpxRow::new_shared("GHILMVK", "ref.raw", 100.0, &["A", "B"]),
+            QpxRow::new_shared("GHILMVK", "case.raw", 800.0, &["A", "B"]),
+            QpxRow::new("CPEPTIDEK", "ref.raw", 100.0, &["C"]),
+            QpxRow::new("CPEPTIDEK", "case.raw", 100.0, &["C"]),
+        ],
+        &[
+            ("qpx_version", "1.4"),
+            ("writer_version", "1.4.0"),
+            ("creator", "maxquant"),
+        ],
+    )?;
+    write_qpx_pepmap(
+        &root.join("ds.pepmap.parquet"),
+        &[
+            ("PEPTIDEAK", &["A", "B"]),
+            ("GHILMVK", &["A", "B", "C"]),
+            ("CPEPTIDEK", &["C"]),
+        ],
+    )?;
+    write_ratio_sdrf(&sdrf)?;
+    // log2 2 from PEPTIDEAK; with razor, the median of log2 2 and log2 8.
+    for (shared, expected) in [(SharedPeptides::Drop, 1.0), (SharedPeptides::Razor, 2.0)] {
+        let output = root.join(format!("ds.{shared:?}.csv"));
+        let mut config = default_sum_config(parquet.clone(), sdrf.clone(), output.clone());
+        config.quantification = QuantMethod::Ratio;
+        config.irs.reference_samples = Some(vec!["plexA_1".to_owned()]);
+        config.filtering.min_unique_peptides = 0;
+        config.shared_peptides = shared;
+        run_features_to_proteins(&config)?;
+        let table = read_csv(&output)?;
+        let proteins = table
+            .rows
+            .iter()
+            .filter_map(|row| row.first().map(String::as_str))
+            .collect::<HashSet<_>>();
+        assert_eq!(proteins, HashSet::from(["A;B", "C"]), "{shared:?}");
+        assert_numeric_cell_close(&table, "A;B", "plexA_2", expected);
+    }
+    Ok(())
+}

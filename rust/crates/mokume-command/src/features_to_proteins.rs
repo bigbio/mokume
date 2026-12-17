@@ -11,8 +11,10 @@ use crate::parsers::{
 
 mod config;
 mod de_args;
+mod ratio;
 
 use de_args::DeArgs;
+pub(crate) use ratio::RatioArgs;
 
 #[derive(Debug, Args)]
 pub(crate) struct Features2ProteinsArgs {
@@ -297,18 +299,6 @@ equals the median of all sample medians; unavailable for count methods"
     #[arg(long = "irs", help = "Unavailable for count methods")]
     irs: bool,
 
-    #[arg(long = "irs-reference-sample", value_name = "SAMPLE")]
-    irs_reference_sample: Vec<String>,
-
-    #[arg(long = "irs-sdrf-column", value_name = "COLUMN")]
-    irs_sdrf_column: Option<String>,
-
-    #[arg(long = "irs-sdrf-value", value_name = "VALUE")]
-    irs_sdrf_value: Vec<String>,
-
-    #[arg(long = "irs-reference-regex", value_name = "REGEX")]
-    irs_reference_regex: Option<String>,
-
     #[arg(
         long = "irs-stat",
         value_name = "STAT",
@@ -320,21 +310,8 @@ equals the median of all sample medians; unavailable for count methods"
     #[arg(long = "irs-remove-reference")]
     irs_remove_reference: bool,
 
-    #[arg(
-        long = "irs-plex-column",
-        value_name = "COLUMN",
-        help = "SDRF column naming the plex, of each channel for ratio and of each source name for IRS (default: from the data files)"
-    )]
-    irs_plex_column: Option<String>,
-
-    #[arg(
-        long = "irs-missing-reference",
-        value_name = "MODE",
-        value_parser = ["keep", "drop", "plex-median"],
-        ignore_case = true,
-        help = "Proteins without a reference value in a plex: keep unscaled, drop, or use the plex median factor [default: keep]; with ratio, drop leaves out a plex without a reference sample instead of failing"
-    )]
-    irs_missing_reference: Option<String>,
+    #[command(flatten)]
+    ratio: RatioArgs,
 
     #[arg(
         long = "tmt-row-merge",
@@ -383,23 +360,6 @@ equals the median of all sample medians; unavailable for count methods"
         help = "Minimum mean within-condition Pearson correlation"
     )]
     min_sample_correlation: Option<f64>,
-
-    #[arg(
-        long = "ratio-fraction-merge",
-        value_name = "METHOD",
-        value_parser = ["mean", "max"],
-        ignore_case = true
-    )]
-    ratio_fraction_merge: Option<String>,
-
-    #[arg(
-        long = "ratio-normalization",
-        value_name = "METHOD",
-        value_parser = ["none", "median"],
-        ignore_case = true,
-        help = "Centre the peptide log2 ratios of each sample in each plex before the protein median: none or median (ratio only)"
-    )]
-    ratio_normalization: Option<String>,
 
     #[arg(long = "impute-method", value_name = "METHOD", value_parser = [
         "mean",

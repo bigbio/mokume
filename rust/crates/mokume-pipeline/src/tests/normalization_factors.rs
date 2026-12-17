@@ -52,6 +52,7 @@ mod cases {
 
         collector.push(
             QpxFeatureRecord {
+                feature_id: None,
                 sequence: "PEPTIDEAK".to_owned(),
                 peptidoform: "PEPTIDEAK".to_owned(),
                 charge: 2,

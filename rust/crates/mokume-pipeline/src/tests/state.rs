@@ -6,6 +6,7 @@ mod cases {
     #[test]
     fn null_unique_flag_means_a_one_protein_group() {
         let feature = |proteins: &[&str], unique: Option<bool>| QpxFeatureRecord {
+            feature_id: None,
             sequence: "PEPTIDEAK".to_owned(),
             peptidoform: "PEPTIDEAK".to_owned(),
             charge: 2,

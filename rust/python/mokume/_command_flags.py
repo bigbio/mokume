@@ -40,6 +40,12 @@ _ALLOWED = {
         "de_fdr_method de_output memory threads stabilize maxlfq_min_ratio_count "
         "directlfq_no_sample_normalization".split()
     ),
+    "features2sites": set(
+        "parquet localization sdrf fasta modification max_local_flr "
+        "irs_reference_sample irs_sdrf_column irs_sdrf_value irs_reference_regex "
+        "irs_plex_column irs_missing_reference ratio_fraction_merge "
+        "ratio_normalization output".split()
+    ),
     "peptides2protein": set(
         "fasta peptides quant_method enzyme normalize min_aa max_aa tpa ruler ploidy "
         "organism cpc output qc_report threads directlfq_min_nonan families "
@@ -79,6 +85,7 @@ _BOOLEAN = {
         "batch_mean_only irs irs_remove_reference de_precision_weights stabilize "
         "directlfq_no_sample_normalization protein_median_center".split()
     ),
+    "features2sites": set(),
     "peptides2protein": {"normalize", "tpa", "ruler", "stabilize"},
     "correct-batches": {"export_anndata"},
     "visualize": set(),
@@ -103,6 +110,12 @@ _REPEAT = {
         "irs_sdrf_value",
         "de_ensemble_method",
         "de_covariate",
+    },
+    "features2sites": {
+        "localization",
+        "modification",
+        "irs_reference_sample",
+        "irs_sdrf_value",
     },
     "tissuemap": {"tmt_dataset"},
 }

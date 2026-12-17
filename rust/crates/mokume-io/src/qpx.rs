@@ -32,7 +32,9 @@ const PEPTIDE_QVALUE_COLUMNS: &[&str] = &["peptide_qvalue", "peptide_q_value"];
 const PG_QVALUE_COLUMNS: &[&str] = &["pg_global_qvalue", "protein_qvalue"];
 const SCORE_COLUMNS: &[&str] = &["additional_scores"];
 const ID_RUN_COLUMNS: &[&str] = &["id_run_file_name"];
-const FEATURE_COLUMNS: [&[&str]; 11] = [
+const FEATURE_ID_COLUMNS: &[&str] = &["feature_id"];
+const FEATURE_COLUMNS: [&[&str]; 12] = [
+    FEATURE_ID_COLUMNS,
     SEQUENCE_COLUMNS,
     PEPTIDOFORM_COLUMNS,
     CHARGE_COLUMNS,
@@ -48,6 +50,9 @@ const FEATURE_COLUMNS: [&[&str]; 11] = [
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct QpxFeatureRecord {
+    /// QPX `feature_id`; `None` when the column is absent, null, or not readable as an
+    /// `i64` (an unsupported type or an unsigned id beyond `i64::MAX`).
+    pub feature_id: Option<i64>,
     pub sequence: String,
     pub peptidoform: String,
     pub charge: i32,
@@ -397,6 +402,7 @@ impl RunKeys {
 }
 
 struct QpxBatchColumns<'a> {
+    feature_id: Option<&'a dyn Array>,
     sequence: &'a dyn Array,
     peptidoform: &'a dyn Array,
     charge: &'a dyn Array,
@@ -418,6 +424,7 @@ struct QpxBatchColumns<'a> {
 impl<'a> QpxBatchColumns<'a> {
     fn from_batch(batch: &'a RecordBatch, score_name: Option<&str>) -> Result<Self> {
         Ok(Self {
+            feature_id: optional_column_by_names(batch, FEATURE_ID_COLUMNS),
             sequence: column_by_names(batch, SEQUENCE_COLUMNS)?,
             peptidoform: column_by_names(batch, PEPTIDOFORM_COLUMNS)?,
             charge: column_by_names(batch, CHARGE_COLUMNS)?,
@@ -439,6 +446,7 @@ impl<'a> QpxBatchColumns<'a> {
 }
 
 struct QpxRowMetadata {
+    feature_id: Option<i64>,
     sequence: String,
     peptidoform: String,
     charge: i32,
@@ -476,6 +484,9 @@ impl QpxRowMetadata {
         let (peptide_qvalue, pg_global_qvalue) =
             optional_qvalue_values(columns.peptide_qvalue, columns.pg_global_qvalue, row)?;
         Ok(Self {
+            feature_id: columns
+                .feature_id
+                .and_then(|column| feature_id_value(column, row)),
             sequence: required_string_value(columns.sequence, row, "sequence")?,
             peptidoform: required_string_value(columns.peptidoform, row, "peptidoform")?,
             charge: required_i32_value(columns.charge, row, "charge")?,
@@ -597,6 +608,7 @@ fn qpx_feature_record(
         (metadata.run_file_name.clone(), entry.label)
     };
     QpxFeatureRecord {
+        feature_id: metadata.feature_id,
         sequence: metadata.sequence.clone(),
         peptidoform: metadata.peptidoform.clone(),
         charge: metadata.charge,
@@ -811,6 +823,31 @@ fn optional_qvalue_values(
 fn column_by_names<'a>(batch: &'a RecordBatch, candidates: &[&str]) -> Result<&'a dyn Array> {
     optional_column_by_names(batch, candidates)
         .ok_or_else(|| invalid_input(format!("missing QPX column: {}", candidates.join(" | "))))
+}
+
+/// A `feature_id`, read leniently: only `features2sites` joins on it, so a null, an
+/// unsupported column type or an unsigned id beyond `i64` gives `None` instead of
+/// failing the other commands that read the same file.
+fn feature_id_value(array: &dyn Array, row: usize) -> Option<i64> {
+    if array.is_null(row) {
+        return None;
+    }
+    let any = array.as_any();
+    match array.data_type() {
+        DataType::Int32 => any
+            .downcast_ref::<Int32Array>()
+            .map(|values| i64::from(values.value(row))),
+        DataType::Int64 => any
+            .downcast_ref::<Int64Array>()
+            .map(|values| values.value(row)),
+        DataType::UInt32 => any
+            .downcast_ref::<UInt32Array>()
+            .map(|values| i64::from(values.value(row))),
+        DataType::UInt64 => any
+            .downcast_ref::<UInt64Array>()
+            .and_then(|values| i64::try_from(values.value(row)).ok()),
+        _ => None,
+    }
 }
 
 fn optional_column_by_names<'a>(

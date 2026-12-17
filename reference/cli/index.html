@@ -1970,6 +1970,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#features2sites" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        features2sites
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#peptides2protein" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2142,7 +2153,8 @@ same wheel and state their required extra in root help.</p>
 <div class="admonition note">
 <p class="admonition-title">One CLI, two implementation layers</p>
 <p><code>quantify features2proteins</code>, <code>quantify features2peptides</code>,
-<code>quantify peptides2protein</code>, and <code>correct-batches</code> run in the Rust kernel.
+<code>quantify peptides2protein</code>, <code>quantify features2sites</code>, and <code>correct-batches</code> run
+in the Rust kernel.
 <code>tissuemap</code>, <code>plot</code>, and <code>interactive-report</code> run in the wheel's Python periphery.
 Plotting and reporting consume kernel tables; TissueMap performs its
 documented downstream analysis from QPX data.</p>
@@ -3137,9 +3149,133 @@ as a substitute for the requested score.
 Active unsupported filter-config values are rejected instead of being logged and
 ignored.</p>
 <hr />
+<h2 id="features2sites">features2sites<a class="headerlink" href="#features2sites" title="Anchor link to this section">&para;</a></h2>
+<p>Site-level log2 ratios for TMT data: each localized modification site gets a
+ratio to its plex reference in every sample. Features come from a QPX feature
+parquet; sites come from QPX PSM files whose <code>modification_candidates</code> carry the
+localization of each PSM (for example the output of onsite). The two are joined
+on <code>feature_id</code>, so the PSM files and the feature parquet must come from the
+same dataset. Besides <code>feature_id</code>, <code>sequence</code> and <code>modification_candidates</code>,
+the PSM files need an <code>anchor_protein</code> column, which the QPX PSM view does not
+define: it names the protein to place each peptide on, as the first token of
+its FASTA header (<code>sp|P08237|PFKAM_HUMAN</code>) or as its accession (<code>P08237</code>, the
+form QPX writes).</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>mokume<span class="w"> </span>quantify<span class="w"> </span>features2sites<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="w">  </span>--parquet<span class="w"> </span>features.parquet<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="w">  </span>--localization<span class="w"> </span>runs/<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="w">  </span>--sdrf<span class="w"> </span>samples.sdrf.tsv<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="w">  </span>--fasta<span class="w"> </span>proteins.fasta<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-5-6"><a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a><span class="w">  </span>--modification<span class="w"> </span>UNIMOD:21<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-5-7"><a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a><span class="w">  </span>--irs-reference-sample<span class="w"> </span>Pool1<span class="w"> </span>--irs-reference-sample<span class="w"> </span>Pool2<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-5-8"><a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a><span class="w">  </span>-o<span class="w"> </span>phospho_sites.tsv
+</span></code></pre></div>
+<p>A precursor's log2 ratio is its channel over the reference channel of its plex.
+<code>--ratio-normalization median</code> (the default) subtracts the sample's median
+precursor ratio first, over the precursors of all sites, so a precursor of
+several sites counts once for each. A site's ratio in a sample is the median of
+the ratios of its precursors (peptidoform and charge); a feature that carries
+several sites counts for each of them. A PSM is kept when the local false
+localization rate of each requested modification on it is at most
+<code>--max-local-flr</code>. A modification without LucXor scores is kept only when it had
+a single possible placement. A peptide found more than once in its protein is
+placed at its first occurrence.</p>
+<p>Terminal candidates (position 0, the peptide N-terminus, or past the last
+residue, the C-terminus) are not residue sites: they count for the local FLR
+cut of their PSM but give no row in the output and do not raise the multiplicity
+of residue sites on the same peptide. A protein N-terminal acetyl is therefore
+not reported. A kept PSM without a <code>feature_id</code> is skipped and counted. The same
+localization file named twice (directly and through its directory) is read
+once.</p>
+<p>One call quantifies one enrichment. <code>--modification</code> may be repeated for
+modifications that occur in the same localization files, but modifications of
+different enrichments (for example acetyl and ubiquitin remnant runs) are
+quantified in separate calls, each with its own localization files and output.
+Multiplicity counts the sites of the modification on the same peptide, up to 3.</p>
+<table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>-p</code>, <code>--parquet</code></td>
+<td>required</td>
+<td>Feature-level QPX parquet with <code>feature_id</code> and reporter intensities</td>
+</tr>
+<tr>
+<td><code>--localization</code></td>
+<td>required</td>
+<td>QPX PSM parquet with <code>modification_candidates</code>, or a directory of <code>*.psm.parquet</code> files (sorted; an error if it has none); repeatable</td>
+</tr>
+<tr>
+<td><code>-s</code>, <code>--sdrf</code></td>
+<td>required</td>
+<td>SDRF with the reporter label and plex of each sample</td>
+</tr>
+<tr>
+<td><code>--fasta</code></td>
+<td>required</td>
+<td>Protein sequences used to place peptide sites on protein positions</td>
+</tr>
+<tr>
+<td><code>--modification</code></td>
+<td>required</td>
+<td>UNIMOD accession to quantify, for example <code>UNIMOD:21</code> (phospho), <code>UNIMOD:1</code> (acetyl), <code>UNIMOD:121</code> (GG remnant); repeatable</td>
+</tr>
+<tr>
+<td><code>--max-local-flr</code></td>
+<td><code>0.01</code></td>
+<td>Largest local false localization rate of a kept PSM</td>
+</tr>
+<tr>
+<td><code>--irs-reference-sample</code>, <code>--irs-sdrf-column</code> with <code>--irs-sdrf-value</code>, <code>--irs-reference-regex</code></td>
+<td>pooled samples</td>
+<td>Reference samples, as for <code>--quant-method ratio</code></td>
+</tr>
+<tr>
+<td><code>--irs-plex-column</code></td>
+<td>auto</td>
+<td>SDRF column naming each channel's plex</td>
+</tr>
+<tr>
+<td><code>--irs-missing-reference</code></td>
+<td>fail</td>
+<td>Only <code>drop</code> is accepted: leave out the samples of a plex without a reference sample</td>
+</tr>
+<tr>
+<td><code>--ratio-fraction-merge</code></td>
+<td><code>mean</code></td>
+<td>Fraction merge strategy: mean or max</td>
+</tr>
+<tr>
+<td><code>--ratio-normalization</code></td>
+<td><code>median</code></td>
+<td><code>none</code> keeps the raw precursor ratios; unlike <code>features2proteins</code>, the default is <code>median</code></td>
+</tr>
+<tr>
+<td><code>-o</code>, <code>--output</code></td>
+<td>required</td>
+<td>Long table; parquet when the name ends in <code>.parquet</code>, TSV otherwise</td>
+</tr>
+</tbody>
+</table>
+<p>The output has one row per site and sample, with the columns <code>site_id</code>,
+<code>protein</code>, <code>residue</code>, <code>position</code>, <code>modification</code>, <code>multiplicity</code>, <code>sample</code>,
+<code>log2_ratio</code>, <code>n_features</code>, where
+<code>site_id = &lt;protein&gt;_&lt;residue&gt;&lt;position&gt;_&lt;modification&gt;_&lt;multiplicity&gt;</code>.
+<code>n_features</code> is the number of precursors behind the ratio. In parquet output,
+<code>position</code>, <code>multiplicity</code> and <code>n_features</code> are int64. The command prints
+how many features joined to a localized site, how many sites were quantified,
+how many PSMs were dropped for decoy status, local FLR, a missing protein or a
+missing <code>feature_id</code>, and how many features had PSMs that placed a modification
+on different residues (such a feature feeds each of those sites).</p>
+<hr />
 <h2 id="peptides2protein">peptides2protein<a class="headerlink" href="#peptides2protein" title="Anchor link to this section">&para;</a></h2>
 <p>Protein quantification from normalized peptide data.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>mokume<span class="w"> </span>quantify<span class="w"> </span>peptides2protein<span class="w"> </span><span class="o">[</span>OPTIONS<span class="o">]</span>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>mokume<span class="w"> </span>quantify<span class="w"> </span>peptides2protein<span class="w"> </span><span class="o">[</span>OPTIONS<span class="o">]</span>
 </span></code></pre></div>
 <table>
 <thead>
@@ -3284,7 +3420,7 @@ plots from those exact values. Install <code>mokume[analysis]</code> to use this
 <hr />
 <h2 id="correct-batches">correct-batches<a class="headerlink" href="#correct-batches" title="Anchor link to this section">&para;</a></h2>
 <p>Standalone batch correction for pre-quantified data.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>mokume<span class="w"> </span>correct-batches<span class="w"> </span><span class="o">[</span>OPTIONS<span class="o">]</span>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>mokume<span class="w"> </span>correct-batches<span class="w"> </span><span class="o">[</span>OPTIONS<span class="o">]</span>
 </span></code></pre></div>
 <table>
 <thead>
@@ -3358,11 +3494,11 @@ options; for those, use <code>features2proteins --batch-correction</code>.</p>
 <h2 id="periphery-commands">Periphery commands<a class="headerlink" href="#periphery-commands" title="Anchor link to this section">&para;</a></h2>
 <p>These commands ship in the <code>pip install mokume</code> wheel but remain implemented in
 Python rather than the Rust compute kernel:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"mokume[analysis]"</span>
-</span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>mokume<span class="w"> </span>plot<span class="w"> </span>tsne<span class="w"> </span>--input<span class="w"> </span>./proteins<span class="w"> </span>--pattern<span class="w"> </span>proteins.tsv<span class="w"> </span>--output<span class="w"> </span>tsne.pdf
-</span><span id="__span-7-3"><a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>
-</span><span id="__span-7-4"><a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"mokume[tissuemap]"</span>
-</span><span id="__span-7-5"><a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a>mokume<span class="w"> </span>tissuemap<span class="w"> </span>--input<span class="w"> </span>./data<span class="w"> </span>--outdir<span class="w"> </span>./out<span class="w"> </span>--threads<span class="w"> </span><span class="m">24</span>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"mokume[analysis]"</span>
+</span><span id="__span-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>mokume<span class="w"> </span>plot<span class="w"> </span>tsne<span class="w"> </span>--input<span class="w"> </span>./proteins<span class="w"> </span>--pattern<span class="w"> </span>proteins.tsv<span class="w"> </span>--output<span class="w"> </span>tsne.pdf
+</span><span id="__span-8-3"><a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>
+</span><span id="__span-8-4"><a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"mokume[tissuemap]"</span>
+</span><span id="__span-8-5"><a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a>mokume<span class="w"> </span>tissuemap<span class="w"> </span>--input<span class="w"> </span>./data<span class="w"> </span>--outdir<span class="w"> </span>./out<span class="w"> </span>--threads<span class="w"> </span><span class="m">24</span>
 </span></code></pre></div>
 <p>t-SNE visualization reads protein tables, while TissueMap derives a downstream
 atlas from QPX data. See the <a href="../python-api/">Python API</a> for the corresponding

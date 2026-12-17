@@ -5,11 +5,15 @@
 //! A candidate marked `assigned` is the search engine's placement. When more than
 //! one placement was possible, LucXor scores every candidate (site score) and the
 //! chosen placement (local false localization rate); its ranking then decides.
+//! A modification that a PSM lists in `modifications` but no candidate covers is
+//! placed where the PSM puts it only when the SDRF modification parameters leave it
+//! no other position on the peptide.
 
 mod batches;
 mod candidates;
 mod fasta;
 mod features;
+mod targets;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -22,9 +26,11 @@ use crate::psm::{optional_bool, optional_i64};
 use crate::qpx::optional_string_value;
 
 use batches::projected_batches;
-use candidates::{Candidate, read_candidates};
+use candidates::{Candidate, read_candidates, read_modifications};
 use fasta::{Fasta, Protein, merge_isoleucine, read_fasta};
 use features::FeatureIndex;
+
+pub use targets::ModificationTargets;
 
 /// Score holding the local false localization rate of a candidate placement.
 pub const LOCAL_FLR_SCORE: &str = "onsite_lucxor_local_flr";
@@ -42,6 +48,7 @@ const COLUMNS: &[&str] = &[
     "is_decoy",
     "anchor_protein",
     "modification_candidates",
+    "modifications",
 ];
 
 /// One localized modification site carried by one PSM.
@@ -68,7 +75,8 @@ pub struct LocalizationCounts {
     /// Decoy PSMs, never localized.
     pub decoys: usize,
     /// Target PSMs carrying a requested modification whose placement failed the local FLR
-    /// or site probability cut.
+    /// or site probability cut, or that no candidate covers and that had several possible
+    /// positions as searched.
     pub not_localized: usize,
     /// Localized PSMs whose anchor protein is absent from the FASTA or does not contain the peptide.
     pub protein_missing: usize,
@@ -101,6 +109,11 @@ pub struct LocalizationCounts {
 /// unlikely candidates, so a single listed placement is cut too. A PSM is kept when
 /// every requested modification placed on it passes.
 ///
+/// A requested modification that the PSM's `modifications` lists but no candidate
+/// covers passes on its listed positions when they are exactly the positions `targets`
+/// (the SDRF modification parameters) allow on the peptide, and fails otherwise,
+/// including when the SDRF does not list it.
+///
 /// A kept PSM belongs to the feature of its `feature_id`, or else to the feature of
 /// `features` (the QPX feature parquet) whose `psm_ids` list its `psm_id`; without
 /// either it is counted in [`LocalizationCounts::no_feature`] and skipped. Its anchor
@@ -114,7 +127,8 @@ pub struct LocalizationCounts {
 /// N-terminus, or past the last residue, the C-terminus) count for the cut
 /// but give no site and no multiplicity.
 ///
-/// A requested modification that appears in no candidate of any file is an error, as
+/// A requested modification that appears in no candidate and in no `modifications`
+/// list of a target PSM of any file is an error, as
 /// is a localization file with neither `feature_id` nor `psm_id`, or without
 /// `feature_id` when no feature of the parquet lists `psm_ids`.
 pub fn read_localized_sites(
@@ -122,6 +136,7 @@ pub fn read_localized_sites(
     fasta: &Path,
     features: &Path,
     modifications: &[String],
+    targets: &ModificationTargets,
     max_local_flr: f64,
     min_site_probability: f64,
 ) -> Result<(Vec<LocalizedSite>, LocalizationCounts)> {
@@ -134,6 +149,7 @@ pub fn read_localized_sites(
         features_path: features,
         features: None,
         modifications,
+        targets,
         max_local_flr,
         min_site_probability,
         sites: Vec::new(),
@@ -165,6 +181,7 @@ struct SiteReader<'a> {
     /// Read from `features_path` when a PSM first needs it.
     features: Option<FeatureIndex>,
     modifications: &'a [String],
+    targets: &'a ModificationTargets,
     max_local_flr: f64,
     min_site_probability: f64,
     sites: Vec<LocalizedSite>,
@@ -184,7 +201,24 @@ struct PsmColumns<'a> {
     sequence: &'a dyn Array,
     anchor: Option<&'a dyn Array>,
     candidates: &'a dyn Array,
+    modifications: Option<&'a dyn Array>,
     is_decoy: Option<&'a dyn Array>,
+}
+
+impl PsmColumns<'_> {
+    fn is_decoy(&self, row: usize) -> Result<bool> {
+        Ok(self
+            .is_decoy
+            .map(|column| optional_bool(column, row, "is_decoy"))
+            .transpose()?
+            .flatten()
+            .unwrap_or(false))
+    }
+
+    fn sequence(&self, row: usize) -> Result<String> {
+        optional_string_value(self.sequence, row, "sequence")?
+            .ok_or_else(|| invalid_input(format!("localization sequence is null at row {row}")))
+    }
 }
 
 impl SiteReader<'_> {
@@ -203,6 +237,7 @@ impl SiteReader<'_> {
             sequence: required_column(batch, "sequence")?,
             anchor: optional("anchor_protein"),
             candidates: required_column(batch, "modification_candidates")?,
+            modifications: optional("modifications"),
             is_decoy: optional("is_decoy"),
         };
         if columns.feature_id.is_none() {
@@ -226,27 +261,18 @@ impl SiteReader<'_> {
 
     fn read_row(&mut self, columns: &PsmColumns<'_>, row: usize) -> Result<()> {
         self.counts.psms += 1;
-        let candidates = read_candidates(columns.candidates, row)?;
-        for accession in candidates.iter().filter_map(|c| c.accession.as_deref()) {
-            if self.is_requested(accession) && !self.seen.contains(accession) {
-                self.seen.insert(accession.to_owned());
-            }
-        }
-        let decoy = columns
-            .is_decoy
-            .map(|column| optional_bool(column, row, "is_decoy"))
-            .transpose()?
-            .flatten()
-            .unwrap_or(false);
-        if decoy {
+        let mut candidates = read_candidates(columns.candidates, row)?;
+        self.note_seen(&candidates);
+        if columns.is_decoy(row)? {
             self.counts.decoys += 1;
             return Ok(());
         }
+        let unplaced = self.add_uncovered(columns, row, &mut candidates)?;
         let (kept, localized) = self.placement(&candidates);
-        if kept.is_empty() {
+        if kept.is_empty() && !unplaced {
             return Ok(());
         }
-        if !localized {
+        if unplaced || !localized {
             self.counts.not_localized += 1;
             return Ok(());
         }
@@ -258,9 +284,54 @@ impl SiteReader<'_> {
             self.counts.no_anchor += 1;
             return Ok(());
         };
-        let sequence = optional_string_value(columns.sequence, row, "sequence")?
-            .ok_or_else(|| invalid_input(format!("localization sequence is null at row {row}")))?;
-        self.place(feature_id, &sequence, &anchor, &kept)
+        self.place(feature_id, &columns.sequence(row)?, &anchor, &kept)
+    }
+
+    fn note_seen(&mut self, candidates: &[Candidate]) {
+        for accession in candidates.iter().filter_map(|c| c.accession.as_deref()) {
+            if self.is_requested(accession) && !self.seen.contains(accession) {
+                self.seen.insert(accession.to_owned());
+            }
+        }
+    }
+
+    /// Adds as assigned candidates the positions of each requested modification that
+    /// the PSM's `modifications` lists but no candidate covers, when they are exactly
+    /// the positions the SDRF allows on the peptide; returns whether a modification
+    /// was left unplaced because they differ.
+    fn add_uncovered(
+        &mut self,
+        columns: &PsmColumns<'_>,
+        row: usize,
+        candidates: &mut Vec<Candidate>,
+    ) -> Result<bool> {
+        let Some(column) = columns.modifications else {
+            return Ok(false);
+        };
+        let mut unplaced = false;
+        for (accession, positions) in read_modifications(column, row)? {
+            let covered = candidates
+                .iter()
+                .any(|candidate| candidate.accession.as_deref() == Some(accession.as_str()));
+            if positions.is_empty() || covered || !self.is_requested(&accession) {
+                continue;
+            }
+            self.seen.insert(accession.clone());
+            let listed = positions.iter().copied().collect::<BTreeSet<_>>();
+            if self.targets.positions(&accession, &columns.sequence(row)?) != listed {
+                unplaced = true;
+                continue;
+            }
+            candidates.extend(positions.into_iter().map(|position| Candidate {
+                position,
+                accession: Some(accession.clone()),
+                assigned: true,
+                probability: None,
+                local_flr: None,
+                site_score: None,
+            }));
+        }
+        Ok(unplaced)
     }
 
     /// The PSM's `feature_id`, or else the feature whose `psm_ids` list its `psm_id`.

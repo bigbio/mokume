@@ -14,7 +14,9 @@ pub use feature_mapping::{
     QpxFeatureProteinGroup, QpxFeatureProteinGroupReader, flatten_feature_protein_groups,
 };
 pub use group_specificity::{GroupSpecificPeptides, GroupSpecificity};
-pub use localization::{LocalizationCounts, LocalizedSite, read_localized_sites};
+pub use localization::{
+    LocalizationCounts, LocalizedSite, ModificationTargets, read_localized_sites,
+};
 pub use msstats::MsstatsReader;
 pub use peptide_parquet::{
     PeptideParquetRow, RawPeptideRow, RawPeptideTable, read_peptide_parquet,

@@ -28,4 +28,6 @@ tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 
 [dev-dependencies]
+arrow = "60.0.0"
+parquet = "60.0.0"
 tempfile = "3"

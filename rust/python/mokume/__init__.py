@@ -40,6 +40,7 @@ __all__ = [
     "run",
     "features2peptides",
     "features2proteins",
+    "features2sites",
     "peptides2protein",
     "correct_batches",
     "normalize_matrix",
@@ -85,13 +86,17 @@ def _bootstrap():
     _BOOTSTRAPPED.append(True)
 
 
+_QUANTIFY_COMMANDS = {
+    "features2peptides",
+    "features2proteins",
+    "features2sites",
+    "peptides2protein",
+}
+
+
 def _build_args(command, kwargs):
     """Prefix the subcommand name to the flags built from ``kwargs``."""
-    path = (
-        ["quantify", command]
-        if command in {"features2peptides", "features2proteins", "peptides2protein"}
-        else [command]
-    )
+    path = ["quantify", command] if command in _QUANTIFY_COMMANDS else [command]
     return [*path, *flags_for(command, kwargs)]
 
 
@@ -176,6 +181,11 @@ def features2peptides(**kwargs):
 def features2proteins(**kwargs):
     """Run ``quantify features2proteins`` from QPX or MSstats input."""
     _run(_build_args("features2proteins", kwargs))
+
+
+def features2sites(**kwargs):
+    """Run ``quantify features2sites`` (QPX features + PSM localizations -> site ratios)."""
+    _run(_build_args("features2sites", kwargs))
 
 
 def peptides2protein(**kwargs):

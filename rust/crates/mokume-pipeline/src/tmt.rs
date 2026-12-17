@@ -311,6 +311,7 @@ mod tests {
             .iter()
             .enumerate()
             .map(|(index, (label, intensity))| QpxFeatureRecord {
+                feature_id: None,
                 sequence: peptidoform.to_owned(),
                 peptidoform: peptidoform.to_owned(),
                 charge: 2,

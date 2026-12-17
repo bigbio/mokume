@@ -32,7 +32,8 @@ pub const DEFAULT_MAX_LOCAL_FLR: f64 = 0.01;
 /// localization files of one enrichment (for example the phospho runs).
 #[derive(Debug, Clone)]
 pub struct FeatureToSitesConfig {
-    /// QPX feature parquet with `feature_id` and reporter intensities.
+    /// QPX feature parquet with `feature_id` and reporter intensities; also the
+    /// anchor protein and `psm_ids` of PSMs that carry neither protein nor feature.
     pub parquet: PathBuf,
     /// QPX PSM parquets with `modification_candidates`, one per run.
     pub localization: Vec<PathBuf>,
@@ -73,13 +74,7 @@ pub fn run_features_to_sites(config: &FeatureToSitesConfig) -> Result<SitesSumma
             "features2sites requires at least one localization file",
         ));
     }
-    let (localized, localization) = read_localized_sites(
-        &config.localization,
-        &config.fasta,
-        &config.modifications,
-        config.max_local_flr,
-    )?;
-    let sites = SiteIndex::new(localized)?;
+    let (sites, localization) = SiteIndex::read(config)?;
     let sdrf = SdrfTable::from_path(&config.sdrf)?;
     sdrf.warn_shared_source_names();
     let raw_sdrf = SdrfRawTable::from_path(&config.sdrf)?;
@@ -129,6 +124,19 @@ struct SiteIndex {
 }
 
 impl SiteIndex {
+    /// The sites of the localization files; the feature parquet gives the anchor
+    /// protein and feature of PSMs without their own.
+    fn read(config: &FeatureToSitesConfig) -> Result<(Self, LocalizationCounts)> {
+        let (localized, counts) = read_localized_sites(
+            &config.localization,
+            &config.fasta,
+            &config.parquet,
+            &config.modifications,
+            config.max_local_flr,
+        )?;
+        Ok((Self::new(localized)?, counts))
+    }
+
     fn new(localized: Vec<LocalizedSite>) -> Result<Self> {
         let mut index = Self {
             ids: StringIdRegistry::new(),
@@ -362,6 +370,7 @@ fn log_summary(config: &FeatureToSitesConfig, summary: &SitesSummary, rows: usiz
         decoys = counts.decoys,
         not_localized = counts.not_localized,
         protein_missing = counts.protein_missing,
+        no_anchor = counts.no_anchor,
         repeated_peptide = counts.repeated_peptide,
         no_feature = counts.no_feature,
         conflicting_features = counts.conflicting_features,

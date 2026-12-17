@@ -828,7 +828,7 @@ fn column_by_names<'a>(batch: &'a RecordBatch, candidates: &[&str]) -> Result<&'
 /// A `feature_id`, read leniently: only `features2sites` joins on it, so a null, an
 /// unsupported column type or an unsigned id beyond `i64` gives `None` instead of
 /// failing the other commands that read the same file.
-fn feature_id_value(array: &dyn Array, row: usize) -> Option<i64> {
+pub(crate) fn feature_id_value(array: &dyn Array, row: usize) -> Option<i64> {
     if array.is_null(row) {
         return None;
     }

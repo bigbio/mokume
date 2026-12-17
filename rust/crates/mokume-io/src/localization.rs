@@ -6,23 +6,23 @@
 //! one placement was possible, LucXor scores every candidate (site score) and the
 //! chosen placement (local false localization rate); its ranking then decides.
 
+mod batches;
 mod fasta;
+mod features;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
-use std::fs::File;
 use std::path::{Path, PathBuf};
 
 use arrow::array::{Array, StructArray};
 use arrow::record_batch::RecordBatch;
 use mokume_core::{MokumeError, Result};
-use parquet::arrow::ProjectionMask;
-use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 
-use crate::DEFAULT_QPX_BATCH_SIZE;
 use crate::psm::{optional_bool, optional_i64};
 use crate::qpx::{list_row_values, optional_f64_value, optional_i32_value, optional_string_value};
 
+use batches::projected_batches;
 use fasta::{Fasta, Protein, merge_isoleucine, read_fasta};
+use features::FeatureIndex;
 
 /// Score holding the local false localization rate of a candidate placement.
 pub const LOCAL_FLR_SCORE: &str = "onsite_lucxor_local_flr";
@@ -34,6 +34,7 @@ pub const SITE_SCORE: &str = "onsite_lucxor_site_score";
 pub const MAX_MULTIPLICITY: u8 = 3;
 
 const COLUMNS: &[&str] = &[
+    "psm_id",
     "feature_id",
     "sequence",
     "is_decoy",
@@ -68,9 +69,13 @@ pub struct LocalizationCounts {
     pub not_localized: usize,
     /// Localized PSMs whose anchor protein is absent from the FASTA or does not contain the peptide.
     pub protein_missing: usize,
+    /// Localized PSMs without an anchor protein of their own whose feature has none either
+    /// (or is absent from the feature parquet, e.g. removed by the protein FDR).
+    pub no_anchor: usize,
     /// Localized PSMs whose peptide occurs more than once in the anchor protein (first occurrence used).
     pub repeated_peptide: usize,
-    /// Localized PSMs without a `feature_id` (QPX allows a null one), so no feature to join.
+    /// Localized PSMs linked to no feature: no `feature_id` (QPX allows a null one) and in
+    /// no feature's `psm_ids`.
     pub no_feature: usize,
     /// Features whose PSMs placed a modification on different residues, so the feature feeds
     /// more sites of that modification than any one of its PSMs carries.
@@ -87,18 +92,28 @@ pub struct LocalizationCounts {
 /// all its candidates is at most `max_local_flr`, and fails without any FLR. An
 /// unscored modification passes only when it had a single possible placement (as
 /// many candidates as placed sites). A PSM is kept when every requested modification
-/// placed on it passes. Proteins are looked up by the full first token of the FASTA
-/// header, as written in `anchor_protein`. Sites are placed on the anchor protein at
-/// the first occurrence of the peptide sequence, with I and L treated as equal, and
-/// take their residue from the protein sequence. Terminal candidates (position 0,
-/// the N-terminus, or past the last residue, the C-terminus) count for the local
-/// FLR cut but give no site and no multiplicity. A kept PSM without a `feature_id`
-/// is counted in [`LocalizationCounts::no_feature`] and skipped.
+/// placed on it passes.
 ///
-/// A requested modification that appears in no candidate of any file is an error.
+/// A kept PSM belongs to the feature of its `feature_id`, or else to the feature of
+/// `features` (the QPX feature parquet) whose `psm_ids` list its `psm_id`; without
+/// either it is counted in [`LocalizationCounts::no_feature`] and skipped. Its anchor
+/// protein is its own `anchor_protein` when it has one, otherwise the
+/// `anchor_protein` of its feature; without either it is counted in
+/// [`LocalizationCounts::no_anchor`] and skipped. The feature parquet is read only
+/// when a PSM needs it. Proteins are looked up by the full first token of the FASTA
+/// header or by its accession. Sites are placed on the anchor protein at the first
+/// occurrence of the peptide sequence, with I and L treated as equal, and take their
+/// residue from the protein sequence. Terminal candidates (position 0, the
+/// N-terminus, or past the last residue, the C-terminus) count for the local FLR cut
+/// but give no site and no multiplicity.
+///
+/// A requested modification that appears in no candidate of any file is an error, as
+/// is a localization file with neither `feature_id` nor `psm_id`, or without
+/// `feature_id` when no feature of the parquet lists `psm_ids`.
 pub fn read_localized_sites(
     files: &[PathBuf],
     fasta: &Path,
+    features: &Path,
     modifications: &[String],
     max_local_flr: f64,
 ) -> Result<(Vec<LocalizedSite>, LocalizationCounts)> {
@@ -112,6 +127,8 @@ pub fn read_localized_sites(
     }
     let mut reader = SiteReader {
         proteins: read_fasta(fasta)?,
+        features_path: features,
+        features: None,
         modifications,
         max_local_flr,
         sites: Vec::new(),
@@ -139,6 +156,9 @@ pub fn read_localized_sites(
 
 struct SiteReader<'a> {
     proteins: Fasta,
+    features_path: &'a Path,
+    /// Read from `features_path` when a PSM first needs it.
+    features: Option<FeatureIndex>,
     modifications: &'a [String],
     max_local_flr: f64,
     sites: Vec<LocalizedSite>,
@@ -153,9 +173,10 @@ struct SiteReader<'a> {
 type FeaturePlacements = (BTreeSet<(String, u32)>, usize);
 
 struct PsmColumns<'a> {
-    feature_id: &'a dyn Array,
+    psm_id: Option<&'a dyn Array>,
+    feature_id: Option<&'a dyn Array>,
     sequence: &'a dyn Array,
-    anchor: &'a dyn Array,
+    anchor: Option<&'a dyn Array>,
     candidates: &'a dyn Array,
     is_decoy: Option<&'a dyn Array>,
 }
@@ -170,61 +191,35 @@ struct Candidate {
 
 impl SiteReader<'_> {
     fn read_file(&mut self, path: &Path) -> Result<()> {
-        if !path.exists() {
-            return Err(MokumeError::MissingInput {
-                path: path.to_path_buf(),
-            });
-        }
-        let file = File::open(path).map_err(|source| MokumeError::Io {
-            path: path.to_path_buf(),
-            source,
-        })?;
-        let builder = ParquetRecordBatchReaderBuilder::try_new(file).map_err(|source| {
-            invalid_input(format!(
-                "failed to open localization parquet `{}`: {source}",
-                path.display()
-            ))
-        })?;
-        let roots = builder
-            .schema()
-            .fields()
-            .iter()
-            .enumerate()
-            .filter_map(|(index, field)| COLUMNS.contains(&field.name().as_str()).then_some(index))
-            .collect::<Vec<_>>();
-        let projection = ProjectionMask::roots(builder.parquet_schema(), roots);
-        let batches = builder
-            .with_projection(projection)
-            .with_batch_size(DEFAULT_QPX_BATCH_SIZE)
-            .build()
-            .map_err(|source| {
-                invalid_input(format!(
-                    "failed to build localization reader `{}`: {source}",
-                    path.display()
-                ))
-            })?;
-        for batch in batches {
-            let batch = batch.map_err(|source| {
-                invalid_input(format!(
-                    "failed to read localization batch `{}`: {source}",
-                    path.display()
-                ))
-            })?;
-            self.read_batch(&batch)?;
+        for batch in projected_batches(path, COLUMNS, "localization")? {
+            self.read_batch(&batch?)?;
         }
         Ok(())
     }
 
     fn read_batch(&mut self, batch: &RecordBatch) -> Result<()> {
+        let optional = |name: &str| batch.column_by_name(name).map(|column| column.as_ref());
         let columns = PsmColumns {
-            feature_id: required_column(batch, "feature_id")?,
+            psm_id: optional("psm_id"),
+            feature_id: optional("feature_id"),
             sequence: required_column(batch, "sequence")?,
-            anchor: required_column(batch, "anchor_protein")?,
+            anchor: optional("anchor_protein"),
             candidates: required_column(batch, "modification_candidates")?,
-            is_decoy: batch
-                .column_by_name("is_decoy")
-                .map(|column| column.as_ref()),
+            is_decoy: optional("is_decoy"),
         };
+        if columns.feature_id.is_none() {
+            if columns.psm_id.is_none() {
+                return Err(invalid_input(
+                    "localization file has neither `feature_id` nor `psm_id` to link its PSMs to features",
+                ));
+            }
+            if self.features()?.psm_features.is_none() {
+                return Err(invalid_input(format!(
+                    "localization file has no `feature_id` and QPX feature parquet `{}` lists no `psm_ids` to link its PSMs to features",
+                    self.features_path.display()
+                )));
+            }
+        }
         for row in 0..batch.num_rows() {
             self.read_row(&columns, row)?;
         }
@@ -257,26 +252,81 @@ impl SiteReader<'_> {
             self.counts.not_localized += 1;
             return Ok(());
         }
-        let Some(feature_id) = optional_i64(columns.feature_id, row, "feature_id")? else {
+        let Some(feature_id) = self.feature_of(columns, row)? else {
             self.counts.no_feature += 1;
+            return Ok(());
+        };
+        let Some(anchor) = self.anchor_of(columns, row, feature_id)? else {
+            self.counts.no_anchor += 1;
             return Ok(());
         };
         let sequence = optional_string_value(columns.sequence, row, "sequence")?
             .ok_or_else(|| invalid_input(format!("localization sequence is null at row {row}")))?;
-        let anchor = optional_string_value(columns.anchor, row, "anchor_protein")?;
-        self.place(feature_id, &sequence, anchor.as_deref(), &kept)
+        self.place(feature_id, &sequence, &anchor, &kept)
+    }
+
+    /// The PSM's `feature_id`, or else the feature whose `psm_ids` list its `psm_id`.
+    fn feature_of(&mut self, columns: &PsmColumns<'_>, row: usize) -> Result<Option<i64>> {
+        let own = columns
+            .feature_id
+            .map(|column| optional_i64(column, row, "feature_id"))
+            .transpose()?
+            .flatten();
+        if own.is_some() {
+            return Ok(own);
+        }
+        let Some(psm_id) = columns
+            .psm_id
+            .map(|column| optional_i64(column, row, "psm_id"))
+            .transpose()?
+            .flatten()
+        else {
+            return Ok(None);
+        };
+        Ok(self
+            .features()?
+            .psm_features
+            .as_ref()
+            .and_then(|links| links.get(&psm_id).copied()))
+    }
+
+    /// The PSM's `anchor_protein`, or else that of its feature.
+    fn anchor_of(
+        &mut self,
+        columns: &PsmColumns<'_>,
+        row: usize,
+        feature_id: i64,
+    ) -> Result<Option<String>> {
+        let own = columns
+            .anchor
+            .map(|column| optional_string_value(column, row, "anchor_protein"))
+            .transpose()?
+            .flatten();
+        if own.is_some() {
+            return Ok(own);
+        }
+        Ok(self.features()?.anchors.get(&feature_id).cloned())
+    }
+
+    fn features(&mut self) -> Result<&FeatureIndex> {
+        let index = match self.features.take() {
+            Some(index) => index,
+            None => FeatureIndex::read(self.features_path)?,
+        };
+        Ok(self.features.insert(index))
     }
 
     fn place(
         &mut self,
         feature_id: i64,
         sequence: &str,
-        anchor: Option<&str>,
+        anchor: &str,
         kept: &[&Candidate],
     ) -> Result<()> {
         let peptide = merge_isoleucine(sequence);
-        let Some((protein, start)) = anchor
-            .and_then(|anchor| self.proteins.get(anchor.trim()))
+        let Some((protein, start)) = self
+            .proteins
+            .get(anchor.trim())
             .filter(|_| !peptide.is_empty())
             .and_then(|protein| Some((protein, protein.merged.find(&peptide)?)))
         else {

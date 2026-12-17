@@ -48,8 +48,8 @@ pub struct FeatureToSitesConfig {
     pub modifications: Vec<String>,
     /// Largest local false localization rate of a kept PSM.
     pub max_local_flr: f64,
-    /// Smallest localization probability of each placed site of a PSM without LucXor
-    /// scores, when its modification had several possible placements.
+    /// Smallest localization probability of each placed site of a modification without
+    /// LucXor scores.
     pub min_site_probability: f64,
     /// Fraction merge and per-sample centring of the ratio method.
     pub ratio: RatioConfig,

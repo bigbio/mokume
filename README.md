@@ -162,6 +162,7 @@ Runnable examples per analysis: [quantification methods](docs/examples/quantific
 | `quantify features2proteins` | Full pipeline: feature table → protein quantification matrix |
 | `quantify features2peptides` | Aggregate features to peptide-level intensities |
 | `quantify peptides2protein` | Roll peptide intensities up to protein quantities |
+| `quantify features2sites` | TMT site-level log2 ratios of localized modifications (phospho, acetyl, GG) |
 | `correct-batches` | Standalone ComBat batch correction (with AnnData export) |
 | `plot tsne` / `plot pca` / `plot de` | Static t-SNE, PCA, volcano, and heatmap plots (`analysis` extra) |
 | `interactive-report` | Interactive HTML DE report (`analysis` extra) |

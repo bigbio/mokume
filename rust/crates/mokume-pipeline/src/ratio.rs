@@ -10,8 +10,8 @@ use crate::plex::{RunPlexes, derive_run_plexes};
 use crate::state::CellKey;
 use crate::{
     BTreeSet, DEFAULT_REFERENCE_REGEX, FeatureToProteinsConfig, HashMap, HashSet, IrsConfig,
-    IrsMissingReference, MokumeError, PeptideId, ProteinId, RegexBuilder, Result, SampleId,
-    SdrfRawTable, SdrfTable, invalid_input, median_finite,
+    IrsMissingReference, MokumeError, PeptideId, ProteinId, RatioConfig, RegexBuilder, Result,
+    SampleId, SdrfRawTable, SdrfTable, invalid_input, median_finite,
 };
 use plexes::{MeasuredPlexes, validate_plex_references};
 
@@ -27,28 +27,46 @@ impl RatioAggregation {
         let raw_sdrf = raw_sdrf.ok_or_else(|| {
             invalid_input("Ratio quantification requires readable raw SDRF metadata")
         })?;
+        Self::from_options(
+            &config.irs,
+            &config.ratio,
+            config.filtering.min_unique_peptides,
+            sdrf,
+            raw_sdrf,
+        )
+    }
+
+    /// A ratio aggregation with the reference samples, plexes and options of
+    /// `irs` and `ratio`; each of its "proteins" needs `min_unique_peptides`
+    /// peptides with a ratio.
+    pub(crate) fn from_options(
+        irs: &IrsConfig,
+        ratio: &RatioConfig,
+        min_unique_peptides: usize,
+        sdrf: &SdrfTable,
+        raw_sdrf: &SdrfRawTable,
+    ) -> Result<Self> {
         let plexes = Arc::new(derive_run_plexes(
             sdrf,
             raw_sdrf,
-            config.irs.plex_column.as_deref(),
+            irs.plex_column.as_deref(),
         )?);
         let (reference_samples, reference_source) =
-            resolve_ratio_reference_samples(sdrf, raw_sdrf, &config.irs, &plexes)?;
+            resolve_ratio_reference_samples(sdrf, raw_sdrf, irs, &plexes)?;
         Ok(Self {
             records: Vec::new(),
             replicate_maxima: Default::default(),
             sample_names: HashMap::new(),
             reference_samples,
             reference_source,
-            drop_plexes_without_reference: config.irs.missing_reference
-                == IrsMissingReference::Drop,
+            drop_plexes_without_reference: irs.missing_reference == IrsMissingReference::Drop,
             plexes,
             channel_plexes: HashMap::new(),
             measured: HashSet::new(),
             without_plex: BTreeSet::new(),
-            fraction_merge: parse_ratio_fraction_merge(&config.ratio.fraction_merge)?,
-            normalization: parse_ratio_normalization(&config.ratio.normalization)?,
-            min_unique_peptides: config.filtering.min_unique_peptides,
+            fraction_merge: parse_ratio_fraction_merge(&ratio.fraction_merge)?,
+            normalization: parse_ratio_normalization(&ratio.normalization)?,
+            min_unique_peptides,
             peptide_ratios: HashMap::new(),
         })
     }

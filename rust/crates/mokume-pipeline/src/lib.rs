@@ -62,6 +62,7 @@ mod protein_matrix;
 mod qpx_stream;
 mod ratio;
 mod run_qc;
+mod sites;
 mod solvers;
 mod state;
 mod technical_replicates;
@@ -85,6 +86,7 @@ pub use from_peptides::{
     run_lfq_from_peptides_with_threads, run_pibaq_from_peptides,
 };
 pub use irs::resolve_irs_autodetect_channel;
+pub use sites::{DEFAULT_MAX_LOCAL_FLR, FeatureToSitesConfig, SitesSummary, run_features_to_sites};
 
 use memory::MemoryPlan;
 

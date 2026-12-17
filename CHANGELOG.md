@@ -142,6 +142,14 @@ removed (see Removed).
 
 ### Added
 
+- `quantify features2sites`: TMT site-level log2 ratios. Features are joined on
+  `feature_id` to the `modification_candidates` of QPX PSM files (such as
+  onsite output) that also carry an `anchor_protein` column, the protein each
+  peptide is placed on; PSMs pass at `--max-local-flr` (default 0.01), a site's
+  ratio is the median of its precursors' ratios to the plex reference, and
+  sample median centring is the default (`--ratio-normalization none` turns it
+  off).
+  The reference and plex options are those of `--quant-method ratio`.
 - `features2proteins --quant-method ratio` accepts `--irs-sdrf-column` with
   `--irs-sdrf-value` to choose the reference channel, so a SILAC run can use
   `comment[label]` = `SILAC light`, or a condition column for label-swapped

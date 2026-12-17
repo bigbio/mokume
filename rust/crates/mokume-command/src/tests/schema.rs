@@ -21,6 +21,7 @@ fn schema_lists_only_executable_leaf_commands() {
             "quantify features2proteins",
             "quantify features2peptides",
             "quantify peptides2protein",
+            "quantify features2sites",
             "correct-batches",
         ]
     );

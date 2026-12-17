@@ -199,7 +199,7 @@ fn required_string(array: &dyn Array, row: usize, name: &str) -> Result<String> 
     }
 }
 
-fn optional_bool(array: &dyn Array, row: usize, name: &str) -> Result<Option<bool>> {
+pub(crate) fn optional_bool(array: &dyn Array, row: usize, name: &str) -> Result<Option<bool>> {
     if array.is_null(row) {
         return Ok(None);
     }
@@ -249,7 +249,7 @@ fn list_i64(array: &dyn Array, row: usize, name: &str) -> Result<Vec<i64>> {
     }
 }
 
-fn optional_i64(array: &dyn Array, row: usize, name: &str) -> Result<Option<i64>> {
+pub(crate) fn optional_i64(array: &dyn Array, row: usize, name: &str) -> Result<Option<i64>> {
     if array.is_null(row) {
         return Ok(None);
     }

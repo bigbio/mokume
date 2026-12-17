@@ -1,17 +1,20 @@
 pub mod feature_mapping;
 mod group_specificity;
+pub mod localization;
 pub mod msstats;
 pub mod peptide_parquet;
 mod provenance;
 pub mod psm;
 pub mod qpx;
 pub mod sdrf;
+pub mod sites;
 
 pub use arrow::record_batch::RecordBatch;
 pub use feature_mapping::{
     QpxFeatureProteinGroup, QpxFeatureProteinGroupReader, flatten_feature_protein_groups,
 };
 pub use group_specificity::{GroupSpecificPeptides, GroupSpecificity};
+pub use localization::{LocalizationCounts, LocalizedSite, read_localized_sites};
 pub use msstats::MsstatsReader;
 pub use peptide_parquet::{
     PeptideParquetRow, RawPeptideRow, RawPeptideTable, read_peptide_parquet,
@@ -27,6 +30,7 @@ pub use sdrf::{
     SdrfLookupCache, SdrfRawTable, SdrfRecord, SdrfTable, SharedSourceName, normalize_file_key,
     normalize_label_key,
 };
+pub use sites::{SITE_COLUMNS, SiteRow, write_site_parquet};
 
 pub const DEFAULT_QPX_BATCH_SIZE: usize = 65_536;
 
@@ -34,3 +38,6 @@ mod protein_groups;
 pub use protein_groups::{ProteinGroupOrders, parse_protein_accession};
 
 mod run;
+
+#[cfg(test)]
+mod tests;

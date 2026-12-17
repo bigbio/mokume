@@ -488,7 +488,12 @@ Site-level log2 ratios for TMT data: each localized modification site gets a
 ratio to its plex reference in every sample. Features come from a QPX feature
 parquet; sites come from QPX PSM files whose `modification_candidates` carry the
 localization of each PSM (for example the output of onsite). The two are joined
-on `feature_id`.
+on `feature_id`, so the PSM files and the feature parquet must come from the
+same dataset. Besides `feature_id`, `sequence` and `modification_candidates`,
+the PSM files need an `anchor_protein` column, which the QPX PSM view does not
+define: it names the protein to place each peptide on, as the first token of
+its FASTA header (`sp|P08237|PFKAM_HUMAN`) or as its accession (`P08237`, the
+form QPX writes).
 
 ```bash
 mokume quantify features2sites \
@@ -503,10 +508,14 @@ mokume quantify features2sites \
 
 A precursor's log2 ratio is its channel over the reference channel of its plex.
 `--ratio-normalization median` (the default) subtracts the sample's median
-precursor ratio first. A site's ratio in a sample is the median of the ratios of
-its precursors (peptidoform and charge); a feature that carries several sites
-counts for each of them. A PSM is kept when the local false localization rate
-of each requested modification on it is at most `--max-local-flr`.
+precursor ratio first, over the precursors of all sites, so a precursor of
+several sites counts once for each. A site's ratio in a sample is the median of
+the ratios of its precursors (peptidoform and charge); a feature that carries
+several sites counts for each of them. A PSM is kept when the local false
+localization rate of each requested modification on it is at most
+`--max-local-flr`. A modification without LucXor scores is kept only when it had
+a single possible placement. A peptide found more than once in its protein is
+placed at its first occurrence.
 
 Terminal candidates (position 0, the peptide N-terminus, or past the last
 residue, the C-terminus) are not residue sites: they count for the local FLR

@@ -110,14 +110,13 @@ removed (see Removed).
   name shared by several experiments, such as a super-SILAC mix, serves each of
   them; it formed a plex of its own before. `--irs-sdrf-value` makes a sample a
   reference only in the plexes of its matching rows, and `--tmt-row-merge
-  best-row` and `--tmt-interference-floor` use the same plexes.
+  best-row` and `--tmt-interference-floor` use the same plexes, grouping the
+  data files whose channels are in the same set of plexes.
 - `ratio` names each protein by its whole group, as the other methods do. It
   named a unique row by its first accession, so the unique rows of a group such
   as `A;B` counted for `A`, together with those of a group `A`, and with
   `--shared-peptides razor` the shared rows of `A;B` formed a protein of their
-  own. Files whose `unique` marks only rows of one-protein groups, such as
-  those of QPX specification 1.3 or later and MSstats input, give the same
-  output.
+  own.
 - SDRF label cells such as `AC=MS:1002623;nt=TMT127N` match their channel by
   the `NT=` name with the marker in any case, as `--irs-sdrf-value` does; a
   lower-case `nt=` label did not match its channel before.
@@ -138,6 +137,8 @@ removed (see Removed).
   imputation method. When the kernel cannot run the method on a dataset, as
   `impseq` and `seqknn` cannot without complete proteins, every missing cell
   takes the protein mean instead of the sample median.
+- The `plugin` extra requires `mcp` 2.3 or a later 2.x release, and the plugin
+  MCP server runs on the `mcp` 2 API.
 
 ### Added
 
@@ -169,9 +170,9 @@ removed (see Removed).
   `comment[technical replicate]` and `comment[fraction identifier]`, which
   usually means a duplicated name, and INFO otherwise. The output does not
   change.
-- `features2proteins --shared-peptides razor` counts each feature row marked
-  shared (`unique = false`) for the protein group in that row instead of
-  dropping it. The default `drop` keeps the previous output.
+- `features2proteins --shared-peptides razor` counts each shared feature row
+  for the protein group in that row instead of dropping it. The default `drop`
+  still leaves them out.
 
 ### Removed
 

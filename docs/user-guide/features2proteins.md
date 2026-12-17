@@ -547,6 +547,7 @@ mokume quantify features2proteins \
   data are not checked. Add `--irs-missing-reference drop` to leave out the
   samples of a plex without a reference, with a warning, instead of stopping the
   run. `--tmt-row-merge best-row` and `--tmt-interference-floor` use the same
+  plexes, grouping the data files whose channels are in the same set of
   plexes.
 - A `source name` that appears in several plexes gets a ratio within each of
   them, and each peptide takes the median of its plex ratios, so every

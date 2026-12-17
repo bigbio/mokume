@@ -4,7 +4,8 @@ use std::path::{Path, PathBuf};
 use clap::Args;
 use mokume_core::MokumeError;
 use mokume_pipeline::{
-    DEFAULT_MAX_LOCAL_FLR, FeatureToSitesConfig, SitesSummary, run_features_to_sites,
+    DEFAULT_MAX_LOCAL_FLR, DEFAULT_MIN_SITE_PROBABILITY, FeatureToSitesConfig, SitesSummary,
+    run_features_to_sites,
 };
 
 use crate::features_to_proteins::RatioArgs;
@@ -60,9 +61,18 @@ pub(crate) struct Features2SitesArgs {
         value_name = "FLR",
         default_value_t = DEFAULT_MAX_LOCAL_FLR,
         value_parser = parse_fraction,
-        help = "Largest local false localization rate of a kept PSM"
+        help = "Largest local false localization rate of a kept PSM (LucXor scores)"
     )]
     max_local_flr: f64,
+
+    #[arg(
+        long = "min-site-probability",
+        value_name = "PROBABILITY",
+        default_value_t = DEFAULT_MIN_SITE_PROBABILITY,
+        value_parser = parse_fraction,
+        help = "Smallest localization probability of each placed site of a PSM without LucXor scores whose modification had several possible placements (e.g. onsite --score phosphors, andes IPF)"
+    )]
+    min_site_probability: f64,
 
     #[command(flatten)]
     ratio: RatioArgs,
@@ -100,6 +110,7 @@ impl Features2SitesArgs {
             fasta: self.fasta,
             modifications: self.modification,
             max_local_flr: self.max_local_flr,
+            min_site_probability: self.min_site_probability,
             ratio: self.ratio.ratio_config(DEFAULT_RATIO_NORMALIZATION),
             irs: self.ratio.irs_config(false, None, false),
             output: self.output,
@@ -176,7 +187,10 @@ fn print_summary(summary: &SitesSummary) {
     println!("sites quantified: {}", summary.sites);
     println!("PSMs read: {}", counts.psms);
     println!("  decoys: {}", counts.decoys);
-    println!("  not localized (local FLR): {}", counts.not_localized);
+    println!(
+        "  not localized (local FLR or site probability): {}",
+        counts.not_localized
+    );
     println!(
         "  protein missing from the FASTA: {}",
         counts.protein_missing

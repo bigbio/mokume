@@ -7,20 +7,22 @@
 //! chosen placement (local false localization rate); its ranking then decides.
 
 mod batches;
+mod candidates;
 mod fasta;
 mod features;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use arrow::array::{Array, StructArray};
+use arrow::array::Array;
 use arrow::record_batch::RecordBatch;
 use mokume_core::{MokumeError, Result};
 
 use crate::psm::{optional_bool, optional_i64};
-use crate::qpx::{list_row_values, optional_f64_value, optional_i32_value, optional_string_value};
+use crate::qpx::optional_string_value;
 
 use batches::projected_batches;
+use candidates::{Candidate, read_candidates};
 use fasta::{Fasta, Protein, merge_isoleucine, read_fasta};
 use features::FeatureIndex;
 
@@ -65,7 +67,8 @@ pub struct LocalizationCounts {
     pub psms: usize,
     /// Decoy PSMs, never localized.
     pub decoys: usize,
-    /// Target PSMs carrying a requested modification whose placement failed the local FLR cut.
+    /// Target PSMs carrying a requested modification whose placement failed the local FLR
+    /// or site probability cut.
     pub not_localized: usize,
     /// Localized PSMs whose anchor protein is absent from the FASTA or does not contain the peptide.
     pub protein_missing: usize,
@@ -84,15 +87,17 @@ pub struct LocalizationCounts {
 
 /// Reads localized sites of the requested modifications from QPX PSM files.
 ///
-/// The placement of each requested modification is its N best candidates by
-/// [`SITE_SCORE`] (ties keep assigned candidates first), N being the number of
-/// assigned candidates of that modification; without any site score the assigned
-/// candidates are the placement. A modification that LucXor scored (any candidate
-/// with a site score or local FLR) passes when the largest [`LOCAL_FLR_SCORE`] over
-/// all its candidates is at most `max_local_flr`, and fails without any FLR. An
-/// unscored modification passes only when it had a single possible placement (as
-/// many candidates as placed sites). A PSM is kept when every requested modification
-/// placed on it passes.
+/// N, the number of assigned candidates of a requested modification, is the number of
+/// its sites. A modification that LucXor scored (any candidate with a site score or
+/// local FLR) is placed on its N best candidates by [`SITE_SCORE`] (ties keep assigned
+/// candidates first), or on the assigned ones without a site score, and passes when
+/// the largest [`LOCAL_FLR_SCORE`] over all its candidates is at most `max_local_flr`;
+/// it fails without any FLR. Otherwise a modification with a single possible
+/// placement (as many candidates as sites) passes on it. With several possible
+/// placements, the modification is placed on its N most probable candidates by the
+/// candidate `probability` (ties keep assigned candidates first) and passes when each
+/// placed probability is at least `min_site_probability`; without any probability it
+/// fails. A PSM is kept when every requested modification placed on it passes.
 ///
 /// A kept PSM belongs to the feature of its `feature_id`, or else to the feature of
 /// `features` (the QPX feature parquet) whose `psm_ids` list its `psm_id`; without
@@ -104,7 +109,7 @@ pub struct LocalizationCounts {
 /// header or by its accession. Sites are placed on the anchor protein at the first
 /// occurrence of the peptide sequence, with I and L treated as equal, and take their
 /// residue from the protein sequence. Terminal candidates (position 0, the
-/// N-terminus, or past the last residue, the C-terminus) count for the local FLR cut
+/// N-terminus, or past the last residue, the C-terminus) count for the cut
 /// but give no site and no multiplicity.
 ///
 /// A requested modification that appears in no candidate of any file is an error, as
@@ -116,21 +121,19 @@ pub fn read_localized_sites(
     features: &Path,
     modifications: &[String],
     max_local_flr: f64,
+    min_site_probability: f64,
 ) -> Result<(Vec<LocalizedSite>, LocalizationCounts)> {
     if modifications.is_empty() {
         return Err(invalid_input("no modification accession requested"));
     }
-    if max_local_flr.is_nan() || max_local_flr < 0.0 {
-        return Err(invalid_input(format!(
-            "maximum local FLR must be a non-negative number, got {max_local_flr}"
-        )));
-    }
+    check_cuts(max_local_flr, min_site_probability)?;
     let mut reader = SiteReader {
         proteins: read_fasta(fasta)?,
         features_path: features,
         features: None,
         modifications,
         max_local_flr,
+        min_site_probability,
         sites: Vec::new(),
         counts: LocalizationCounts::default(),
         seen: HashSet::new(),
@@ -161,6 +164,7 @@ struct SiteReader<'a> {
     features: Option<FeatureIndex>,
     modifications: &'a [String],
     max_local_flr: f64,
+    min_site_probability: f64,
     sites: Vec<LocalizedSite>,
     counts: LocalizationCounts,
     seen: HashSet<String>,
@@ -179,14 +183,6 @@ struct PsmColumns<'a> {
     anchor: Option<&'a dyn Array>,
     candidates: &'a dyn Array,
     is_decoy: Option<&'a dyn Array>,
-}
-
-struct Candidate {
-    position: i32,
-    accession: Option<String>,
-    assigned: bool,
-    local_flr: Option<f64>,
-    site_score: Option<f64>,
 }
 
 impl SiteReader<'_> {
@@ -388,12 +384,12 @@ impl SiteReader<'_> {
     }
 
     /// The placed candidates of every requested modification on one PSM, and whether
-    /// every placed modification passes the local FLR cut.
+    /// every placed modification passes its cut.
     fn placement<'c>(&self, candidates: &'c [Candidate]) -> (Vec<&'c Candidate>, bool) {
         let mut placed = Vec::new();
         let mut localized = true;
         for modification in self.modifications {
-            let mut group = candidates
+            let group = candidates
                 .iter()
                 .filter(|candidate| candidate.accession.as_deref() == Some(modification.as_str()))
                 .collect::<Vec<_>>();
@@ -401,37 +397,56 @@ impl SiteReader<'_> {
             if assigned == 0 {
                 continue;
             }
-            localized &= self.passes_local_flr(&group, assigned);
-            if group.iter().any(|candidate| candidate.site_score.is_some()) {
-                group.sort_by(|left, right| {
-                    let score = |candidate: &Candidate| {
-                        candidate
-                            .site_score
-                            .filter(|score| !score.is_nan())
-                            .unwrap_or(f64::NEG_INFINITY)
-                    };
-                    score(right)
-                        .total_cmp(&score(left))
-                        .then(right.assigned.cmp(&left.assigned))
-                });
-                placed.extend(group.into_iter().take(assigned));
-            } else {
-                placed.extend(group.into_iter().filter(|candidate| candidate.assigned));
-            }
+            let (kept, passes) = self.place_modification(group, assigned);
+            placed.extend(kept);
+            localized &= passes;
         }
         (placed, localized)
     }
 
-    /// LucXor reports one local FLR per PSM; the largest value over the candidates is
-    /// used so a value written on only some candidates still applies. Without any
-    /// LucXor score only a single possible placement (every candidate placed) passes.
-    fn passes_local_flr(&self, group: &[&Candidate], placed: usize) -> bool {
-        let scored = group
+    /// The placed candidates of one modification with `sites` assigned candidates, and
+    /// whether they pass the local FLR cut (LucXor) or the site probability cut.
+    fn place_modification<'c>(
+        &self,
+        mut group: Vec<&'c Candidate>,
+        sites: usize,
+    ) -> (Vec<&'c Candidate>, bool) {
+        if group
             .iter()
-            .any(|candidate| candidate.local_flr.is_some() || candidate.site_score.is_some());
-        if !scored {
-            return group.len() == placed;
+            .any(|candidate| candidate.local_flr.is_some() || candidate.site_score.is_some())
+        {
+            let passes = self.passes_local_flr(&group);
+            if group.iter().any(|candidate| candidate.site_score.is_some()) {
+                best_first(&mut group, |candidate| candidate.site_score);
+                group.truncate(sites);
+            } else {
+                group.retain(|candidate| candidate.assigned);
+            }
+            return (group, passes);
         }
+        if group.len() == sites {
+            return (group, true);
+        }
+        if group
+            .iter()
+            .all(|candidate| candidate.probability.is_none())
+        {
+            group.retain(|candidate| candidate.assigned);
+            return (group, false);
+        }
+        best_first(&mut group, |candidate| candidate.probability);
+        group.truncate(sites);
+        let passes = group.iter().all(|candidate| {
+            candidate
+                .probability
+                .is_some_and(|probability| probability >= self.min_site_probability)
+        });
+        (group, passes)
+    }
+
+    /// LucXor reports one local FLR per PSM; the largest value over the candidates is
+    /// used so a value written on only some candidates still applies.
+    fn passes_local_flr(&self, group: &[&Candidate]) -> bool {
         let mut flrs = group
             .iter()
             .filter_map(|candidate| candidate.local_flr)
@@ -454,6 +469,35 @@ impl SiteReader<'_> {
             .iter()
             .any(|modification| modification == accession)
     }
+}
+
+fn check_cuts(max_local_flr: f64, min_site_probability: f64) -> Result<()> {
+    if max_local_flr.is_nan() || max_local_flr < 0.0 {
+        return Err(invalid_input(format!(
+            "maximum local FLR must be a non-negative number, got {max_local_flr}"
+        )));
+    }
+    if !(0.0..=1.0).contains(&min_site_probability) {
+        return Err(invalid_input(format!(
+            "minimum site probability must be between 0 and 1, got {min_site_probability}"
+        )));
+    }
+    Ok(())
+}
+
+/// Sorts candidates by a score, highest first; a missing or NaN score is lowest and
+/// ties keep assigned candidates first.
+fn best_first(group: &mut [&Candidate], score: impl Fn(&Candidate) -> Option<f64>) {
+    let key = |candidate: &Candidate| {
+        score(candidate)
+            .filter(|value| !value.is_nan())
+            .unwrap_or(f64::NEG_INFINITY)
+    };
+    group.sort_by(|left, right| {
+        key(right)
+            .total_cmp(&key(left))
+            .then(right.assigned.cmp(&left.assigned))
+    });
 }
 
 /// The protein position, residue and modification of each kept candidate of a
@@ -488,81 +532,11 @@ fn protein_sites(
     Ok(placed)
 }
 
-fn read_candidates(array: &dyn Array, row: usize) -> Result<Vec<Candidate>> {
-    let Some(values) = list_row_values(array, row, "modification_candidates")? else {
-        return Ok(Vec::new());
-    };
-    let fields = values
-        .as_any()
-        .downcast_ref::<StructArray>()
-        .ok_or_else(|| invalid_input("modification_candidates must be a list of structs"))?;
-    let position = struct_field(fields, "position")?;
-    let accession = struct_field(fields, "accession")?;
-    let assigned = struct_field(fields, "assigned")?;
-    let scores = fields
-        .column_by_name("scores")
-        .map(|column| column.as_ref());
-    let mut candidates = Vec::with_capacity(fields.len());
-    for index in 0..fields.len() {
-        if fields.is_null(index) {
-            continue;
-        }
-        let Some(position) = optional_i32_value(position, index, "position")? else {
-            continue;
-        };
-        let (local_flr, site_score) = match scores {
-            Some(scores) => lucxor_scores(scores, index)?,
-            None => (None, None),
-        };
-        candidates.push(Candidate {
-            position,
-            accession: optional_string_value(accession, index, "accession")?,
-            assigned: optional_bool(assigned, index, "assigned")?.unwrap_or(false),
-            local_flr,
-            site_score,
-        });
-    }
-    Ok(candidates)
-}
-
-/// The local FLR and site score of one candidate, when LucXor scored it.
-fn lucxor_scores(scores: &dyn Array, index: usize) -> Result<(Option<f64>, Option<f64>)> {
-    let Some(values) = list_row_values(scores, index, "scores")? else {
-        return Ok((None, None));
-    };
-    let fields = values
-        .as_any()
-        .downcast_ref::<StructArray>()
-        .ok_or_else(|| invalid_input("modification_candidates.scores must be a list of structs"))?;
-    let names = struct_field(fields, "score_name")?;
-    let score_values = struct_field(fields, "score_value")?;
-    let (mut local_flr, mut site_score) = (None, None);
-    for score in 0..fields.len() {
-        match optional_string_value(names, score, "score_name")?.as_deref() {
-            Some(LOCAL_FLR_SCORE) => {
-                local_flr = optional_f64_value(score_values, score, "score_value")?;
-            }
-            Some(SITE_SCORE) => {
-                site_score = optional_f64_value(score_values, score, "score_value")?;
-            }
-            _ => {}
-        }
-    }
-    Ok((local_flr, site_score))
-}
-
 fn required_column<'a>(batch: &'a RecordBatch, name: &str) -> Result<&'a dyn Array> {
     batch
         .column_by_name(name)
         .map(|column| column.as_ref())
         .ok_or_else(|| invalid_input(format!("missing localization column `{name}`")))
-}
-
-fn struct_field<'a>(fields: &'a StructArray, name: &str) -> Result<&'a dyn Array> {
-    fields
-        .column_by_name(name)
-        .map(|column| column.as_ref())
-        .ok_or_else(|| invalid_input(format!("missing modification_candidates field `{name}`")))
 }
 
 fn invalid_input(message: impl Into<String>) -> MokumeError {

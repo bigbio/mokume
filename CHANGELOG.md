@@ -146,10 +146,12 @@ removed (see Removed).
   `modification_candidates` of QPX PSM files (such as onsite output) are joined
   to the features on the PSM's `feature_id`, or through the feature's
   `psm_ids`, and each peptide is placed on its feature's `anchor_protein` (or
-  on the PSM's own, when the PSM file has that column); PSMs pass at `--max-local-flr` (default 0.01), a site's
-  ratio is the median of its precursors' ratios to the plex reference, and
-  sample median centring is the default (`--ratio-normalization none` turns it
-  off).
+  on the PSM's own, when the PSM file has that column). PSMs with LucXor scores
+  pass at `--max-local-flr` (default 0.01); without them, each site placed by
+  the candidate `probability` (such as onsite `--score phosphors` or andes IPF)
+  must be at least `--min-site-probability` (default 0.75). A site's ratio is the median of its
+  precursors' ratios to the plex reference, and sample median centring is the
+  default (`--ratio-normalization none` turns it off).
   The reference and plex options are those of `--quant-method ratio`.
 - `features2proteins --quant-method ratio` accepts `--irs-sdrf-column` with
   `--irs-sdrf-value` to choose the reference channel, so a SILAC run can use

@@ -360,6 +360,7 @@ impl Fixture {
             fasta: self.fasta.clone(),
             modifications: vec![PHOSPHO.to_owned()],
             max_local_flr: 0.01,
+            min_site_probability: 0.75,
             ratio: RatioConfig {
                 normalization: normalization.to_owned(),
                 ..RatioConfig::default()

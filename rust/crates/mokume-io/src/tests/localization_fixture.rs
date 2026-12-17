@@ -27,6 +27,7 @@ pub(super) struct Candidate {
     pub(super) amino_acid: &'static str,
     pub(super) accession: &'static str,
     pub(super) assigned: bool,
+    pub(super) probability: Option<f64>,
     pub(super) local_flr: Option<f64>,
     pub(super) site_score: Option<f64>,
     pub(super) scores: Scores,
@@ -53,6 +54,7 @@ pub(super) fn candidate(
         amino_acid,
         accession,
         assigned,
+        probability: None,
         local_flr,
         site_score: None,
         scores: Scores::Written,
@@ -192,7 +194,9 @@ fn candidate_structs(all: &[&Candidate]) -> Result<StructArray, ArrowError> {
                 all.iter().map(|c| c.accession).collect::<Vec<_>>(),
             )) as ArrayRef,
             Arc::new(Float64Array::from(vec![79.966331; all.len()])) as ArrayRef,
-            Arc::new(Float64Array::from(vec![0.99; all.len()])) as ArrayRef,
+            Arc::new(Float64Array::from(
+                all.iter().map(|c| c.probability).collect::<Vec<_>>(),
+            )) as ArrayRef,
             Arc::new(BooleanArray::from(
                 all.iter().map(|c| c.assigned).collect::<Vec<_>>(),
             )) as ArrayRef,
@@ -338,6 +342,24 @@ pub(super) fn localize(
         &unread_features(directory.path()),
         &modifications,
         0.01,
+        0.75,
+    )?)
+}
+
+/// Localizes the phospho of one file whose PSMs carry their anchor protein and
+/// `feature_id`, at the default cuts.
+pub(super) fn localize_file(
+    file: PathBuf,
+    fasta: &Path,
+    directory: &Path,
+) -> Result<Outcome, Box<dyn std::error::Error>> {
+    Ok(read_localized_sites(
+        &[file],
+        fasta,
+        &unread_features(directory),
+        &[PHOSPHO.to_owned()],
+        0.01,
+        0.75,
     )?)
 }
 

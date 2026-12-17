@@ -28,6 +28,10 @@ use crate::{
 /// Default `--max-local-flr`.
 pub const DEFAULT_MAX_LOCAL_FLR: f64 = 0.01;
 
+/// Default `--min-site-probability`: class I sites (localization probability of at
+/// least 0.75).
+pub const DEFAULT_MIN_SITE_PROBABILITY: f64 = 0.75;
+
 /// Inputs and options of one site quantification. One call quantifies the
 /// localization files of one enrichment (for example the phospho runs).
 #[derive(Debug, Clone)]
@@ -44,6 +48,9 @@ pub struct FeatureToSitesConfig {
     pub modifications: Vec<String>,
     /// Largest local false localization rate of a kept PSM.
     pub max_local_flr: f64,
+    /// Smallest localization probability of each placed site of a PSM without LucXor
+    /// scores, when its modification had several possible placements.
+    pub min_site_probability: f64,
     /// Fraction merge and per-sample centring of the ratio method.
     pub ratio: RatioConfig,
     /// Reference samples and plexes, as for the ratio method.
@@ -133,6 +140,7 @@ impl SiteIndex {
             &config.parquet,
             &config.modifications,
             config.max_local_flr,
+            config.min_site_probability,
         )?;
         Ok((Self::new(localized)?, counts))
     }

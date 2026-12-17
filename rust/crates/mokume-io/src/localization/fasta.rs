@@ -18,8 +18,38 @@ pub(super) struct Protein {
     pub(super) merged: String,
 }
 
-/// Protein sequences keyed by the first token of the FASTA header (`sp|ACC|NAME`).
-pub(super) fn read_fasta(path: &Path) -> Result<HashMap<String, Protein>> {
+/// The proteins of a FASTA file.
+#[derive(Default)]
+pub(super) struct Fasta {
+    /// Keyed by the first token of the FASTA header (`sp|ACC|NAME`).
+    proteins: HashMap<String, Protein>,
+    /// The header token of each protein name (`ACC`), or `None` when several
+    /// entries share the name.
+    names: HashMap<String, Option<String>>,
+}
+
+impl Fasta {
+    /// The protein of a FASTA header token (`sp|P1|X`) or of its accession (`P1`).
+    pub(super) fn get(&self, anchor: &str) -> Option<&Protein> {
+        self.proteins
+            .get(anchor)
+            .or_else(|| self.proteins.get(self.names.get(anchor)?.as_ref()?))
+    }
+
+    /// The first entry of a repeated identifier wins.
+    fn insert(&mut self, identifier: String, sequence: String) {
+        if let Entry::Vacant(entry) = self.proteins.entry(identifier) {
+            let protein = Protein::new(entry.key(), sequence);
+            self.names
+                .entry(protein.name.clone())
+                .and_modify(|identifier| *identifier = None)
+                .or_insert_with(|| Some(entry.key().clone()));
+            entry.insert(protein);
+        }
+    }
+}
+
+pub(super) fn read_fasta(path: &Path) -> Result<Fasta> {
     let io_error = |source: std::io::Error| MokumeError::Io {
         path: path.to_path_buf(),
         source,
@@ -30,14 +60,14 @@ pub(super) fn read_fasta(path: &Path) -> Result<HashMap<String, Protein>> {
         });
     }
     let reader = BufReader::new(File::open(path).map_err(io_error)?);
-    let mut proteins = HashMap::new();
+    let mut fasta = Fasta::default();
     let mut current: Option<(String, String)> = None;
     for line in reader.lines() {
         let line = line.map_err(io_error)?;
         let line = line.trim();
         if let Some(header) = line.strip_prefix('>') {
             if let Some((identifier, sequence)) = current.take() {
-                insert_protein(&mut proteins, identifier, sequence);
+                fasta.insert(identifier, sequence);
             }
             let identifier = header.split_whitespace().next().unwrap_or_default();
             current = Some((identifier.to_owned(), String::new()));
@@ -46,17 +76,9 @@ pub(super) fn read_fasta(path: &Path) -> Result<HashMap<String, Protein>> {
         }
     }
     if let Some((identifier, sequence)) = current {
-        insert_protein(&mut proteins, identifier, sequence);
+        fasta.insert(identifier, sequence);
     }
-    Ok(proteins)
-}
-
-/// The first entry of a repeated identifier wins.
-fn insert_protein(proteins: &mut HashMap<String, Protein>, identifier: String, sequence: String) {
-    if let Entry::Vacant(entry) = proteins.entry(identifier) {
-        let protein = Protein::new(entry.key(), sequence);
-        entry.insert(protein);
-    }
+    Ok(fasta)
 }
 
 impl Protein {
@@ -71,12 +93,20 @@ impl Protein {
 }
 
 /// The accession of a FASTA identifier with its prefix kept: `sp|P1|X` -> `P1`,
-/// `CON_sp|P1|X` -> `CON_P1`, anything else as [`parse_protein_accession`] names it.
+/// `CON_sp|P1|X` and `CON_sp|CON_P1|X` -> `CON_P1`, anything else as
+/// [`parse_protein_accession`] names it.
 fn protein_name(identifier: &str) -> String {
     let prefixed = identifier.split_once('|').and_then(|(database, rest)| {
         let (prefix, database) = database.rsplit_once('_')?;
         let accession = parse_protein_accession(&format!("{database}|{rest}")).to_owned();
-        (accession != database).then(|| format!("{prefix}_{accession}"))
+        let prefix = format!("{prefix}_");
+        (accession != database).then(|| {
+            if accession.starts_with(&prefix) {
+                accession
+            } else {
+                prefix + &accession
+            }
+        })
     });
     prefixed.unwrap_or_else(|| parse_protein_accession(identifier).to_owned())
 }

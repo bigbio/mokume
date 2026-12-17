@@ -22,7 +22,7 @@ use crate::DEFAULT_QPX_BATCH_SIZE;
 use crate::psm::{optional_bool, optional_i64};
 use crate::qpx::{list_row_values, optional_f64_value, optional_i32_value, optional_string_value};
 
-use fasta::{Protein, merge_isoleucine, read_fasta};
+use fasta::{Fasta, Protein, merge_isoleucine, read_fasta};
 
 /// Score holding the local false localization rate of a candidate placement.
 pub const LOCAL_FLR_SCORE: &str = "onsite_lucxor_local_flr";
@@ -138,7 +138,7 @@ pub fn read_localized_sites(
 }
 
 struct SiteReader<'a> {
-    proteins: HashMap<String, Protein>,
+    proteins: Fasta,
     modifications: &'a [String],
     max_local_flr: f64,
     sites: Vec<LocalizedSite>,

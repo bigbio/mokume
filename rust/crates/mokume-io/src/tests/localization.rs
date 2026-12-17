@@ -187,6 +187,73 @@ fn il_equivalent_peptide_maps_to_protein() -> Result<(), Box<dyn std::error::Err
 }
 
 #[test]
+fn bare_accession_anchors_are_found() -> Result<(), Box<dyn std::error::Error>> {
+    let (sites, counts) = localize(
+        &[
+            // QPX writes anchors as bare accessions.
+            psm(
+                1,
+                "SGEAAVK",
+                "P00001",
+                Some(vec![candidate(1, "S", PHOSPHO, true, None)]),
+            ),
+            psm(
+                2,
+                "SGEAAVK",
+                "P99999",
+                Some(vec![candidate(1, "S", PHOSPHO, true, None)]),
+            ),
+        ],
+        &[PHOSPHO],
+    )?;
+    assert_eq!(sites, vec![site(1, 'S', 6, PHOSPHO, 1)]);
+    assert_eq!(counts.protein_missing, 1);
+    Ok(())
+}
+
+#[test]
+fn shared_accessions_are_not_guessed() -> Result<(), Box<dyn std::error::Error>> {
+    let directory = TempDir::new()?;
+    let file = write_psms(
+        directory.path(),
+        "run-a.psm.parquet",
+        &[
+            psm(
+                1,
+                "SGEAAVK",
+                "P00005",
+                Some(vec![candidate(1, "S", PHOSPHO, true, None)]),
+            ),
+            psm(
+                2,
+                "SGEAAVK",
+                "CONTAM_P00006",
+                Some(vec![candidate(1, "S", PHOSPHO, true, None)]),
+            ),
+        ],
+    )?;
+    // Two entries share the accession P00005; the contaminant repeats its prefix.
+    let fasta = write_fasta(
+        directory.path(),
+        &[
+            ("sp|P00005|A", "MSGEAAVKR"),
+            ("tr|P00005|B", "MKSGEAAVKR"),
+            ("CONTAM_sp|CONTAM_P00006|C", "MSGEAAVKR"),
+        ],
+    )?;
+    let (sites, counts) = read_localized_sites(&[file], &fasta, &[PHOSPHO.to_owned()], 0.01)?;
+    assert_eq!(
+        sites,
+        vec![LocalizedSite {
+            protein: "CONTAM_P00006".to_owned(),
+            ..site(2, 'S', 2, PHOSPHO, 1)
+        }]
+    );
+    assert_eq!(counts.protein_missing, 1);
+    Ok(())
+}
+
+#[test]
 fn prefixed_accessions_stay_apart() -> Result<(), Box<dyn std::error::Error>> {
     let directory = TempDir::new()?;
     let file = write_psms(
@@ -202,7 +269,7 @@ fn prefixed_accessions_stay_apart() -> Result<(), Box<dyn std::error::Error>> {
             psm(
                 2,
                 "SGEAAVK",
-                "CON_sp|P00003|Y",
+                "CON_P00003",
                 Some(vec![candidate(1, "S", PHOSPHO, true, None)]),
             ),
         ],

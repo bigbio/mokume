@@ -145,7 +145,7 @@ fn write_features(path: &Path, features: &[Feature]) -> TestResult {
     write_batch(path, &features_batch(features)?)
 }
 
-fn features_batch(features: &[Feature]) -> TestResult<RecordBatch> {
+fn feature_list_columns(features: &[Feature]) -> TestResult<(ListArray, ListArray)> {
     let channel_fields = Fields::from(vec![
         Field::new("label", DataType::Utf8, false),
         Field::new("intensity", DataType::Float64, false),
@@ -182,6 +182,11 @@ fn features_batch(features: &[Feature]) -> TestResult<RecordBatch> {
         Arc::new(StringArray::from(vec![PROTEIN; features.len()])),
         None,
     )?;
+    Ok((intensities, proteins))
+}
+
+fn features_batch(features: &[Feature]) -> TestResult<RecordBatch> {
+    let (intensities, proteins) = feature_list_columns(features)?;
     let batch = RecordBatch::try_from_iter([
         (
             "feature_id",
@@ -236,9 +241,7 @@ fn candidate_fields() -> Fields {
     ])
 }
 
-/// A localization file in the onsite shape. Every site is the only placement
-/// of its modification, so no LucXor score is needed.
-fn write_psms(path: &Path, psms: &[Psm]) -> TestResult {
+fn psm_candidates(psms: &[Psm]) -> TestResult<ListArray> {
     let sites = psms
         .iter()
         .flat_map(|psm| psm.sites.iter())
@@ -273,6 +276,13 @@ fn write_psms(path: &Path, psms: &[Psm]) -> TestResult {
         Arc::new(candidates),
         None,
     )?;
+    Ok(candidates)
+}
+
+/// A localization file in the onsite shape. Every site is the only placement
+/// of its modification, so no LucXor score is needed.
+fn write_psms(path: &Path, psms: &[Psm]) -> TestResult {
+    let candidates = psm_candidates(psms)?;
     let batch = RecordBatch::try_from_iter([
         (
             "feature_id",

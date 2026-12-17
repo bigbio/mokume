@@ -297,7 +297,7 @@ const CHANNELS: [[f64; 3]; 3] = [
     [100.0, 1600.0, 100.0],
 ];
 
-fn write_features(path: &Path) -> TestResult {
+fn feature_intensities() -> TestResult<ListArray> {
     let channel_fields = Fields::from(vec![
         Field::new("label", DataType::Utf8, false),
         Field::new("intensity", DataType::Float64, false),
@@ -327,6 +327,12 @@ fn write_features(path: &Path) -> TestResult {
         Arc::new(channels),
         None,
     )?;
+    Ok(intensities)
+}
+
+fn write_features(path: &Path) -> TestResult {
+    let n = CHANNELS.len();
+    let intensities = feature_intensities()?;
     let proteins = ListArray::try_new(
         Arc::new(Field::new("element", DataType::Utf8, true)),
         OffsetBuffer::from_lengths((0..n).map(|_| 1)),

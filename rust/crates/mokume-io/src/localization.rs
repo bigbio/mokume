@@ -6,10 +6,10 @@
 //! one placement was possible, LucXor scores every candidate (site score) and the
 //! chosen placement (local false localization rate); its ranking then decides.
 
-use std::collections::hash_map::Entry;
+mod fasta;
+
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs::File;
-use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 
 use arrow::array::{Array, StructArray};
@@ -19,9 +19,10 @@ use parquet::arrow::ProjectionMask;
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 
 use crate::DEFAULT_QPX_BATCH_SIZE;
-use crate::protein_groups::parse_protein_accession;
 use crate::psm::{optional_bool, optional_i64};
 use crate::qpx::{list_row_values, optional_f64_value, optional_i32_value, optional_string_value};
+
+use fasta::{Protein, merge_isoleucine, read_fasta};
 
 /// Score holding the local false localization rate of a candidate placement.
 pub const LOCAL_FLR_SCORE: &str = "onsite_lucxor_local_flr";
@@ -143,17 +144,20 @@ struct SiteReader<'a> {
     sites: Vec<LocalizedSite>,
     counts: LocalizationCounts,
     seen: HashSet<String>,
-    /// Per feature and modification: the residue positions placed by any of its PSMs,
-    /// and the most placed by a single PSM.
-    feature_sites: HashMap<(i64, String), (BTreeSet<u32>, usize)>,
+    /// The placements of each feature and modification.
+    feature_sites: HashMap<(i64, String), FeaturePlacements>,
 }
 
-/// A FASTA protein and its copy with I merged into L, for matching peptides.
-struct Protein {
-    /// Name written in [`LocalizedSite::protein`].
-    name: String,
-    sequence: String,
-    merged: String,
+/// The (protein, position) placements of one modification on one feature by any
+/// of its PSMs, and the most placed by a single PSM.
+type FeaturePlacements = (BTreeSet<(String, u32)>, usize);
+
+struct PsmColumns<'a> {
+    feature_id: &'a dyn Array,
+    sequence: &'a dyn Array,
+    anchor: &'a dyn Array,
+    candidates: &'a dyn Array,
+    is_decoy: Option<&'a dyn Array>,
 }
 
 struct Candidate {
@@ -212,49 +216,55 @@ impl SiteReader<'_> {
     }
 
     fn read_batch(&mut self, batch: &RecordBatch) -> Result<()> {
-        let feature_id = required_column(batch, "feature_id")?;
-        let sequence = required_column(batch, "sequence")?;
-        let anchor = required_column(batch, "anchor_protein")?;
-        let candidates = required_column(batch, "modification_candidates")?;
-        let is_decoy = batch
-            .column_by_name("is_decoy")
-            .map(|column| column.as_ref());
+        let columns = PsmColumns {
+            feature_id: required_column(batch, "feature_id")?,
+            sequence: required_column(batch, "sequence")?,
+            anchor: required_column(batch, "anchor_protein")?,
+            candidates: required_column(batch, "modification_candidates")?,
+            is_decoy: batch
+                .column_by_name("is_decoy")
+                .map(|column| column.as_ref()),
+        };
         for row in 0..batch.num_rows() {
-            self.counts.psms += 1;
-            let candidates = read_candidates(candidates, row)?;
-            for accession in candidates.iter().filter_map(|c| c.accession.as_deref()) {
-                if self.is_requested(accession) && !self.seen.contains(accession) {
-                    self.seen.insert(accession.to_owned());
-                }
-            }
-            let decoy = is_decoy
-                .map(|column| optional_bool(column, row, "is_decoy"))
-                .transpose()?
-                .flatten()
-                .unwrap_or(false);
-            if decoy {
-                self.counts.decoys += 1;
-                continue;
-            }
-            let (kept, localized) = self.placement(&candidates);
-            if kept.is_empty() {
-                continue;
-            }
-            if !localized {
-                self.counts.not_localized += 1;
-                continue;
-            }
-            let Some(feature_id) = optional_i64(feature_id, row, "feature_id")? else {
-                self.counts.no_feature += 1;
-                continue;
-            };
-            let sequence = optional_string_value(sequence, row, "sequence")?.ok_or_else(|| {
-                invalid_input(format!("localization sequence is null at row {row}"))
-            })?;
-            let anchor = optional_string_value(anchor, row, "anchor_protein")?;
-            self.place(feature_id, &sequence, anchor.as_deref(), &kept)?;
+            self.read_row(&columns, row)?;
         }
         Ok(())
+    }
+
+    fn read_row(&mut self, columns: &PsmColumns<'_>, row: usize) -> Result<()> {
+        self.counts.psms += 1;
+        let candidates = read_candidates(columns.candidates, row)?;
+        for accession in candidates.iter().filter_map(|c| c.accession.as_deref()) {
+            if self.is_requested(accession) && !self.seen.contains(accession) {
+                self.seen.insert(accession.to_owned());
+            }
+        }
+        let decoy = columns
+            .is_decoy
+            .map(|column| optional_bool(column, row, "is_decoy"))
+            .transpose()?
+            .flatten()
+            .unwrap_or(false);
+        if decoy {
+            self.counts.decoys += 1;
+            return Ok(());
+        }
+        let (kept, localized) = self.placement(&candidates);
+        if kept.is_empty() {
+            return Ok(());
+        }
+        if !localized {
+            self.counts.not_localized += 1;
+            return Ok(());
+        }
+        let Some(feature_id) = optional_i64(columns.feature_id, row, "feature_id")? else {
+            self.counts.no_feature += 1;
+            return Ok(());
+        };
+        let sequence = optional_string_value(columns.sequence, row, "sequence")?
+            .ok_or_else(|| invalid_input(format!("localization sequence is null at row {row}")))?;
+        let anchor = optional_string_value(columns.anchor, row, "anchor_protein")?;
+        self.place(feature_id, &sequence, anchor.as_deref(), &kept)
     }
 
     fn place(
@@ -264,12 +274,12 @@ impl SiteReader<'_> {
         anchor: Option<&str>,
         kept: &[&Candidate],
     ) -> Result<()> {
-        let protein = anchor.and_then(|anchor| self.proteins.get(anchor.trim()));
         let peptide = merge_isoleucine(sequence);
-        let start = protein
+        let Some((protein, start)) = anchor
+            .and_then(|anchor| self.proteins.get(anchor.trim()))
             .filter(|_| !peptide.is_empty())
-            .and_then(|protein| protein.merged.find(&peptide));
-        let (Some(protein), Some(start)) = (protein, start) else {
+            .and_then(|protein| Some((protein, protein.merged.find(&peptide)?)))
+        else {
             self.counts.protein_missing += 1;
             return Ok(());
         };
@@ -280,43 +290,9 @@ impl SiteReader<'_> {
         {
             self.counts.repeated_peptide += 1;
         }
-        let residues = protein.sequence.as_bytes();
-        let mut placed = BTreeSet::new();
-        for candidate in kept {
-            // Terminal candidates (0 and past the last residue) are no residue site.
-            let Some(offset) = usize::try_from(candidate.position)
-                .ok()
-                .and_then(|position| position.checked_sub(1))
-                .filter(|offset| *offset < peptide.len())
-            else {
-                continue;
-            };
-            let index = start + offset;
-            let position = u32::try_from(index + 1).map_err(|_| {
-                invalid_input(format!(
-                    "protein position overflows u32 in `{}`",
-                    protein.name
-                ))
-            })?;
-            let modification = candidate.accession.clone().unwrap_or_default();
-            placed.insert((position, char::from(residues[index]), modification));
-        }
-        let mut per_modification = HashMap::<&str, usize>::new();
-        for (_, _, modification) in &placed {
-            *per_modification.entry(modification.as_str()).or_default() += 1;
-        }
-        for (position, _, modification) in &placed {
-            let (positions, most) = self
-                .feature_sites
-                .entry((feature_id, modification.clone()))
-                .or_default();
-            positions.insert(*position);
-            let count = per_modification
-                .get(modification.as_str())
-                .copied()
-                .unwrap_or(0);
-            *most = (*most).max(count);
-        }
+        let placed = protein_sites(protein, start, peptide.len(), kept)?;
+        let name = protein.name.clone();
+        let per_modification = self.record_placements(feature_id, &name, &placed);
         let multiplicity = |modification: &str| {
             u8::try_from(per_modification.get(modification).copied().unwrap_or(0))
                 .unwrap_or(u8::MAX)
@@ -326,7 +302,7 @@ impl SiteReader<'_> {
             .iter()
             .map(|(position, residue, modification)| LocalizedSite {
                 feature_id,
-                protein: protein.name.clone(),
+                protein: name.clone(),
                 residue: *residue,
                 position: *position,
                 modification: modification.clone(),
@@ -335,6 +311,30 @@ impl SiteReader<'_> {
             .collect::<Vec<_>>();
         self.sites.extend(sites);
         Ok(())
+    }
+
+    /// Record the placements of one PSM on its feature; returns the number of sites
+    /// of each modification on the PSM.
+    fn record_placements(
+        &mut self,
+        feature_id: i64,
+        protein: &str,
+        placed: &BTreeSet<(u32, char, String)>,
+    ) -> HashMap<String, usize> {
+        let mut per_modification = HashMap::<String, usize>::new();
+        for (_, _, modification) in placed {
+            *per_modification.entry(modification.clone()).or_default() += 1;
+        }
+        for (position, _, modification) in placed {
+            let (positions, most) = self
+                .feature_sites
+                .entry((feature_id, modification.clone()))
+                .or_default();
+            positions.insert((protein.to_owned(), *position));
+            let count = per_modification.get(modification).copied().unwrap_or(0);
+            *most = (*most).max(count);
+        }
+        per_modification
     }
 
     /// The placed candidates of every requested modification on one PSM, and whether
@@ -406,6 +406,38 @@ impl SiteReader<'_> {
     }
 }
 
+/// The protein position, residue and modification of each kept candidate of a
+/// peptide that starts at `start` (0-based) in `protein`.
+fn protein_sites(
+    protein: &Protein,
+    start: usize,
+    length: usize,
+    kept: &[&Candidate],
+) -> Result<BTreeSet<(u32, char, String)>> {
+    let residues = protein.sequence.as_bytes();
+    let mut placed = BTreeSet::new();
+    for candidate in kept {
+        // Terminal candidates (0 and past the last residue) are no residue site.
+        let Some(offset) = usize::try_from(candidate.position)
+            .ok()
+            .and_then(|position| position.checked_sub(1))
+            .filter(|offset| *offset < length)
+        else {
+            continue;
+        };
+        let index = start + offset;
+        let position = u32::try_from(index + 1).map_err(|_| {
+            invalid_input(format!(
+                "protein position overflows u32 in `{}`",
+                protein.name
+            ))
+        })?;
+        let modification = candidate.accession.clone().unwrap_or_default();
+        placed.insert((position, char::from(residues[index]), modification));
+    }
+    Ok(placed)
+}
+
 fn read_candidates(array: &dyn Array, row: usize) -> Result<Vec<Candidate>> {
     let Some(values) = list_row_values(array, row, "modification_candidates")? else {
         return Ok(Vec::new());
@@ -467,74 +499,6 @@ fn lucxor_scores(scores: &dyn Array, index: usize) -> Result<(Option<f64>, Optio
         }
     }
     Ok((local_flr, site_score))
-}
-
-/// Protein sequences keyed by the first token of the FASTA header (`sp|ACC|NAME`).
-fn read_fasta(path: &Path) -> Result<HashMap<String, Protein>> {
-    let io_error = |source: std::io::Error| MokumeError::Io {
-        path: path.to_path_buf(),
-        source,
-    };
-    if !path.exists() {
-        return Err(MokumeError::MissingInput {
-            path: path.to_path_buf(),
-        });
-    }
-    let reader = BufReader::new(File::open(path).map_err(io_error)?);
-    let mut proteins = HashMap::new();
-    let mut current: Option<(String, String)> = None;
-    for line in reader.lines() {
-        let line = line.map_err(io_error)?;
-        let line = line.trim();
-        if let Some(header) = line.strip_prefix('>') {
-            if let Some((identifier, sequence)) = current.take() {
-                insert_protein(&mut proteins, identifier, sequence);
-            }
-            let identifier = header.split_whitespace().next().unwrap_or_default();
-            current = Some((identifier.to_owned(), String::new()));
-        } else if let Some((_, sequence)) = current.as_mut() {
-            sequence.push_str(&line.to_ascii_uppercase());
-        }
-    }
-    if let Some((identifier, sequence)) = current {
-        insert_protein(&mut proteins, identifier, sequence);
-    }
-    Ok(proteins)
-}
-
-/// The first entry of a repeated identifier wins.
-fn insert_protein(proteins: &mut HashMap<String, Protein>, identifier: String, sequence: String) {
-    if let Entry::Vacant(entry) = proteins.entry(identifier) {
-        let protein = Protein::new(entry.key(), sequence);
-        entry.insert(protein);
-    }
-}
-
-impl Protein {
-    fn new(identifier: &str, sequence: String) -> Self {
-        let merged = merge_isoleucine(&sequence);
-        Self {
-            name: protein_name(identifier),
-            sequence,
-            merged,
-        }
-    }
-}
-
-/// The accession of a FASTA identifier with its prefix kept: `sp|P1|X` -> `P1`,
-/// `CON_sp|P1|X` -> `CON_P1`, anything else as [`parse_protein_accession`] names it.
-fn protein_name(identifier: &str) -> String {
-    let prefixed = identifier.split_once('|').and_then(|(database, rest)| {
-        let (prefix, database) = database.rsplit_once('_')?;
-        let accession = parse_protein_accession(&format!("{database}|{rest}")).to_owned();
-        (accession != database).then(|| format!("{prefix}_{accession}"))
-    });
-    prefixed.unwrap_or_else(|| parse_protein_accession(identifier).to_owned())
-}
-
-/// The sequence with every I written as L (the two residues have the same mass).
-fn merge_isoleucine(sequence: &str) -> String {
-    sequence.replace('I', "L")
 }
 
 fn required_column<'a>(batch: &'a RecordBatch, name: &str) -> Result<&'a dyn Array> {

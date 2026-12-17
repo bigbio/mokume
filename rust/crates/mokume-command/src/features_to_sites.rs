@@ -70,7 +70,7 @@ pub(crate) struct Features2SitesArgs {
         value_name = "PROBABILITY",
         default_value_t = DEFAULT_MIN_SITE_PROBABILITY,
         value_parser = parse_fraction,
-        help = "Smallest localization probability of each placed site of a PSM without LucXor scores whose modification had several possible placements (e.g. onsite --score phosphors, andes IPF)"
+        help = "Smallest localization probability of each placed site of a modification without LucXor scores (e.g. onsite --score phosphors, andes IPF)"
     )]
     min_site_probability: f64,
 

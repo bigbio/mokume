@@ -149,7 +149,7 @@ removed (see Removed).
   on the PSM's own, when the PSM file has that column). PSMs with LucXor scores
   pass at `--max-local-flr` (default 0.01); without them, each site placed by
   the candidate `probability` (such as onsite `--score phosphors` or andes IPF)
-  must be at least `--min-site-probability` (default 0.75). A site's ratio is the median of its
+  must have a probability of at least `--min-site-probability` (default 0.75). A site's ratio is the median of its
   precursors' ratios to the plex reference, and sample median centring is the
   default (`--ratio-normalization none` turns it off).
   The reference and plex options are those of `--quant-method ratio`.

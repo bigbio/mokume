@@ -92,12 +92,14 @@ pub struct LocalizationCounts {
 /// local FLR) is placed on its N best candidates by [`SITE_SCORE`] (ties keep assigned
 /// candidates first), or on the assigned ones without a site score, and passes when
 /// the largest [`LOCAL_FLR_SCORE`] over all its candidates is at most `max_local_flr`;
-/// it fails without any FLR. Otherwise a modification with a single possible
-/// placement (as many candidates as sites) passes on it. With several possible
-/// placements, the modification is placed on its N most probable candidates by the
-/// candidate `probability` (ties keep assigned candidates first) and passes when each
-/// placed probability is at least `min_site_probability`; without any probability it
-/// fails. A PSM is kept when every requested modification placed on it passes.
+/// it fails without any FLR. Otherwise, without any candidate `probability`, the
+/// modification passes only on a single possible placement (as many candidates as
+/// sites). With probabilities, it is placed on its N most probable candidates (ties
+/// keep assigned candidates first) and passes when each placed probability is at least
+/// `min_site_probability`; it fails when an assigned candidate has no probability, a
+/// site the producer did not localize. A producer that localizes may leave out
+/// unlikely candidates, so a single listed placement is cut too. A PSM is kept when
+/// every requested modification placed on it passes.
 ///
 /// A kept PSM belongs to the feature of its `feature_id`, or else to the feature of
 /// `features` (the QPX feature parquet) whose `psm_ids` list its `psm_id`; without
@@ -424,12 +426,17 @@ impl SiteReader<'_> {
             }
             return (group, passes);
         }
-        if group.len() == sites {
-            return (group, true);
-        }
         if group
             .iter()
             .all(|candidate| candidate.probability.is_none())
+        {
+            let passes = group.len() == sites;
+            group.retain(|candidate| candidate.assigned);
+            return (group, passes);
+        }
+        if group
+            .iter()
+            .any(|candidate| candidate.assigned && candidate.probability.is_none())
         {
             group.retain(|candidate| candidate.assigned);
             return (group, false);

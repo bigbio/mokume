@@ -187,6 +187,8 @@ fn feature_list_columns(features: &[Feature]) -> TestResult<(ListArray, ListArra
 
 fn features_batch(features: &[Feature]) -> TestResult<RecordBatch> {
     let (intensities, proteins) = feature_list_columns(features)?;
+    // QPX names the anchor protein by its accession.
+    let anchors = StringArray::from(vec!["P00001"; features.len()]);
     let batch = RecordBatch::try_from_iter([
         (
             "feature_id",
@@ -228,6 +230,7 @@ fn features_batch(features: &[Feature]) -> TestResult<RecordBatch> {
         ),
         ("intensities", Arc::new(intensities) as ArrayRef),
         ("pg_accessions", Arc::new(proteins) as ArrayRef),
+        ("anchor_protein", Arc::new(anchors) as ArrayRef),
     ])?;
     Ok(batch)
 }
@@ -279,8 +282,9 @@ fn psm_candidates(psms: &[Psm]) -> TestResult<ListArray> {
     Ok(candidates)
 }
 
-/// A localization file in the onsite shape. Every site is the only placement
-/// of its modification, so no LucXor score is needed.
+/// A localization file in the onsite shape, without an anchor protein (the QPX
+/// PSM view has none): each peptide is placed on that of its feature. Every
+/// site is the only placement of its modification, so no LucXor score is needed.
 fn write_psms(path: &Path, psms: &[Psm]) -> TestResult {
     let candidates = psm_candidates(psms)?;
     let batch = RecordBatch::try_from_iter([
@@ -299,10 +303,6 @@ fn write_psms(path: &Path, psms: &[Psm]) -> TestResult {
         (
             "is_decoy",
             Arc::new(BooleanArray::from(vec![false; psms.len()])) as ArrayRef,
-        ),
-        (
-            "anchor_protein",
-            Arc::new(StringArray::from(vec![PROTEIN; psms.len()])) as ArrayRef,
         ),
         ("modification_candidates", Arc::new(candidates) as ArrayRef),
     ])?;
@@ -481,12 +481,13 @@ fn multiplicity_keeps_sites_apart() -> TestResult {
 fn unjoined_runs_are_counted() -> TestResult {
     let fixture = Fixture::new()?;
     // plex2 features have no localization file; plex3 localizations have no
-    // features.
+    // features, so no anchor protein either.
     let (summary, table) = run(&fixture.config(&["plex1", "plex3"], "none", "sites.tsv"))?;
     assert_eq!(summary.features, 8);
     assert_eq!(summary.joined, 6);
     assert_eq!(summary.unjoined, 2);
-    assert_eq!(summary.unjoined_localized, 1);
+    assert_eq!(summary.unjoined_localized, 0);
+    assert_eq!(summary.localization.no_anchor, 1);
     assert_eq!(summary.localization.psms, 7);
     assert!(table.iter().all(|row| row[6] == "S1" || row[6] == "S2"));
     Ok(())

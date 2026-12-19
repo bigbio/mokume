@@ -491,13 +491,14 @@ ignored.
 Site-level log2 ratios for TMT data: each localized modification site gets a
 ratio to its plex reference in every sample. Features come from a QPX feature
 parquet; sites come from QPX PSM files whose `modification_candidates` carry the
-localization of each PSM (for example the output of onsite). The two are joined
-on `feature_id`, so the PSM files and the feature parquet must come from the
-same dataset. Besides `feature_id`, `sequence` and `modification_candidates`,
-the PSM files need an `anchor_protein` column, which the QPX PSM view does not
-define: it names the protein to place each peptide on, as the first token of
-its FASTA header (`sp|P08237|PFKAM_HUMAN`) or as its accession (`P08237`, the
-form QPX writes).
+localization of each PSM (for example the output of onsite). A PSM belongs to
+the feature of its `feature_id`, or, without one, to the feature whose `psm_ids`
+list its `psm_id`, so the PSM files and the feature parquet must come from the
+same dataset. Each peptide is placed on the `anchor_protein` of its feature, or
+on the PSM's own `anchor_protein` when the PSM file has that column (the QPX
+PSM view does not define it). The protein is looked up in the FASTA by the
+first token of its header (`sp|P08237|PFKAM_HUMAN`) or by its accession
+(`P08237`, the form QPX writes).
 
 ```bash
 mokume quantify features2sites \
@@ -525,9 +526,10 @@ Terminal candidates (position 0, the peptide N-terminus, or past the last
 residue, the C-terminus) are not residue sites: they count for the local FLR
 cut of their PSM but give no row in the output and do not raise the multiplicity
 of residue sites on the same peptide. A protein N-terminal acetyl is therefore
-not reported. A kept PSM without a `feature_id` is skipped and counted. The same
-localization file named twice (directly and through its directory) is read
-once.
+not reported. A kept PSM linked to no feature, or without an anchor protein
+(its feature has none or is not in the parquet, for example after the protein
+FDR), is skipped and counted. The same localization file named twice (directly
+and through its directory) is read once.
 
 One call quantifies one enrichment. `--modification` may be repeated for
 modifications that occur in the same localization files, but modifications of
@@ -537,7 +539,7 @@ Multiplicity counts the sites of the modification on the same peptide, up to 3.
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `-p`, `--parquet` | required | Feature-level QPX parquet with `feature_id` and reporter intensities |
+| `-p`, `--parquet` | required | Feature-level QPX parquet with `feature_id`, `anchor_protein` and reporter intensities, and `psm_ids` for PSM files without `feature_id` |
 | `--localization` | required | QPX PSM parquet with `modification_candidates`, or a directory of `*.psm.parquet` files (sorted; an error if it has none); repeatable |
 | `-s`, `--sdrf` | required | SDRF with the reporter label and plex of each sample |
 | `--fasta` | required | Protein sequences used to place peptide sites on protein positions |
@@ -557,8 +559,8 @@ The output has one row per site and sample, with the columns `site_id`,
 `n_features` is the number of precursors behind the ratio. In parquet output,
 `position`, `multiplicity` and `n_features` are int64. The command prints
 how many features joined to a localized site, how many sites were quantified,
-how many PSMs were dropped for decoy status, local FLR, a missing protein or a
-missing `feature_id`, and how many features had PSMs that placed a modification
+how many PSMs were dropped for decoy status, local FLR, a protein missing from
+the FASTA, no linked feature or no anchor protein, and how many features had PSMs that placed a modification
 on different residues (such a feature feeds each of those sites).
 
 ---

@@ -24,7 +24,7 @@ pub(crate) struct Features2SitesArgs {
         long = "parquet",
         value_name = "FILE",
         required = true,
-        help = "Feature-level QPX input with feature_id and reporter intensities"
+        help = "Feature-level QPX input with feature_id, anchor_protein and reporter intensities, and psm_ids for PSM files without feature_id"
     )]
     parquet: PathBuf,
 
@@ -185,7 +185,14 @@ fn print_summary(summary: &SitesSummary) {
         "  peptide repeated in its protein: {}",
         counts.repeated_peptide
     );
-    println!("  without a feature_id: {}", counts.no_feature);
+    println!(
+        "  linked to no feature (feature_id or psm_ids): {}",
+        counts.no_feature
+    );
+    println!(
+        "  without an anchor protein (PSM or feature): {}",
+        counts.no_anchor
+    );
     println!(
         "features localized to different residues by their PSMs: {}",
         counts.conflicting_features

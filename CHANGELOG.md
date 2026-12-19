@@ -142,10 +142,11 @@ removed (see Removed).
 
 ### Added
 
-- `quantify features2sites`: TMT site-level log2 ratios. Features are joined on
-  `feature_id` to the `modification_candidates` of QPX PSM files (such as
-  onsite output) that also carry an `anchor_protein` column, the protein each
-  peptide is placed on; PSMs pass at `--max-local-flr` (default 0.01), a site's
+- `quantify features2sites`: TMT site-level log2 ratios. The
+  `modification_candidates` of QPX PSM files (such as onsite output) are joined
+  to the features on the PSM's `feature_id`, or through the feature's
+  `psm_ids`, and each peptide is placed on its feature's `anchor_protein` (or
+  on the PSM's own, when the PSM file has that column); PSMs pass at `--max-local-flr` (default 0.01), a site's
   ratio is the median of its precursors' ratios to the plex reference, and
   sample median centring is the default (`--ratio-normalization none` turns it
   off).

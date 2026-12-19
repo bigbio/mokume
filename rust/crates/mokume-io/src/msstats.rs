@@ -139,6 +139,7 @@ impl<'a> MsstatsReader<'a> {
             run_file_name,
             protein_accessions,
             unique: Some(unique),
+            is_group_unique: None,
             label,
             intensity,
             row_start: true,

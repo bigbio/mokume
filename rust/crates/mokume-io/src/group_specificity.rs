@@ -1,9 +1,12 @@
-//! Group specificity of QPX features. QPX marks `unique` true only for a
-//! peptide of a one-protein group, so a peptide of a multi-protein group reads
-//! as shared even when no protein of another group has it. Such a peptide is
-//! group-specific, as in MaxQuant's "Unique (Groups)", when the pepmap view
-//! beside the feature file maps it to its group and to no protein of another
-//! group of the file.
+//! Group specificity of QPX features. Mokume quantifies protein groups, so a
+//! peptide counts as unique when it is unique to its group, as in MaxQuant's
+//! "Unique (Groups)". QPX marks `unique` true only for a peptide of a
+//! one-protein group, and some converters only when the peptide maps to no
+//! other protein, so a peptide reads as shared even when no protein of another
+//! group has it. Such a peptide is group-specific when its `is_group_unique`
+//! (QPX specification 1.5) says so, or, without that value, when the pepmap
+//! view beside the feature file maps it to its group and to no protein of
+//! another group of the file.
 
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
@@ -26,31 +29,38 @@ const OPENMS_GROUP_UNIQUE: (u32, u32, u32, bool) = (1, 1, 4, true);
 /// Converters that write no pepmap and mark every peptide of a multi-protein
 /// group `unique = false`: the group is all their files say about a peptide.
 const WITHOUT_PEPMAP: [&str; 4] = ["cdap", "openms-consensus", "quantms-msstats", "spectronaut"];
+/// The column `qpxc merge` adds to the feature files it writes: the source of
+/// a row.
+const MERGE_SOURCE_COLUMN: &str = "source_dataset";
 
 /// How [`GroupSpecificPeptides::classify`] decided a feature.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GroupSpecificity {
-    /// Not a `unique = false` feature of a multi-protein group in a file whose
-    /// `unique` marks one-protein groups only: `unique` is kept.
+    /// `unique` is kept: the file's `unique` does not mark one-protein groups
+    /// only, `unique` is not false, or nothing maps the peptide of a
+    /// `unique = false` one-protein group.
     Unchanged,
+    /// `is_group_unique` is true where `unique` is not: unique to the group.
+    ByColumn,
     /// The pepmap maps the peptide to its group and to no protein of another
     /// group: unique to the group.
     ByPepmap,
     /// The converter writes no pepmap, so the group decides: unique to it.
     WithoutPepmap,
-    /// The pepmap maps the peptide to a protein of another group, which may be
-    /// a member of its own group that another group also lists.
+    /// `is_group_unique` is false, or the pepmap maps the peptide to a protein
+    /// of another group, which may be a member of its own group that another
+    /// group also lists.
     Shared,
     /// Without a mapping, the group shares a member with another group of the
     /// file, so the group cannot tell whether the peptide is in both.
     NotOneGroup,
-    /// No pepmap maps the peptide to its group, though its converter records
-    /// the mapping there: `unique` is kept.
+    /// No pepmap maps the peptide of a multi-protein group to its group, though
+    /// its converter records the mapping there: `unique` is kept.
     NoMapping,
 }
 
-/// Decides which `unique = false` features of multi-protein groups are
-/// group-specific, for one QPX feature file.
+/// Decides which features are unique to their protein group, for one QPX
+/// feature file.
 #[derive(Debug, Default)]
 pub struct GroupSpecificPeptides {
     applies: bool,
@@ -71,7 +81,7 @@ impl GroupSpecificPeptides {
         if !footer.one_protein_unique() {
             return Ok(Self::default());
         }
-        let pepmap_path = sibling_pepmap(path);
+        let pepmap_path = sibling_pepmap(path, footer.merged);
         let pepmap = pepmap_path.as_deref().map(read_pepmap).transpose()?;
         Ok(Self {
             applies: true,
@@ -98,23 +108,30 @@ impl GroupSpecificPeptides {
         self.pepmap_path.as_deref()
     }
 
-    /// Set `unique` of a `unique = false` feature of a multi-protein group to
-    /// true when it is group-specific; `groups` holds the lists of the file.
+    /// Set `unique` of a feature to whether its peptide is unique to its
+    /// protein group, which is what quantifying the group needs; `groups`
+    /// holds the lists of the file.
     pub fn classify(
         &self,
         feature: &mut QpxFeatureRecord,
         groups: &ProteinGroupOrders,
     ) -> GroupSpecificity {
-        if !self.applies || feature.unique != Some(false) {
+        if !self.applies {
             return GroupSpecificity::Unchanged;
         }
-        let members = feature
-            .protein_accessions
-            .iter()
-            .map(|accession| accession.trim())
-            .filter(|accession| !parse_protein_accession(accession).is_empty())
-            .collect::<HashSet<_>>();
-        if members.len() < 2 {
+        if let Some(specificity) = in_no_listed_group(feature, groups) {
+            return specificity;
+        }
+        // `is_group_unique` is the converter's verdict; the pepmap is the
+        // fallback for rows without one.
+        if let Some(group_unique) = feature.is_group_unique {
+            return by_column(feature, group_unique);
+        }
+        if feature.unique != Some(false) {
+            return GroupSpecificity::Unchanged;
+        }
+        let members = group_members(feature);
+        if members.is_empty() {
             return GroupSpecificity::Unchanged;
         }
         // Groups may overlap (DIA-NN without protein inference reports `A` and
@@ -135,6 +152,9 @@ impl GroupSpecificPeptides {
             .any(|accession| members.contains(accession.as_str()))
         {
             GroupSpecificity::ByPepmap
+        } else if members.len() < 2 {
+            // Without a mapping, nothing shows the peptide is in this group only.
+            return GroupSpecificity::Unchanged;
         } else if !self.group_decides {
             // A mapping without a member of the group says nothing about it.
             return GroupSpecificity::NoMapping;
@@ -148,11 +168,55 @@ impl GroupSpecificPeptides {
     }
 }
 
-/// The footer entries that say what `unique` means.
+/// Set `unique` of `feature` to its `is_group_unique`, `group_unique`.
+fn by_column(feature: &mut QpxFeatureRecord, group_unique: bool) -> GroupSpecificity {
+    let was_unique = feature.unique == Some(true);
+    feature.unique = Some(group_unique);
+    match (group_unique, was_unique) {
+        (false, _) => GroupSpecificity::Shared,
+        (true, true) => GroupSpecificity::Unchanged,
+        (true, false) => GroupSpecificity::ByColumn,
+    }
+}
+
+/// The decision on a row whose group is one protein the feature file does not
+/// list alone, as the reader takes the anchor protein as the group of a row
+/// without one. The row is in no group the file reports, so it is shared; a
+/// file that lists no group keeps its rows as written.
+fn in_no_listed_group(
+    feature: &mut QpxFeatureRecord,
+    groups: &ProteinGroupOrders,
+) -> Option<GroupSpecificity> {
+    let [accession] = feature.protein_accessions.as_slice() else {
+        return None;
+    };
+    if groups.lists_alone(accession) {
+        return None;
+    }
+    if !groups.lists_any() {
+        return Some(GroupSpecificity::Unchanged);
+    }
+    feature.unique = Some(false);
+    Some(GroupSpecificity::Shared)
+}
+
+/// The accessions of the protein group of `feature`.
+fn group_members(feature: &QpxFeatureRecord) -> HashSet<&str> {
+    feature
+        .protein_accessions
+        .iter()
+        .map(|accession| accession.trim())
+        .filter(|accession| !parse_protein_accession(accession).is_empty())
+        .collect()
+}
+
+/// The footer entries that say what `unique` means, and whether the file is
+/// part of a view `qpxc merge` wrote.
 struct Footer {
     spec: Option<(u32, u32)>,
     writer: Option<(u32, u32, u32, bool)>,
     creator: Option<String>,
+    merged: bool,
 }
 
 impl Footer {
@@ -173,6 +237,7 @@ impl Footer {
                 .as_deref()
                 .and_then(parse_package_version),
             creator: value("creator"),
+            merged: metadata.schema().index_of(MERGE_SOURCE_COLUMN).is_ok(),
         })
     }
 
@@ -212,13 +277,27 @@ fn parse_package_version(value: &str) -> Option<(u32, u32, u32, bool)> {
 }
 
 /// `<prefix>.pepmap.parquet` beside `<prefix>.feature.parquet`, when it exists.
-fn sibling_pepmap(feature: &Path) -> Option<PathBuf> {
+/// `qpxc merge` writes the features of sources with different identity
+/// composites as `<prefix>-1.feature.parquet`, `<prefix>-2...`, one view with
+/// one `<prefix>.pepmap.parquet`, which a `merged` part falls back to.
+fn sibling_pepmap(feature: &Path, merged: bool) -> Option<PathBuf> {
     let name = feature.file_name()?.to_str()?;
     let prefix = name.strip_suffix("feature.parquet")?;
     if !(prefix.is_empty() || prefix.ends_with('.')) {
         return None;
     }
     let path = feature.with_file_name(format!("{prefix}pepmap.parquet"));
+    if path.is_file() {
+        return Some(path);
+    }
+    if !merged {
+        return None;
+    }
+    let (view, part) = prefix.strip_suffix('.')?.rsplit_once('-')?;
+    if part.is_empty() || !part.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let path = feature.with_file_name(format!("{view}.pepmap.parquet"));
     path.is_file().then_some(path)
 }
 

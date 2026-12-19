@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::File;
 use std::path::Path;
 
@@ -15,6 +15,8 @@ pub struct ProteinGroupOrders {
     orders: HashMap<Vec<String>, Vec<String>>,
     /// Member -> the number of distinct member sets of the file that have it.
     lists: HashMap<String, usize>,
+    /// The members the file lists alone.
+    alone: HashSet<String>,
 }
 
 impl ProteinGroupOrders {
@@ -49,6 +51,16 @@ impl ProteinGroupOrders {
     /// How many lists of the file, counted by member set, have `accession`.
     pub fn lists_with(&self, accession: &str) -> usize {
         self.lists.get(accession.trim()).copied().unwrap_or(0)
+    }
+
+    /// Whether the file lists any protein.
+    pub fn lists_any(&self) -> bool {
+        !self.lists.is_empty()
+    }
+
+    /// Whether a list of the file has `accession` alone.
+    pub fn lists_alone(&self, accession: &str) -> bool {
+        self.alone.contains(accession.trim())
     }
 }
 
@@ -123,6 +135,14 @@ impl ObservedOrders {
         for member in self.orders.keys().flatten() {
             *lists.entry(member.clone()).or_default() += 1;
         }
+        let alone = self
+            .orders
+            .keys()
+            .filter_map(|members| match members.as_slice() {
+                [member] => Some(member.clone()),
+                _ => None,
+            })
+            .collect();
         let orders = if self
             .raw_lists
             .iter()
@@ -135,7 +155,11 @@ impl ObservedOrders {
                 .map(|(raw, key)| (raw, self.orders[&key].1.clone()))
                 .collect()
         };
-        ProteinGroupOrders { orders, lists }
+        ProteinGroupOrders {
+            orders,
+            lists,
+            alone,
+        }
     }
 }
 

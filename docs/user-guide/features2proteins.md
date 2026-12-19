@@ -209,11 +209,20 @@ which does not read `unique`. `features2peptides` keeps shared peptides with
 
 QPX marks `unique` true only for a peptide of a one-protein group: in feature
 files of QPX specification 1.3 or later, and in OpenMS consensusXML
-conversions from QPX 1.1.4. In these files a `unique = false` peptide of a
-multi-protein group counts as unique to its group when the pepmap view beside
-the feature file (`<prefix>.pepmap.parquet` next to
-`<prefix>.feature.parquet`) maps it to the group and to no protein of another
-group in the file. It stays shared when:
+conversions from QPX 1.1.4; some converters also mark it false when the
+peptide maps to another protein, in no group or in another group. QPX
+specification 1.5 adds `is_group_unique`: true when no protein the peptide maps
+to is in another group of the dataset. In these files a row with an
+`is_group_unique` value counts as unique to its group when the value is true
+and as shared when it is false, whatever its `unique`. The rules below apply to
+rows without one.
+
+A `unique = false` peptide counts as unique to its group when the pepmap view
+beside the feature file
+(`<prefix>.pepmap.parquet` next to `<prefix>.feature.parquet`, or next to the
+`<prefix>-1.feature.parquet`, `<prefix>-2.feature.parquet`, ... parts that
+`qpxc merge` writes, which carry its `source_dataset` column) maps it to the
+group and to no protein of another group in the file. It stays shared when:
 
 - the pepmap maps it to a protein of another group, as for a MaxQuant razor
   peptide. Groups may share proteins, as `A` and `A;B` of DIA-NN without
@@ -227,10 +236,20 @@ group in the file. It stays shared when:
 
 The OpenMS consensusXML, Spectronaut, CDAP and quantms MSstats converters
 write no pepmap and mark every peptide of a multi-protein group
-`unique = false`; for their files a group that shares no protein with another
-group of the file is enough. The log reports how many feature rows each rule
-kept or left shared. Other files and `--msstats` input use `unique` as
-written.
+`unique = false`; for their files a multi-protein group that shares no protein
+with another group of the file is enough. A `unique = false` peptide of a
+one-protein group that no pepmap maps to its group stays shared.
+
+A row with neither a `unique` nor an `is_group_unique` value counts as unique
+when its group has one protein, so a peptide that also maps to a protein outside
+its group counts too. A row without `pg_accessions` takes its `anchor_protein`
+as its group. When the file does not list that protein as a group of its own,
+the row is in no group the file reports, so it counts as shared whatever its
+`unique` and `is_group_unique`; the QPX specification leaves `anchor_protein`
+null when `pg_accessions` is. In a file that lists no group, such rows keep
+their values. The log reports, for each rule, the feature rows it made unique to
+their group or found shared; rows left as written are not counted. Other files
+and `--msstats` input use `unique` as written.
 
 ## Minimum Unique Peptides Filter
 
@@ -246,13 +265,13 @@ option.
 ## Shared Peptides
 
 A search engine marks a feature row as shared (`unique = false`) when its
-peptide maps to more than one protein; a row without a `unique` value counts
-as shared when it lists more than one accession. In QPX files a peptide
-unique to its multi-protein group is not shared (see
-[Unique Peptides](#unique-peptides)). By default shared rows are dropped, so a
-protein group is quantified from its unique peptides only. Pass
-`--shared-peptides razor` to count each shared row for the protein group
-written in that row, as MaxQuant's "unique + razor" setting does:
+peptide maps to more than one protein; a row with neither a `unique` nor an
+`is_group_unique` value counts as shared when it lists more than one accession.
+In QPX files a peptide unique to its protein group is not shared, even when its
+`unique` is false (see [Unique Peptides](#unique-peptides)). By default shared
+rows are dropped, so a protein group is quantified from its unique peptides
+only. Pass `--shared-peptides razor` to count each shared row for the protein
+group written in that row, as MaxQuant's "unique + razor" setting does:
 
 ```bash
 mokume quantify features2proteins \

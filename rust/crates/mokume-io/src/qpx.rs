@@ -27,13 +27,14 @@ pub(crate) const PROTEIN_GROUP_COLUMNS: &[&str] =
 pub(crate) const PROTEIN_GROUP_FIELDS: &[&str] = &["accession", "protein_accession", "protein"];
 const ANCHOR_PROTEIN_COLUMNS: &[&str] = &["anchor_protein", "protein"];
 const UNIQUE_COLUMNS: &[&str] = &["unique", "is_unique"];
+const GROUP_UNIQUE_COLUMNS: &[&str] = &["is_group_unique"];
 const DECOY_COLUMNS: &[&str] = &["is_decoy", "decoy"];
 const PEPTIDE_QVALUE_COLUMNS: &[&str] = &["peptide_qvalue", "peptide_q_value"];
 const PG_QVALUE_COLUMNS: &[&str] = &["pg_global_qvalue", "protein_qvalue"];
 const SCORE_COLUMNS: &[&str] = &["additional_scores"];
 const ID_RUN_COLUMNS: &[&str] = &["id_run_file_name"];
 const FEATURE_ID_COLUMNS: &[&str] = &["feature_id"];
-const FEATURE_COLUMNS: [&[&str]; 12] = [
+const FEATURE_COLUMNS: [&[&str]; 13] = [
     FEATURE_ID_COLUMNS,
     SEQUENCE_COLUMNS,
     PEPTIDOFORM_COLUMNS,
@@ -43,6 +44,7 @@ const FEATURE_COLUMNS: [&[&str]; 12] = [
     PROTEIN_GROUP_COLUMNS,
     ANCHOR_PROTEIN_COLUMNS,
     UNIQUE_COLUMNS,
+    GROUP_UNIQUE_COLUMNS,
     DECOY_COLUMNS,
     PEPTIDE_QVALUE_COLUMNS,
     PG_QVALUE_COLUMNS,
@@ -61,6 +63,9 @@ pub struct QpxFeatureRecord {
     pub protein_accessions: Vec<String>,
     pub anchor_protein: Option<String>,
     pub unique: Option<bool>,
+    /// QPX `is_group_unique` (specification 1.5): no protein the peptide maps
+    /// to is in another protein group of the dataset; `None` when unknown.
+    pub is_group_unique: Option<bool>,
     pub is_decoy: Option<bool>,
     pub peptide_qvalue: Option<f64>,
     pub pg_global_qvalue: Option<f64>,
@@ -411,6 +416,7 @@ struct QpxBatchColumns<'a> {
     protein_groups: &'a dyn Array,
     anchor_protein: Option<&'a dyn Array>,
     unique: Option<&'a dyn Array>,
+    is_group_unique: Option<&'a dyn Array>,
     is_decoy: Option<&'a dyn Array>,
     peptide_qvalue: Option<&'a dyn Array>,
     pg_global_qvalue: Option<&'a dyn Array>,
@@ -433,6 +439,7 @@ impl<'a> QpxBatchColumns<'a> {
             protein_groups: column_by_names(batch, PROTEIN_GROUP_COLUMNS)?,
             anchor_protein: optional_column_by_names(batch, ANCHOR_PROTEIN_COLUMNS),
             unique: optional_column_by_names(batch, UNIQUE_COLUMNS),
+            is_group_unique: optional_column_by_names(batch, GROUP_UNIQUE_COLUMNS),
             is_decoy: optional_column_by_names(batch, DECOY_COLUMNS),
             peptide_qvalue: optional_column_by_names(batch, PEPTIDE_QVALUE_COLUMNS),
             pg_global_qvalue: optional_column_by_names(batch, PG_QVALUE_COLUMNS),
@@ -454,6 +461,7 @@ struct QpxRowMetadata {
     protein_accessions: Vec<String>,
     anchor_protein: Option<String>,
     unique: Option<bool>,
+    is_group_unique: Option<bool>,
     is_decoy: Option<bool>,
     peptide_qvalue: Option<f64>,
     pg_global_qvalue: Option<f64>,
@@ -494,6 +502,11 @@ impl QpxRowMetadata {
             protein_accessions,
             anchor_protein,
             unique: optional_bool_column_value(columns.unique, row, "unique")?,
+            is_group_unique: optional_bool_column_value(
+                columns.is_group_unique,
+                row,
+                "is_group_unique",
+            )?,
             is_decoy: optional_bool_column_value(columns.is_decoy, row, "is_decoy")?,
             peptide_qvalue,
             pg_global_qvalue,
@@ -617,6 +630,7 @@ fn qpx_feature_record(
         protein_accessions: metadata.protein_accessions.clone(),
         anchor_protein: metadata.anchor_protein.clone(),
         unique: metadata.unique,
+        is_group_unique: metadata.is_group_unique,
         is_decoy: metadata.is_decoy,
         peptide_qvalue: metadata.peptide_qvalue,
         pg_global_qvalue: metadata.pg_global_qvalue,
@@ -1701,6 +1715,23 @@ mod tests {
             assert_eq!(records[0].label.as_deref(), Some("TMT127"));
             assert_eq!(records[0].modifications.is_some(), with_modifications);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn reads_is_group_unique() -> Result<(), Box<dyn std::error::Error>> {
+        let batch = id_run_batch(None, new_qpx_intensities()?)?;
+        let batch = with_column(
+            batch,
+            "is_group_unique",
+            Arc::new(BooleanArray::from(vec![Some(true)])),
+        )?;
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("group_unique.parquet");
+        write_scores(&path, &[batch], false)?;
+        let mut reader = QpxParquetReader::open(&path, 8, None, false, false)?;
+        let batch = reader.next_raw_batch().ok_or("missing batch")??;
+        assert_eq!(flatten_qpx_batch(&batch)?[0].is_group_unique, Some(true));
         Ok(())
     }
 

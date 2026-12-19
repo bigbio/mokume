@@ -204,9 +204,9 @@ fn only_unique_false_features_of_several_proteins_are_decided() {
     let (_dir, path) = dataset(&footer("openms-consensus"), None);
     let (peptides, groups) = open(&path);
     for (accessions, unique) in [
-        (&["A"][..], Some(false)),
-        (&["A", " A"][..], Some(false)),
-        (&["A", ""][..], Some(false)),
+        (&["C"][..], Some(false)),
+        (&["C", " C"][..], Some(false)),
+        (&["C", ""][..], Some(false)),
         (&["A", "B"][..], None),
         (&["A", "B"][..], Some(true)),
     ] {
@@ -269,6 +269,121 @@ fn a_pepmap_decides_before_the_converter_does() {
 }
 
 #[test]
+fn is_group_unique_decides_before_the_pepmap() {
+    let pepmap: PepmapRows<'_> = &[("INGROUP", &["A"]), ("OTHER", &["C"])];
+    let (_dir, path) = dataset(&stamp("1.5", "1.5.0", "maxquant"), Some(pepmap));
+    let (peptides, groups) = open(&path);
+    for (sequence, group_unique, expected, unique) in [
+        ("INGROUP", Some(false), GroupSpecificity::Shared, false),
+        ("OTHER", Some(true), GroupSpecificity::ByColumn, true),
+        ("INGROUP", None, GroupSpecificity::ByPepmap, true),
+        ("OTHER", None, GroupSpecificity::Shared, false),
+    ] {
+        let mut feature = feature(sequence, &["A", "B"], Some(false));
+        feature.is_group_unique = group_unique;
+        assert_eq!(
+            (peptides.classify(&mut feature, &groups), feature.unique),
+            (expected, Some(unique)),
+            "{sequence} {group_unique:?}"
+        );
+    }
+    // The column decides a one-protein group and a null `unique` too.
+    for (unique, group_unique, expected) in [
+        (Some(false), true, GroupSpecificity::ByColumn),
+        (Some(true), true, GroupSpecificity::Unchanged),
+        (None, true, GroupSpecificity::ByColumn),
+        (None, false, GroupSpecificity::Shared),
+    ] {
+        let mut feature = feature("OTHER", &["C"], unique);
+        feature.is_group_unique = Some(group_unique);
+        assert_eq!(
+            (peptides.classify(&mut feature, &groups), feature.unique),
+            (expected, Some(group_unique)),
+            "{unique:?} {group_unique}"
+        );
+    }
+}
+
+#[test]
+fn the_pepmap_decides_a_one_protein_group() {
+    // DIA-NN reports group `C` for a peptide it also maps to `D`, in no group.
+    let pepmap: PepmapRows<'_> = &[("UNLISTED", &["C", "D"]), ("OTHER", &["C", "A"])];
+    let (_dir, path) = dataset(&footer("diann"), Some(pepmap));
+    let (peptides, groups) = open(&path);
+    for (sequence, expected, unique) in [
+        ("UNLISTED", GroupSpecificity::ByPepmap, Some(true)),
+        ("OTHER", GroupSpecificity::Shared, Some(false)),
+        ("UNMAPPED", GroupSpecificity::Unchanged, Some(false)),
+    ] {
+        let mut feature = feature(sequence, &["C"], Some(false));
+        assert_eq!(
+            (peptides.classify(&mut feature, &groups), feature.unique),
+            (expected, unique),
+            "{sequence}"
+        );
+    }
+    // Without a pepmap, `unique = false` of a one-protein group stays.
+    let (_dir, path) = dataset(&footer("openms-consensus"), None);
+    let (peptides, groups) = open(&path);
+    let mut feature = feature("SEQ", &["C"], Some(false));
+    assert_eq!(
+        (peptides.classify(&mut feature, &groups), feature.unique),
+        (GroupSpecificity::Unchanged, Some(false))
+    );
+}
+
+#[test]
+fn a_row_in_no_listed_group_is_shared() {
+    // MaxQuant evidence without a group: the reader takes the anchor protein
+    // as the group. `P9` is listed only with other proteins, `P7` nowhere.
+    let lists: &[&[&str]] = &[&["P9", "P8"], &["P9", "P6"], &["P4"]];
+    let pepmap: PepmapRows<'_> = &[("P9", &["P9"]), ("P7", &["P7"]), ("P4", &["P4"])];
+    let (_dir, path) = dataset_with(&footer("maxquant"), lists, Some(pepmap));
+    let (peptides, groups) = open(&path);
+    for group in ["P9", "P7"] {
+        for unique in [None, Some(false), Some(true)] {
+            for group_unique in [None, Some(true)] {
+                let mut feature = feature(group, &[group], unique);
+                feature.is_group_unique = group_unique;
+                assert_eq!(
+                    (peptides.classify(&mut feature, &groups), feature.unique),
+                    (GroupSpecificity::Shared, Some(false)),
+                    "{group} {unique:?} {group_unique:?}"
+                );
+            }
+        }
+    }
+    // The group the file lists alone keeps the other rules.
+    for (unique, expected) in [
+        (None, (GroupSpecificity::Unchanged, None)),
+        (Some(false), (GroupSpecificity::ByPepmap, Some(true))),
+    ] {
+        let mut feature = feature("P4", &["P4"], unique);
+        assert_eq!(
+            (peptides.classify(&mut feature, &groups), feature.unique),
+            expected
+        );
+    }
+}
+
+#[test]
+fn a_file_that_lists_no_group_keeps_its_rows() {
+    let pepmap: PepmapRows<'_> = &[("P7", &["P7"]), ("P7P6", &["P7", "P6"])];
+    let (_dir, path) = dataset_with(&footer("maxquant"), &[], Some(pepmap));
+    let (peptides, groups) = open(&path);
+    for sequence in ["P7", "P7P6"] {
+        for unique in [None, Some(false), Some(true)] {
+            let mut feature = feature(sequence, &["P7"], unique);
+            assert_eq!(
+                (peptides.classify(&mut feature, &groups), feature.unique),
+                (GroupSpecificity::Unchanged, unique),
+                "{sequence} {unique:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_member_another_group_lists_is_in_another_group() {
     // DIA-NN without protein inference reports `A` and `A;B`.
     let groups: &[&[&str]] = &[&["A", "B"], &["A"]];
@@ -312,15 +427,96 @@ fn only_a_feature_file_name_has_a_sibling_pepmap() {
         File::create(dir.path().join(name)).unwrap();
     }
     assert_eq!(
-        sibling_pepmap(&dir.path().join("feature.parquet")),
+        sibling_pepmap(&dir.path().join("feature.parquet"), false),
         Some(dir.path().join("pepmap.parquet"))
     );
     assert_eq!(
-        sibling_pepmap(&dir.path().join("x.feature.parquet")),
+        sibling_pepmap(&dir.path().join("x.feature.parquet"), false),
         Some(dir.path().join("x.pepmap.parquet"))
     );
-    assert_eq!(sibling_pepmap(&dir.path().join("xfeature.parquet")), None);
-    assert_eq!(sibling_pepmap(&dir.path().join("y.feature.parquet")), None);
+    for name in ["xfeature.parquet", "y.feature.parquet"] {
+        assert_eq!(
+            sibling_pepmap(&dir.path().join(name), false),
+            None,
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_part_of_a_merged_view_falls_back_to_its_pepmap() {
+    let dir = tempfile::tempdir().unwrap();
+    for name in [
+        "merged.pepmap.parquet",
+        "own.pepmap.parquet",
+        "own-2.pepmap.parquet",
+    ] {
+        File::create(dir.path().join(name)).unwrap();
+    }
+    let pepmap = |feature: &str| sibling_pepmap(&dir.path().join(feature), true);
+    let merged = Some(dir.path().join("merged.pepmap.parquet"));
+    assert_eq!(pepmap("merged-1.feature.parquet"), merged);
+    // A dataset `qpxc merge` did not write keeps to its own prefix.
+    assert_eq!(
+        sibling_pepmap(&dir.path().join("merged-1.feature.parquet"), false),
+        None
+    );
+    assert_eq!(pepmap("merged-12.feature.parquet"), merged);
+    // A part's own pepmap comes first.
+    assert_eq!(
+        pepmap("own-2.feature.parquet"),
+        Some(dir.path().join("own-2.pepmap.parquet"))
+    );
+    for name in [
+        "merged-x.feature.parquet",
+        "merged-.feature.parquet",
+        "other-1.feature.parquet",
+    ] {
+        assert_eq!(pepmap(name), None, "{name}");
+    }
+}
+
+#[test]
+fn only_a_merged_view_has_the_pepmap_of_its_prefix() {
+    let dir = tempfile::tempdir().unwrap();
+    let sequences = || -> ArrayRef { Arc::new(StringArray::from(vec!["SEQ"])) };
+    let footer = stamp("1.5", "1.5.0", "qpx");
+    for prefix in ["merged", "other"] {
+        write(
+            &dir.path().join(format!("{prefix}.pepmap.parquet")),
+            vec![
+                ("sequence", sequences()),
+                ("pg_accessions", accession_lists(&[&["A"]])),
+            ],
+            &footer,
+        );
+    }
+    let mut columns = vec![
+        ("sequence", sequences()),
+        ("pg_accessions", accession_lists(&[&["A"]])),
+    ];
+    write(
+        &dir.path().join("other-1.feature.parquet"),
+        columns.clone(),
+        &footer,
+    );
+    columns.push(("source_dataset", sequences()));
+    write(
+        &dir.path().join("merged-1.feature.parquet"),
+        columns,
+        &footer,
+    );
+    let pepmap = |feature: &str| {
+        GroupSpecificPeptides::from_path(&dir.path().join(feature))
+            .unwrap()
+            .pepmap_path()
+            .map(Path::to_path_buf)
+    };
+    assert_eq!(
+        pepmap("merged-1.feature.parquet"),
+        Some(dir.path().join("merged.pepmap.parquet"))
+    );
+    assert_eq!(pepmap("other-1.feature.parquet"), None);
 }
 
 #[test]

@@ -11,24 +11,43 @@ removed (see Removed).
 - Sample-level peptide exports and quantification methods that merge runs by
   maximum take the maximum ion intensity within each technical replicate.
   They average those maxima across the replicates that measured the ion.
-- QPX marks `unique` true only for a peptide of a one-protein group, in
-  feature files of specification 1.3 or later and in OpenMS consensusXML
-  conversions from QPX 1.1.4, so `features2proteins` and `features2peptides`
-  dropped every multi-protein group of these files when they quantify from
-  unique peptides. A `unique = false` peptide of a multi-protein group now
-  counts as unique to its group when the pepmap view beside the feature file
-  maps it to its group and to no protein of another group, a protein of its
-  group included when another group lists it too, or, for converters that write
-  no pepmap (OpenMS consensusXML, Spectronaut, CDAP and quantms MSstats), when
-  its group shares no protein with another group of the file. MaxQuant,
-  DIA-NN, FragPipe and Proteome Discoverer files without a pepmap keep
-  `unique` as written. More groups are reported: 900 instead of 820 on
-  PXD001819 MaxQuant and 786 instead of 762 on PXD036609 DIA-NN converted with
-  QPX 1.4.0, and 838 instead of 824 on the quantms PXD070151 consensusXML
-  converted with QPX 1.1.4. With run and sample normalization off the other
-  groups are unchanged; with the defaults they move by a median 0.06 to 0.9%
-  (at most 2.5%) because the added peptides enter normalization. Other files
-  and `--msstats` input are unchanged.
+- QPX marks `unique` true only for a peptide of a one-protein group, in feature
+  files of specification 1.3 or later and in OpenMS consensusXML conversions
+  from QPX 1.1.4, and some converters only when the peptide maps to no other
+  protein. So `features2proteins` and `features2peptides`, when they quantify
+  from unique peptides, dropped every multi-protein group of these files and the
+  peptides of one-protein groups that also map to a protein in no group. A
+  `unique = false` peptide now counts as unique to its group when the pepmap
+  view beside the feature file maps it to its group and to no protein of another
+  group, a protein of its group included when another group lists it too, or, in
+  a multi-protein group of a converter that writes no pepmap (OpenMS
+  consensusXML, Spectronaut, CDAP and quantms MSstats), when its group shares no
+  protein with another group of the file. From QPX specification 1.5 the
+  feature's `is_group_unique` decides instead wherever it is set, so a
+  conversion without a pepmap keeps the peptides unique to its groups. A row
+  without a group, which the reader assigns to its anchor protein, counts as
+  shared unless the file lists that protein as a group of its own or lists no
+  group at all. Other MaxQuant, DIA-NN, FragPipe and Proteome Discoverer files
+  without a pepmap keep `unique` as written. More groups are reported: 900
+  instead of 820 on PXD001819 MaxQuant, 836 instead of 762 on PXD036609 DIA-NN
+  and 351 instead of 323 on PXD081924 FragPipe converted with QPX 1.4.0, 838
+  instead of 824 on the quantms PXD070151 consensusXML converted with QPX 1.1.4,
+  and 7,813 instead of 7,772 on an andes search of the CPTAC SKCM
+  phosphoproteome (PDC000734) converted to specification 1.5. With run and
+  sample normalization off only the groups whose peptides change move. With the
+  defaults the other groups move too, because the added peptides enter
+  normalization: by a median 0.06 to 0.9% (at most 2.5%) on the MaxQuant,
+  consensusXML and quantms MSstats files measured; on PXD036609, whose
+  one-protein groups gain 17,124 feature rows, and on PXD081924 each sample
+  moves as a whole, which shifts the ratios between samples by up to 7.7% and
+  6.0%. On PXD001819 MaxQuant and PXD036609 DIA-NN a specification 1.5 file
+  gives the same result as the QPX 1.4.0 file with its pepmap. The
+  `<prefix>-1.feature.parquet`, `<prefix>-2.feature.parquet`, ... parts that
+  `qpxc merge` writes for sources with different identity composites read the
+  merged `<prefix>.pepmap.parquet`: the PXD081924 FragPipe part of a merge with
+  a Proteome Discoverer dataset, both converted with QPX 1.4.0, gives the same
+  result as the dataset read alone. Other files and `--msstats` input are
+  unchanged.
 - The unique-peptide filter (`--min-unique` in `features2proteins` and
   `features2peptides`, `min_unique_peptides` in filter configs and the Python
   API) defaults to 0, no filtering; it was 2. Proteins with one peptide in a

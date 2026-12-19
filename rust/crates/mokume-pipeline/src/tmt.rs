@@ -4,13 +4,20 @@ mod floor;
 mod impurity;
 
 use std::collections::hash_map::DefaultHasher;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::hash::{Hash, Hasher};
 use std::path::Path;
+use std::sync::Arc;
 
 use mokume_core::{MokumeError, Result, TmtConfig, TmtRowMerge};
-use mokume_io::{QpxFeatureRecord, SdrfTable, reject_isotope_corrected};
+use mokume_io::{
+    QpxFeatureRecord, SdrfRawTable, SdrfRecord, SdrfTable, normalize_file_key,
+    reject_isotope_corrected,
+};
 use tracing::{info, warn};
+
+use crate::aggregation::FeatureAggregation;
+use crate::plex::{RunPlexes, derive_sample_plexes};
 
 use floor::{PlexModel, PlexSample, plex_model};
 use impurity::{ImpurityMatrix, channel_key};
@@ -26,12 +33,43 @@ struct TmtStats {
     dropped_rows: u64,
 }
 
+#[derive(Debug)]
+pub(crate) enum TmtPlexes {
+    BySample(HashMap<String, String>),
+    ByChannel(Arc<RunPlexes>),
+}
+
+impl TmtPlexes {
+    pub(crate) fn for_aggregation(
+        aggregation: &FeatureAggregation,
+        sdrf: Option<&SdrfTable>,
+        raw_sdrf: Option<&SdrfRawTable>,
+        plex_column: Option<&str>,
+    ) -> Result<Self> {
+        if let FeatureAggregation::Ratio(ratio) = aggregation {
+            return Ok(Self::ByChannel(Arc::clone(&ratio.plexes)));
+        }
+        let sample_plex = match sdrf {
+            Some(table) => derive_sample_plexes(table, raw_sdrf, plex_column)?.0,
+            None => HashMap::new(),
+        };
+        Ok(Self::BySample(sample_plex))
+    }
+
+    fn name(&self, record: &SdrfRecord) -> Option<&str> {
+        match self {
+            Self::BySample(plexes) => plexes.get(&record.sample_accession).map(String::as_str),
+            Self::ByChannel(plexes) => plexes.plex_of_record(record).map(|id| plexes.name(id)),
+        }
+    }
+}
+
 /// Applies impurity correction, the interference floor and best-row selection to rows.
 #[derive(Debug)]
 pub(crate) struct TmtRowProcessor {
     config: TmtConfig,
     impurity: Option<ImpurityMatrix>,
-    sample_plex: HashMap<String, String>,
+    plexes: TmtPlexes,
     run_plex: HashMap<String, String>,
     samples: BTreeMap<String, PlexSample>,
     models: HashMap<String, PlexModel>,
@@ -43,7 +81,7 @@ pub(crate) struct TmtRowProcessor {
 impl TmtRowProcessor {
     pub(crate) fn new(
         config: &TmtConfig,
-        sample_plex: HashMap<String, String>,
+        plexes: TmtPlexes,
         feature: Option<&Path>,
     ) -> Result<Self> {
         if let (Some(_), Some(feature)) = (&config.impurity_table, feature) {
@@ -57,7 +95,7 @@ impl TmtRowProcessor {
         Ok(Self {
             config: config.clone(),
             impurity,
-            sample_plex,
+            plexes,
             run_plex: HashMap::new(),
             samples: BTreeMap::new(),
             models: HashMap::new(),
@@ -72,6 +110,9 @@ impl TmtRowProcessor {
         self.config.row_merge == TmtRowMerge::BestRow || self.config.interference_floor.is_some()
     }
 
+    /// The plexes of every SDRF channel of the row's data file, so that a file
+    /// whose channels span several plexes is compared only with files of the
+    /// same plexes, whatever order its channels come in.
     fn plex(&mut self, row: &[QpxFeatureRecord], sdrf: Option<&SdrfTable>) -> String {
         let Some(first) = row.first() else {
             return String::new();
@@ -79,15 +120,18 @@ impl TmtRowProcessor {
         if let Some(plex) = self.run_plex.get(&first.run_file_name) {
             return plex.clone();
         }
-        let plex = row
+        let file = normalize_file_key(&first.run_file_name);
+        let plexes = sdrf
+            .map_or(&[][..], SdrfTable::records)
             .iter()
-            .find_map(|record| {
-                let sample = sdrf?
-                    .lookup(&record.run_file_name, record.label.as_deref())
-                    .ok()?;
-                self.sample_plex.get(&sample.sample_accession).cloned()
-            })
-            .unwrap_or_else(|| first.run_file_name.clone());
+            .filter(|record| normalize_file_key(&record.data_file) == file)
+            .filter_map(|record| self.plexes.name(record))
+            .collect::<BTreeSet<_>>();
+        let plex = if plexes.is_empty() {
+            first.run_file_name.clone()
+        } else {
+            plexes.into_iter().collect::<Vec<_>>().join(" + ")
+        };
         self.run_plex
             .insert(first.run_file_name.clone(), plex.clone());
         plex
@@ -298,61 +342,4 @@ fn invalid_input(message: impl Into<String>) -> MokumeError {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::collections::HashMap;
-
-    use mokume_core::{TmtConfig, TmtRowMerge};
-    use mokume_io::QpxFeatureRecord;
-
-    use super::TmtRowProcessor;
-
-    fn row(peptidoform: &str, values: &[(&str, f64)]) -> Vec<QpxFeatureRecord> {
-        values
-            .iter()
-            .enumerate()
-            .map(|(index, (label, intensity))| QpxFeatureRecord {
-                feature_id: None,
-                sequence: peptidoform.to_owned(),
-                peptidoform: peptidoform.to_owned(),
-                charge: 2,
-                run_file_name: "run1".to_owned(),
-                sample_accession: None,
-                protein_accessions: vec!["P1".to_owned()],
-                anchor_protein: None,
-                unique: Some(true),
-                is_decoy: Some(false),
-                peptide_qvalue: None,
-                pg_global_qvalue: None,
-                selected_score: None,
-                modifications: None,
-                transferred: false,
-                label: Some((*label).to_owned()),
-                intensity: *intensity,
-                row_start: index == 0,
-            })
-            .collect()
-    }
-
-    #[test]
-    fn best_row_keeps_only_the_highest_reporter_sum() -> mokume_core::Result<()> {
-        let config = TmtConfig {
-            row_merge: TmtRowMerge::BestRow,
-            ..TmtConfig::default()
-        };
-        let mut processor = TmtRowProcessor::new(&config, HashMap::new(), None)?;
-        let low = row("PEPTIDEK", &[("TMT126", 10.0), ("TMT127N", 90.0)]);
-        let high = row("PEPTIDEK", &[("TMT126", 100.0), ("TMT127N", 50.0)]);
-        processor.observe(low.clone(), None);
-        processor.observe(high.clone(), None);
-        processor.finish_prepass();
-        assert!(processor.process(low, None).is_empty());
-        let kept = processor.process(high, None);
-        assert_eq!(
-            kept.iter()
-                .map(|record| record.intensity)
-                .collect::<Vec<_>>(),
-            vec![100.0, 50.0]
-        );
-        Ok(())
-    }
-}
+mod tests;

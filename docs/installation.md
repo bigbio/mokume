@@ -101,7 +101,7 @@ pip install ./rust
 
 - Python >= 3.10, also for the optional Plugin/MCP workflow
 - If `pip install mokume` installs 0.1.0, the earlier pure-Python release,
-  either Python is older than 3.10 or pyOpenMS 3.2 or newer has no wheel for
+  either Python is older than 3.10 or pyOpenMS 3.3 or newer has no wheel for
   the platform (for example macOS before 13 on Intel or before 14 on Apple
   silicon), and pip fell back to 0.1.0 without an error
 - pyOpenMS is a base dependency. piBAQ reads every protease registered by the

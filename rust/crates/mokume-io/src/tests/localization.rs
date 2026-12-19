@@ -1,10 +1,10 @@
 use tempfile::TempDir;
 
 use super::localization_fixture::{
-    PHOSPHO, PROTEIN, PROTEIN_SEQUENCE, Psm, candidate, localize, psm, psms_batch, site,
-    write_batch, write_fasta, write_psms,
+    PHOSPHO, PROTEIN, PROTEIN_SEQUENCE, Psm, candidate, localize, localize_file, psm, psms_batch,
+    site, write_batch, write_fasta, write_psms,
 };
-use crate::localization::{LocalizedSite, read_localized_sites};
+use crate::localization::LocalizedSite;
 
 #[test]
 fn single_placement_is_localized() -> Result<(), Box<dyn std::error::Error>> {
@@ -56,7 +56,7 @@ fn repeated_peptide_takes_first_occurrence() -> Result<(), Box<dyn std::error::E
             ("sp|P00002|REPEAT_HUMAN", "MAPEPSKGGPEPSKR"),
         ],
     )?;
-    let (sites, counts) = read_localized_sites(&[file], &fasta, &[PHOSPHO.to_owned()], 0.01)?;
+    let (sites, counts) = localize_file(file, &fasta, directory.path())?;
     assert_eq!(
         sites,
         vec![
@@ -169,7 +169,7 @@ fn il_equivalent_peptide_maps_to_protein() -> Result<(), Box<dyn std::error::Err
         ],
     )?;
     let fasta = write_fasta(directory.path(), &[("sp|P00003|ISO_HUMAN", "MKAIDSPEKR")])?;
-    let (sites, counts) = read_localized_sites(&[file], &fasta, &[PHOSPHO.to_owned()], 0.01)?;
+    let (sites, counts) = localize_file(file, &fasta, directory.path())?;
     let protein = |site: LocalizedSite| LocalizedSite {
         protein: "P00003".to_owned(),
         ..site
@@ -241,7 +241,7 @@ fn shared_accessions_are_not_guessed() -> Result<(), Box<dyn std::error::Error>>
             ("CONTAM_sp|CONTAM_P00006|C", "MSGEAAVKR"),
         ],
     )?;
-    let (sites, counts) = read_localized_sites(&[file], &fasta, &[PHOSPHO.to_owned()], 0.01)?;
+    let (sites, counts) = localize_file(file, &fasta, directory.path())?;
     assert_eq!(
         sites,
         vec![LocalizedSite {
@@ -281,7 +281,7 @@ fn prefixed_accessions_stay_apart() -> Result<(), Box<dyn std::error::Error>> {
             ("CON_sp|P00003|Y", "MKKKSGEAAVKR"),
         ],
     )?;
-    let (sites, counts) = read_localized_sites(&[file], &fasta, &[PHOSPHO.to_owned()], 0.01)?;
+    let (sites, counts) = localize_file(file, &fasta, directory.path())?;
     assert_eq!(
         sites,
         vec![
@@ -300,35 +300,7 @@ fn prefixed_accessions_stay_apart() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[test]
-fn null_feature_id_is_skipped_and_counted() -> Result<(), Box<dyn std::error::Error>> {
-    let (sites, counts) = localize(
-        &[
-            Psm {
-                feature_id: None,
-                ..psm(
-                    1,
-                    "SGEAAVK",
-                    PROTEIN,
-                    Some(vec![candidate(1, "S", PHOSPHO, true, None)]),
-                )
-            },
-            psm(
-                2,
-                "SGEAAVK",
-                PROTEIN,
-                Some(vec![candidate(1, "S", PHOSPHO, true, None)]),
-            ),
-        ],
-        &[PHOSPHO],
-    )?;
-    assert_eq!(sites, vec![site(2, 'S', 6, PHOSPHO, 1)]);
-    assert_eq!(counts.no_feature, 1);
-    assert_eq!(counts.psms, 2);
-    Ok(())
-}
-
-#[test]
-fn missing_feature_id_column_is_an_error() -> Result<(), Box<dyn std::error::Error>> {
+fn missing_feature_id_and_psm_id_columns_are_an_error() -> Result<(), Box<dyn std::error::Error>> {
     let directory = TempDir::new()?;
     let mut batch = psms_batch(&[psm(
         1,
@@ -336,14 +308,19 @@ fn missing_feature_id_column_is_an_error() -> Result<(), Box<dyn std::error::Err
         PROTEIN,
         Some(vec![candidate(1, "S", PHOSPHO, true, None)]),
     )])?;
-    batch.remove_column(batch.schema().index_of("feature_id")?);
+    for column in ["feature_id", "psm_id"] {
+        batch.remove_column(batch.schema().index_of(column)?);
+    }
     let file = write_batch(directory.path(), "run-a.psm.parquet", &batch)?;
     let fasta = write_fasta(directory.path(), &[(PROTEIN, PROTEIN_SEQUENCE)])?;
-    let message = match read_localized_sites(&[file], &fasta, &[PHOSPHO.to_owned()], 0.01) {
-        Ok(_) => return Err("a file without feature_id must be an error".into()),
+    let message = match localize_file(file, &fasta, directory.path()) {
+        Ok(_) => return Err("a file without feature_id and psm_id must be an error".into()),
         Err(error) => error.to_string(),
     };
-    assert!(message.contains("feature_id"), "{message}");
+    assert!(
+        message.contains("neither `feature_id` nor `psm_id`"),
+        "{message}"
+    );
     Ok(())
 }
 
@@ -435,7 +412,7 @@ fn one_position_on_two_proteins_is_a_conflict() -> Result<(), Box<dyn std::error
             ("sp|P00002|OTHER_HUMAN", "MKAAASGEAAVKR"),
         ],
     )?;
-    let (sites, counts) = read_localized_sites(&[file], &fasta, &[PHOSPHO.to_owned()], 0.01)?;
+    let (sites, counts) = localize_file(file, &fasta, directory.path())?;
     assert_eq!(sites.len(), 2);
     assert_eq!(counts.conflicting_features, 1);
     Ok(())

@@ -1,6 +1,6 @@
 use crate::accessions::{
-    matches_protein_contaminant, register_id, register_loading_context, run_qc_key, sample_name,
-    sdrf_record, strip_contaminant_members,
+    matches_protein_contaminant, protein_group_name, register_id, register_loading_context,
+    run_qc_key, sample_name, sdrf_record, strip_contaminant_members,
 };
 use crate::aggregation::{FeatureAggregation, IntensityFactors};
 use crate::exports::{IntermediateExports, IntermediateMeasurement};
@@ -8,11 +8,13 @@ use crate::from_peptides::PibaqDigest;
 use crate::normalization_factors::{
     has_removed_accession, passes_feature_filter, sample_condition,
 };
-use crate::state::{ContextualIds, FeatureToProteinState, IngestRecord, PeptideIndex};
+use crate::state::{ContextualIds, FeatureToProteinState, IngestBatch, IngestRecord, PeptideIndex};
+use crate::technical_replicates::{ReplicatedSamples, TechnicalReplicate};
 use crate::validation::fails_protein_fdr;
 use crate::{
     FeatureToProteinsConfig, FilterConfig, HashMap, HashSet, QpxFeatureRecord, QuantMethod, Result,
-    SdrfLookupCache, SdrfRawTable, SdrfRecord, SdrfTable, StringIdRegistry, filters, invalid_input,
+    SdrfLookupCache, SdrfRawTable, SdrfRecord, SdrfTable, SharedPeptides, StringIdRegistry,
+    filters, invalid_input,
 };
 
 impl FeatureToProteinState {
@@ -21,7 +23,16 @@ impl FeatureToProteinState {
         sdrf: Option<&SdrfTable>,
         raw_sdrf: Option<&SdrfRawTable>,
         pibaq_digest: Option<PibaqDigest>,
+        run_mode: bool,
     ) -> Result<Self> {
+        let export_rows = IntermediateExports::new(config, run_mode);
+        let aggregation = FeatureAggregation::from_config(config, sdrf, raw_sdrf, pibaq_digest)?;
+        let replicated_samples =
+            if !run_mode && (aggregation.uses_replicate_maxima() || export_rows.has_peptides()) {
+                ReplicatedSamples::new(sdrf)
+            } else {
+                ReplicatedSamples::default()
+            };
         Ok(Self {
             proteins: StringIdRegistry::new(),
             peptides: StringIdRegistry::new(),
@@ -31,13 +42,14 @@ impl FeatureToProteinState {
             contextual: ContextualIds::default(),
             samples: StringIdRegistry::new(),
             index: PeptideIndex::default(),
-            export_rows: IntermediateExports::new(config),
-            aggregation: FeatureAggregation::from_config(config, sdrf, raw_sdrf, pibaq_digest)?,
+            export_rows,
+            aggregation,
+            replicated_samples,
             accepted_features: 0,
             accepted_measurements: 0,
             remove_protein_ids: HashSet::new(),
             low_frequency: None,
-            keep_shared_peptides: false,
+            keep_shared_peptides: config.shared_peptides == SharedPeptides::Razor,
             peptide_filters: None,
             protein_fdr_allowed: None,
             run_qc_excluded_runs: HashSet::new(),
@@ -59,7 +71,7 @@ impl FeatureToProteinState {
         sdrf: Option<&mut SdrfLookupCache<'_>>,
         filtering: FilterConfig,
         intensity_factors: Option<&IntensityFactors>,
-        deferred: Option<&mut Vec<IngestRecord>>,
+        deferred: Option<&mut IngestBatch>,
     ) -> Result<()> {
         self.feature_rows += u64::from(feature.row_start);
         if let Some(run) = &mut self.vref_row_run {
@@ -110,7 +122,7 @@ impl FeatureToProteinState {
             return None;
         }
 
-        let protein_group = self.aggregation.protein_name(feature)?;
+        let protein_group = protein_group_name(&feature.protein_accessions)?;
         // The CV pre-pass keys groups by the name before the twin and
         // contaminant-member rewrites below.
         let cv_group = (!self.cv_dropped.is_empty()).then(|| protein_group.clone());
@@ -247,22 +259,40 @@ impl FeatureToProteinState {
         feature: &QpxFeatureRecord,
         measurement: IntermediateMeasurement<'_>,
         intensity_factors: Option<&IntensityFactors>,
-        deferred: Option<&mut Vec<IngestRecord>>,
+        deferred: Option<&mut IngestBatch>,
     ) -> Result<()> {
         let contextual = self.aggregation.preserves_contextual_canonical_rows();
+        let replicate = self.replicated_samples.replicate(
+            measurement.sample_name,
+            measurement
+                .sdrf_record
+                .and_then(|record| record.technical_replicate),
+        );
         self.export_measurement(
             &mut record,
             measurement,
             feature.intensity,
             intensity_factors,
             deferred.is_some(),
+            replicate,
         )?;
-        if let Some(records) = deferred {
-            records.push(record);
+        if let Some(batch) = deferred {
+            batch.push(record, replicate);
         } else {
             self.index.add(&record, contextual);
-            self.aggregation
-                .push(record.measurement(&feature.sequence, measurement.sample_name))?;
+            let data_file = measurement
+                .sdrf_record
+                .map_or("", |record| record.data_file.as_str());
+            let label = measurement
+                .sdrf_record
+                .and_then(|record| record.label.as_deref());
+            self.aggregation.push(record.measurement(
+                &feature.sequence,
+                measurement.sample_name,
+                data_file,
+                label,
+                replicate,
+            ))?;
         }
         if let Some(tracker) = &mut self.low_frequency {
             tracker.observe(measurement.protein_name, &feature.sequence, record.sample);
@@ -279,6 +309,7 @@ impl FeatureToProteinState {
         raw_intensity: f64,
         intensity_factors: Option<&IntensityFactors>,
         deferred: bool,
+        replicate: Option<TechnicalReplicate>,
     ) -> Result<()> {
         // Exports need contextual ion ids before the deferred aggregation worker.
         if !deferred || self.export_rows.has_peptides() {
@@ -294,6 +325,7 @@ impl FeatureToProteinState {
             },
             raw_intensity,
             intensity_factors,
+            replicate,
         )
     }
 

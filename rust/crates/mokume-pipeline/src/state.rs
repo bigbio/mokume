@@ -3,6 +3,7 @@ mod ingest;
 use crate::accessions::register_contextual_peptide;
 use crate::aggregation::{AggregationMeasurement, FeatureAggregation};
 use crate::exports::IntermediateExports;
+use crate::technical_replicates::{ReplicatedSamples, TechnicalReplicate};
 use crate::{
     HashMap, HashSet, PeptideId, PreprocessingFilterConfig, ProteinId, Receiver, Regex, Result,
     SampleId, StringIdRegistry,
@@ -49,6 +50,7 @@ pub(crate) struct FeatureToProteinState {
     pub(crate) index: PeptideIndex,
     pub(crate) export_rows: IntermediateExports,
     pub(crate) aggregation: FeatureAggregation,
+    replicated_samples: ReplicatedSamples,
     pub(crate) accepted_features: usize,
     pub(crate) accepted_measurements: usize,
     /// Exact protein accessions to drop (`--remove_ids`). A feature is rejected
@@ -60,9 +62,9 @@ pub(crate) struct FeatureToProteinState {
     /// protein pipeline and `features2peptides` without
     /// `--remove-low-frequency-peptides`).
     pub(crate) low_frequency: Option<LowFrequencyTracker>,
-    /// Keep non-unique peptide rows (`--keep-shared-peptides`).
-    /// `false` on the protein pipeline, where the per-aggregation unique policy
-    /// (`keeps_shared_peptides`) governs instead; set by `features2peptides`.
+    /// Keep non-unique peptide rows: `features2proteins --shared-peptides razor`
+    /// or `features2peptides --keep-shared-peptides`. piBAQ keeps them
+    /// regardless (`keeps_shared_peptides`).
     pub(crate) keep_shared_peptides: bool,
     /// Opt-in `features2peptides` filters (`--filter-config` / `--filter-*`).
     /// `None` keeps default load-time filtering. Per-row filters run during
@@ -195,6 +197,9 @@ impl IngestRecord {
         &self,
         ion_name: &'a str,
         sample_name: &'a str,
+        data_file: &'a str,
+        label: Option<&'a str>,
+        replicate: Option<TechnicalReplicate>,
     ) -> AggregationMeasurement<'a> {
         AggregationMeasurement {
             protein: self.protein,
@@ -205,10 +210,35 @@ impl IngestRecord {
             intensity: self.intensity,
             ion_name,
             sample_name,
+            data_file,
+            label,
             charge: self.charge,
             transferred: self.transferred,
+            replicate,
             row: self.row,
         }
+    }
+}
+
+/// Replicate metadata is carried only for measurements that need it.
+pub(crate) struct IngestBatch {
+    pub(crate) records: Vec<IngestRecord>,
+    pub(crate) replicates: Vec<(usize, TechnicalReplicate)>,
+}
+
+impl IngestBatch {
+    pub(crate) fn with_capacity(capacity: usize) -> Self {
+        Self {
+            records: Vec::with_capacity(capacity),
+            replicates: Vec::new(),
+        }
+    }
+
+    fn push(&mut self, record: IngestRecord, replicate: Option<TechnicalReplicate>) {
+        if let Some(replicate) = replicate {
+            self.replicates.push((self.records.len(), replicate));
+        }
+        self.records.push(record);
     }
 }
 

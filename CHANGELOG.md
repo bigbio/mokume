@@ -8,6 +8,46 @@ removed (see Removed).
 
 ### Changed
 
+- Sample-level peptide exports and quantification methods that merge runs by
+  maximum take the maximum ion intensity within each technical replicate.
+  They average those maxima across the replicates that measured the ion.
+- QPX marks `unique` true only for a peptide of a one-protein group, in feature
+  files of specification 1.3 or later and in OpenMS consensusXML conversions
+  from QPX 1.1.4, and some converters only when the peptide maps to no other
+  protein. So `features2proteins` and `features2peptides`, when they quantify
+  from unique peptides, dropped every multi-protein group of these files and the
+  peptides of one-protein groups that also map to a protein in no group. A
+  `unique = false` peptide now counts as unique to its group when the pepmap
+  view beside the feature file maps it to its group and to no protein of another
+  group, a protein of its group included when another group lists it too, or, in
+  a multi-protein group of a converter that writes no pepmap (OpenMS
+  consensusXML, Spectronaut, CDAP and quantms MSstats), when its group shares no
+  protein with another group of the file. From QPX specification 1.5 the
+  feature's `is_group_unique` decides instead wherever it is set, so a
+  conversion without a pepmap keeps the peptides unique to its groups. A row
+  without a group, which the reader assigns to its anchor protein, counts as
+  shared unless the file lists that protein as a group of its own or lists no
+  group at all. Other MaxQuant, DIA-NN, FragPipe and Proteome Discoverer files
+  without a pepmap keep `unique` as written. More groups are reported: 900
+  instead of 820 on PXD001819 MaxQuant, 836 instead of 762 on PXD036609 DIA-NN
+  and 351 instead of 323 on PXD081924 FragPipe converted with QPX 1.4.0, 838
+  instead of 824 on the quantms PXD070151 consensusXML converted with QPX 1.1.4,
+  and 7,813 instead of 7,772 on an andes search of the CPTAC SKCM
+  phosphoproteome (PDC000734) converted to specification 1.5. With run and
+  sample normalization off only the groups whose peptides change move. With the
+  defaults the other groups move too, because the added peptides enter
+  normalization: by a median 0.06 to 0.9% (at most 2.5%) on the MaxQuant,
+  consensusXML and quantms MSstats files measured; on PXD036609, whose
+  one-protein groups gain 17,124 feature rows, and on PXD081924 each sample
+  moves as a whole, which shifts the ratios between samples by up to 7.7% and
+  6.0%. On PXD001819 MaxQuant and PXD036609 DIA-NN a specification 1.5 file
+  gives the same result as the QPX 1.4.0 file with its pepmap. The
+  `<prefix>-1.feature.parquet`, `<prefix>-2.feature.parquet`, ... parts that
+  `qpxc merge` writes for sources with different identity composites read the
+  merged `<prefix>.pepmap.parquet`: the PXD081924 FragPipe part of a merge with
+  a Proteome Discoverer dataset, both converted with QPX 1.4.0, gives the same
+  result as the dataset read alone. Other files and `--msstats` input are
+  unchanged.
 - The unique-peptide filter (`--min-unique` in `features2proteins` and
   `features2peptides`, `min_unique_peptides` in filter configs and the Python
   API) defaults to 0, no filtering; it was 2. Proteins with one peptide in a
@@ -52,6 +92,14 @@ removed (see Removed).
   `global_qvalue` columns whenever the file has them, also when some rows are
   null; a null value fails the filter. QPX files without these columns still use
   `additional_scores`.
+- `--filter-score qvalue`, `pg_qvalue` and `parent_ion_fraction` read the
+  `precursor_qvalue`, `pg_global_qvalue` and `parent_ion_fraction` columns in
+  a file whose `additional_scores` holds no such score: a fixed layout that
+  does not list it, as QPX 1.4 writes Spectronaut and Proteome Discoverer
+  features, or no `additional_scores` column. Such files failed for lacking
+  the score. `parent_ion_fraction` is higher-is-better. A file with the score,
+  such as DIA-NN's run-level `pg_qvalue`, reads only its own values, so a row
+  without one has no score.
 - Protein groups are identified by their member set, so the same accessions in
   another stored order form one group, named by the smallest observed order.
   TissueMap uses the group instead of `anchor_protein` and keeps
@@ -68,14 +116,33 @@ removed (see Removed).
   a reference sample, where it wrote an empty matrix before, and names what
   selected the references. SDRF rows without data are not checked. A reference
   sample that is not a `source name` in the SDRF is an error; before, a
-  misspelled name dropped samples without a message. A measured sample without
-  a plex (no `--irs-plex-column` value in any of its rows) is an error instead
-  of being divided by a reference guessed from its name.
+  misspelled name dropped samples without a message. A measured channel whose
+  SDRF row has no `--irs-plex-column` value is an error instead of being
+  divided by a reference guessed from its name.
+- `ratio` assigns a plex to each channel (data file and label):
+  data files with the same channels form a plex, so a fraction whose SDRF rows
+  list other channels forms its own, and `--irs-plex-column` is read for each
+  SDRF row. A sample measured in several plexes, such as a label
+  swap that keeps its names, takes for each peptide the median of its ratios in
+  those plexes instead of one ratio of its intensities averaged over them, and
+  `--ratio-normalization median` centres each plex separately. A reference
+  name shared by several experiments, such as a super-SILAC mix, serves each of
+  them; it formed a plex of its own before. `--irs-sdrf-value` makes a sample a
+  reference only in the plexes of its matching rows, and `--tmt-row-merge
+  best-row` and `--tmt-interference-floor` use the same plexes, grouping the
+  data files whose channels are in the same set of plexes.
+- `ratio` names each protein by its whole group, as the other methods do. It
+  named a unique row by its first accession, so the unique rows of a group such
+  as `A;B` counted for `A`, together with those of a group `A`, and with
+  `--shared-peptides razor` the shared rows of `A;B` formed a protein of their
+  own.
 - SDRF label cells such as `AC=MS:1002623;nt=TMT127N` match their channel by
   the `NT=` name with the marker in any case, as `--irs-sdrf-value` does; a
   lower-case `nt=` label did not match its channel before.
-- `--irs-sdrf-value` matches an ontology cell such as
-  `NT=SILAC light;AC=PRIDE:0000326` on its `NT=` name, for IRS and `ratio`.
+- `--irs-sdrf-value` with a plain name such as `SILAC light` matches an
+  ontology cell such as `NT=SILAC light;AC=PRIDE:0000326` on its `NT=` name,
+  for IRS and `ratio`; a value with `key=value` parts matches the cells that
+  have all of them, in any order.
   When no requested value matches a row, the error lists the column's values.
 - TissueMap batch correction runs the kernel's ComBat instead of pyCombat on a
   matrix whose missing cells were filled with the protein median. Each
@@ -89,16 +156,24 @@ removed (see Removed).
   imputation method. When the kernel cannot run the method on a dataset, as
   `impseq` and `seqknn` cannot without complete proteins, every missing cell
   takes the protein mean instead of the sample median.
+- The `plugin` extra requires `mcp` 2.3 or a later 2.x release, and the plugin
+  MCP server runs on the `mcp` 2 API.
 
 ### Added
 
-- `quantify features2sites`: TMT site-level log2 ratios. Features are joined on
-  `feature_id` to the `modification_candidates` of QPX PSM files (such as
-  onsite output) that also carry an `anchor_protein` column, the protein each
-  peptide is placed on; PSMs pass at `--max-local-flr` (default 0.01), a site's
-  ratio is the median of its precursors' ratios to the plex reference, and
-  sample median centring is the default (`--ratio-normalization none` turns it
-  off).
+- `quantify features2sites`: TMT site-level log2 ratios. The
+  `modification_candidates` of QPX PSM files (such as onsite output) are joined
+  to the features on the PSM's `feature_id`, or through the feature's
+  `psm_ids`, and each peptide is placed on its feature's `anchor_protein` (or
+  on the PSM's own, when the PSM file has that column). PSMs with LucXor scores
+  pass at `--max-local-flr` (default 0.01); without them, each site placed by
+  the candidate `probability` (such as onsite `--score phosphors` or andes IPF)
+  must have a probability of at least `--min-site-probability` (default 0.75).
+  A modification that a PSM lists without candidates (quantms without onsite,
+  andes single placements) is placed only when the SDRF modification
+  parameters leave it no other position on the peptide. A site's ratio is the
+  median of its precursors' ratios to the plex reference, and sample median
+  centring is the default (`--ratio-normalization none` turns it off).
   The reference and plex options are those of `--quant-method ratio`.
 - `features2proteins --quant-method ratio` accepts `--irs-sdrf-column` with
   `--irs-sdrf-value` to choose the reference channel, so a SILAC run can use
@@ -128,6 +203,9 @@ removed (see Removed).
   `comment[technical replicate]` and `comment[fraction identifier]`, which
   usually means a duplicated name, and INFO otherwise. The output does not
   change.
+- `features2proteins --shared-peptides razor` counts each shared feature row
+  for the protein group in that row instead of dropping it. The default `drop`
+  still leaves them out.
 
 ### Removed
 

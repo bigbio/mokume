@@ -13,7 +13,9 @@ use arrow::record_batch::RecordBatch;
 use parquet::arrow::ArrowWriter;
 use tempfile::TempDir;
 
-use crate::localization::{LocalizationCounts, LocalizedSite, read_localized_sites};
+use crate::localization::{
+    LocalizationCounts, LocalizedSite, ModificationTargets, read_localized_sites,
+};
 
 pub(super) const PHOSPHO: &str = "UNIMOD:21";
 pub(super) const ACETYL: &str = "UNIMOD:1";
@@ -27,6 +29,7 @@ pub(super) struct Candidate {
     pub(super) amino_acid: &'static str,
     pub(super) accession: &'static str,
     pub(super) assigned: bool,
+    pub(super) probability: Option<f64>,
     pub(super) local_flr: Option<f64>,
     pub(super) site_score: Option<f64>,
     pub(super) scores: Scores,
@@ -53,6 +56,7 @@ pub(super) fn candidate(
         amino_acid,
         accession,
         assigned,
+        probability: None,
         local_flr,
         site_score: None,
         scores: Scores::Written,
@@ -63,7 +67,7 @@ pub(super) struct Psm {
     pub(super) feature_id: Option<i64>,
     pub(super) sequence: &'static str,
     pub(super) is_decoy: bool,
-    pub(super) anchor_protein: &'static str,
+    pub(super) anchor_protein: Option<&'static str>,
     pub(super) candidates: Option<Vec<Candidate>>,
 }
 
@@ -77,7 +81,7 @@ pub(super) fn psm(
         feature_id: Some(feature_id),
         sequence,
         is_decoy: false,
-        anchor_protein,
+        anchor_protein: Some(anchor_protein),
         candidates,
     }
 }
@@ -192,7 +196,9 @@ fn candidate_structs(all: &[&Candidate]) -> Result<StructArray, ArrowError> {
                 all.iter().map(|c| c.accession).collect::<Vec<_>>(),
             )) as ArrayRef,
             Arc::new(Float64Array::from(vec![79.966331; all.len()])) as ArrayRef,
-            Arc::new(Float64Array::from(vec![0.99; all.len()])) as ArrayRef,
+            Arc::new(Float64Array::from(
+                all.iter().map(|c| c.probability).collect::<Vec<_>>(),
+            )) as ArrayRef,
             Arc::new(BooleanArray::from(
                 all.iter().map(|c| c.assigned).collect::<Vec<_>>(),
             )) as ArrayRef,
@@ -243,6 +249,13 @@ pub(super) fn write_psms(
 
 pub(super) fn psms_batch(psms: &[Psm]) -> Result<RecordBatch, Box<dyn std::error::Error>> {
     Ok(RecordBatch::try_from_iter([
+        (
+            // The 1-based row number.
+            "psm_id",
+            Arc::new(Int64Array::from_iter_values(
+                (1_i64..).zip(psms).map(|(id, _)| id),
+            )) as ArrayRef,
+        ),
         (
             "feature_id",
             Arc::new(Int64Array::from(
@@ -312,7 +325,7 @@ pub(super) fn write_fasta(
     Ok(path)
 }
 
-type Outcome = (Vec<LocalizedSite>, LocalizationCounts);
+pub(super) type Outcome = (Vec<LocalizedSite>, LocalizationCounts);
 
 pub(super) fn localize(
     psms: &[Psm],
@@ -325,7 +338,77 @@ pub(super) fn localize(
         .iter()
         .map(|modification| (*modification).to_owned())
         .collect::<Vec<_>>();
-    Ok(read_localized_sites(&[file], &fasta, &modifications, 0.01)?)
+    Ok(read_localized_sites(
+        &[file],
+        &fasta,
+        &unread_features(directory.path()),
+        &modifications,
+        &ModificationTargets::default(),
+        0.01,
+        0.75,
+    )?)
+}
+
+/// Localizes the phospho of one file whose PSMs carry their anchor protein and
+/// `feature_id`, at the default cuts.
+pub(super) fn localize_file(
+    file: PathBuf,
+    fasta: &Path,
+    directory: &Path,
+) -> Result<Outcome, Box<dyn std::error::Error>> {
+    Ok(read_localized_sites(
+        &[file],
+        fasta,
+        &unread_features(directory),
+        &[PHOSPHO.to_owned()],
+        &ModificationTargets::default(),
+        0.01,
+        0.75,
+    )?)
+}
+
+/// A feature parquet path that does not exist: never read, because every PSM
+/// carries its anchor protein and `feature_id`.
+pub(super) fn unread_features(directory: &Path) -> PathBuf {
+    directory.join("unread.feature.parquet")
+}
+
+/// One row of a QPX feature parquet: `feature_id`, `anchor_protein` and `psm_ids`.
+pub(super) type Feature = (i64, Option<&'static str>, Option<Vec<i64>>);
+
+/// A feature parquet; `psm_ids` is written only when `with_psm_ids`.
+pub(super) fn write_features(
+    directory: &Path,
+    features: &[Feature],
+    with_psm_ids: bool,
+) -> Result<PathBuf, Box<dyn std::error::Error>> {
+    let mut columns = vec![
+        (
+            "feature_id",
+            Arc::new(Int64Array::from_iter_values(
+                features.iter().map(|feature| feature.0),
+            )) as ArrayRef,
+        ),
+        (
+            "anchor_protein",
+            Arc::new(StringArray::from(
+                features.iter().map(|feature| feature.1).collect::<Vec<_>>(),
+            )) as ArrayRef,
+        ),
+    ];
+    if with_psm_ids {
+        let psm_ids = ListArray::from_iter_primitive::<arrow::datatypes::Int64Type, _, _>(
+            features
+                .iter()
+                .map(|feature| feature.2.as_ref().map(|ids| ids.iter().copied().map(Some))),
+        );
+        columns.push(("psm_ids", Arc::new(psm_ids) as ArrayRef));
+    }
+    write_batch(
+        directory,
+        "features.feature.parquet",
+        &RecordBatch::try_from_iter(columns)?,
+    )
 }
 
 pub(super) fn site(

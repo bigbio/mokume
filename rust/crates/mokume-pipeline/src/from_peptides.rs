@@ -6,7 +6,7 @@ use crate::{
     FeatureToProteinsConfig, FilterConfig, HashMap, HashSet, ImputationConfig, InputConfig,
     IrsConfig, MaxLfqConfig, NormalizationConfig, OutputConfig, OutputFormat, PathBuf, PeptideId,
     PibaqConfig, PibaqSharedMode, ProteinId, QuantMethod, RatioConfig, Result, RuntimeConfig,
-    SampleId, StringIdRegistry, TmtConfig, direct_lfq_aligned, threading,
+    SampleId, SharedPeptides, StringIdRegistry, TmtConfig, direct_lfq_aligned, threading,
 };
 
 /// One observed peptide measurement feeding [`run_lfq_from_peptides`]. Unlike the
@@ -336,6 +336,7 @@ fn pibaq_only_config(params: &PibaqFromPeptidesParams) -> FeatureToProteinsConfi
         coverage_threshold: None,
         sample_correlation_threshold: None,
         protein_fdr_threshold: None,
+        shared_peptides: SharedPeptides::Drop,
         ratio: RatioConfig::default(),
         imputation: ImputationConfig::default(),
         differential_expression: DifferentialExpressionConfig::default(),

@@ -11,8 +11,8 @@ use mokume_core::{
     IrsChannelConfig, IrsConfig, IrsMissingReference, IrsScope, IrsStat, MaxLfqConfig, MokumeError,
     NamedScoreFilterConfig, NormalizationConfig, OutputConfig, OutputFormat, PeptideId,
     PibaqConfig, PibaqFamilyRows, PibaqSharedMode, PreprocessingFilterConfig, ProteinId,
-    QuantMethod, RatioConfig, Result, RunQcFilterConfig, RuntimeConfig, SampleId, StringIdRegistry,
-    TmtConfig, TransferredFeatures,
+    QuantMethod, RatioConfig, Result, RunQcFilterConfig, RuntimeConfig, SampleId, SharedPeptides,
+    StringIdRegistry, TmtConfig, TransferredFeatures,
 };
 use mokume_imputation::imputed_values;
 use mokume_io::{
@@ -65,6 +65,7 @@ mod run_qc;
 mod sites;
 mod solvers;
 mod state;
+mod technical_replicates;
 mod validation;
 
 use crate::accessions::{is_contaminant, matches_sql_contaminant, parse_protein_accession};
@@ -85,7 +86,10 @@ pub use from_peptides::{
     run_lfq_from_peptides_with_threads, run_pibaq_from_peptides,
 };
 pub use irs::resolve_irs_autodetect_channel;
-pub use sites::{DEFAULT_MAX_LOCAL_FLR, FeatureToSitesConfig, SitesSummary, run_features_to_sites};
+pub use sites::{
+    DEFAULT_MAX_LOCAL_FLR, DEFAULT_MIN_SITE_PROBABILITY, FeatureToSitesConfig, SitesSummary,
+    run_features_to_sites,
+};
 
 use memory::MemoryPlan;
 

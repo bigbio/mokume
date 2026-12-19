@@ -15,14 +15,6 @@ pub(crate) fn protein_group_name(accessions: &[String]) -> Option<String> {
     (!proteins.is_empty()).then(|| proteins.join(";"))
 }
 
-pub(crate) fn first_protein_name(accessions: &[String]) -> Option<String> {
-    accessions
-        .first()
-        .map(|accession| parse_protein_accession(accession))
-        .filter(|accession| !accession.is_empty() && !accession.contains(';'))
-        .map(str::to_owned)
-}
-
 pub(crate) use mokume_io::parse_protein_accession;
 
 pub(crate) fn sdrf_record<'a>(

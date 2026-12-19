@@ -1,4 +1,6 @@
 use super::*;
+use parquet::file::metadata::KeyValue;
+use parquet::file::properties::WriterProperties;
 
 // ===========================================================================
 // Synthetic feature fixture for the frozen peptide matrix from the former
@@ -529,6 +531,15 @@ impl<'a> QpxRow<'a> {
 }
 
 pub(crate) fn write_qpx_rows(path: &Path, rows: &[QpxRow<'_>]) -> Result<(), Box<dyn Error>> {
+    write_qpx_rows_with_footer(path, rows, &[])
+}
+
+/// Write `rows` with the footer entries `footer`, such as `qpx_version`.
+pub(crate) fn write_qpx_rows_with_footer(
+    path: &Path,
+    rows: &[QpxRow<'_>],
+    footer: &[(&str, &str)],
+) -> Result<(), Box<dyn Error>> {
     let sequence = Arc::new(StringArray::from(
         rows.iter().map(|row| row.sequence).collect::<Vec<_>>(),
     )) as ArrayRef;
@@ -596,8 +607,40 @@ pub(crate) fn write_qpx_rows(path: &Path, rows: &[QpxRow<'_>]) -> Result<(), Box
         ],
     )?;
 
-    let file = File::create(path)?;
-    let mut writer = ArrowWriter::try_new(file, schema, None)?;
+    let footer = footer
+        .iter()
+        .map(|&(key, value)| KeyValue::new(key.to_owned(), value.to_owned()))
+        .collect();
+    let properties = WriterProperties::builder()
+        .set_key_value_metadata(Some(footer))
+        .build();
+    let mut writer = ArrowWriter::try_new(File::create(path)?, schema, Some(properties))?;
+    writer.write(&batch)?;
+    writer.close()?;
+    Ok(())
+}
+
+/// Write a QPX pepmap view: each sequence with the proteins it maps to.
+pub(crate) fn write_qpx_pepmap(
+    path: &Path,
+    rows: &[(&str, &[&str])],
+) -> Result<(), Box<dyn Error>> {
+    let sequence = Arc::new(StringArray::from(
+        rows.iter()
+            .map(|&(sequence, _)| sequence)
+            .collect::<Vec<_>>(),
+    )) as ArrayRef;
+    let mapped = rows
+        .iter()
+        .map(|&(sequence, accessions)| QpxRow::new_shared(sequence, "", 0.0, accessions))
+        .collect::<Vec<_>>();
+    let proteins = qpx_row_proteins(&mapped)?;
+    let schema = Arc::new(Schema::new(vec![
+        Field::new("sequence", DataType::Utf8, false),
+        Field::new("pg_accessions", proteins.data_type().clone(), true),
+    ]));
+    let batch = RecordBatch::try_new(schema.clone(), vec![sequence, proteins])?;
+    let mut writer = ArrowWriter::try_new(File::create(path)?, schema, None)?;
     writer.write(&batch)?;
     writer.close()?;
     Ok(())

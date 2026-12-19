@@ -27,13 +27,14 @@ pub(crate) const PROTEIN_GROUP_COLUMNS: &[&str] =
 pub(crate) const PROTEIN_GROUP_FIELDS: &[&str] = &["accession", "protein_accession", "protein"];
 const ANCHOR_PROTEIN_COLUMNS: &[&str] = &["anchor_protein", "protein"];
 const UNIQUE_COLUMNS: &[&str] = &["unique", "is_unique"];
+const GROUP_UNIQUE_COLUMNS: &[&str] = &["is_group_unique"];
 const DECOY_COLUMNS: &[&str] = &["is_decoy", "decoy"];
 const PEPTIDE_QVALUE_COLUMNS: &[&str] = &["peptide_qvalue", "peptide_q_value"];
 const PG_QVALUE_COLUMNS: &[&str] = &["pg_global_qvalue", "protein_qvalue"];
 const SCORE_COLUMNS: &[&str] = &["additional_scores"];
 const ID_RUN_COLUMNS: &[&str] = &["id_run_file_name"];
 const FEATURE_ID_COLUMNS: &[&str] = &["feature_id"];
-const FEATURE_COLUMNS: [&[&str]; 12] = [
+const FEATURE_COLUMNS: [&[&str]; 13] = [
     FEATURE_ID_COLUMNS,
     SEQUENCE_COLUMNS,
     PEPTIDOFORM_COLUMNS,
@@ -43,6 +44,7 @@ const FEATURE_COLUMNS: [&[&str]; 12] = [
     PROTEIN_GROUP_COLUMNS,
     ANCHOR_PROTEIN_COLUMNS,
     UNIQUE_COLUMNS,
+    GROUP_UNIQUE_COLUMNS,
     DECOY_COLUMNS,
     PEPTIDE_QVALUE_COLUMNS,
     PG_QVALUE_COLUMNS,
@@ -61,6 +63,9 @@ pub struct QpxFeatureRecord {
     pub protein_accessions: Vec<String>,
     pub anchor_protein: Option<String>,
     pub unique: Option<bool>,
+    /// QPX `is_group_unique` (specification 1.5): no protein the peptide maps
+    /// to is in another protein group of the dataset; `None` when unknown.
+    pub is_group_unique: Option<bool>,
     pub is_decoy: Option<bool>,
     pub peptide_qvalue: Option<f64>,
     pub pg_global_qvalue: Option<f64>,
@@ -213,6 +218,24 @@ fn feature_projection(
     ProjectionMask::leaves(schema, leaves)
 }
 
+/// `--filter-score` names that QPX 1.4 keeps in a flat column instead of
+/// `additional_scores` (`qvalue` and `pg_qvalue` of Spectronaut,
+/// `parent_ion_fraction` of Proteome Discoverer): the column and whether
+/// higher is better. A file without `additional_scores`, or whose fixed
+/// layout lacks the score, reads the column.
+const FLAT_SCORES: [(&str, &str, bool); 3] = [
+    ("qvalue", "precursor_qvalue", false),
+    ("pg_qvalue", "pg_global_qvalue", false),
+    ("parent_ion_fraction", "parent_ion_fraction", true),
+];
+
+fn flat_score(name: &str) -> Option<(&'static str, bool)> {
+    FLAT_SCORES
+        .iter()
+        .find(|(score, _, _)| *score == name)
+        .map(|&(_, column, higher_better)| (column, higher_better))
+}
+
 fn complete_qvalue(metadata: &ParquetMetaData, name: &str) -> bool {
     matches!(
         name,
@@ -225,13 +248,15 @@ fn complete_qvalue(metadata: &ParquetMetaData, name: &str) -> bool {
         .any(|column| column.path().parts() == [name])
 }
 
-fn struct_score_layout(raw: Option<&str>, name: &str) -> Result<(String, bool)> {
+/// The field and direction of `name` in the `qpx.struct_lists` footer, `None`
+/// when the layout does not list it.
+fn struct_score_layout(raw: Option<&str>, name: &str) -> Result<Option<(String, bool)>> {
     let raw = raw.ok_or_else(|| {
         invalid_input("STRUCT additional_scores requires qpx.struct_lists footer")
     })?;
     let layout: serde_json::Value = serde_json::from_str(raw)
         .map_err(|error| invalid_input(format!("invalid qpx.struct_lists footer: {error}")))?;
-    let (field, entry) = layout
+    let Some((field, entry)) = layout
         .get("additional_scores")
         .and_then(|value| value.as_array())
         .and_then(|entries| {
@@ -245,9 +270,9 @@ fn struct_score_layout(raw: Option<&str>, name: &str) -> Result<(String, bool)> 
                 })
                 .find(|(field, _)| *field == name)
         })
-        .ok_or_else(|| {
-            invalid_input(format!("score `{name}` is not in qpx.struct_lists layout"))
-        })?;
+    else {
+        return Ok(None);
+    };
     let direction = entry
         .get("higher_better")
         .and_then(|value| value.as_bool())
@@ -256,7 +281,11 @@ fn struct_score_layout(raw: Option<&str>, name: &str) -> Result<(String, bool)> 
                 "score `{name}` has no boolean higher_better in footer"
             ))
         })?;
-    Ok((field.to_owned(), direction))
+    Ok(Some((field.to_owned(), direction)))
+}
+
+fn missing_struct_score(name: &str) -> MokumeError {
+    invalid_input(format!("score `{name}` is not in qpx.struct_lists layout"))
 }
 
 fn score_projection(
@@ -267,22 +296,24 @@ fn score_projection(
         return Ok(Vec::new());
     };
     let top = complete_qvalue(builder.metadata(), name);
-    let field = builder.schema().field_with_name("additional_scores");
+    let field = builder.schema().field_with_name("additional_scores").ok();
     let structured =
-        !top && field.is_ok_and(|field| matches!(field.data_type(), DataType::Struct(_)));
+        !top && field.is_some_and(|field| matches!(field.data_type(), DataType::Struct(_)));
     let field_name = if structured {
-        let metadata = builder
-            .metadata()
-            .file_metadata()
-            .key_value_metadata()
-            .into_iter()
-            .flatten()
-            .find(|kv| kv.key == "qpx.struct_lists")
-            .and_then(|kv| kv.value.as_deref());
-        Some(struct_score_layout(metadata, name)?.0)
+        match struct_score_layout(struct_lists_footer(builder), name)? {
+            Some((field, _)) => Some(field),
+            None if flat_score(name).is_some() => None,
+            None => return Err(missing_struct_score(name)),
+        }
     } else {
         None
     };
+    // A file without `additional_scores`, or whose fixed layout lacks the score,
+    // reads the flat column.
+    let flat = (!top && (field.is_none() || structured && field_name.is_none()))
+        .then(|| flat_score(name))
+        .flatten()
+        .map(|(column, _)| column);
     Ok(builder
         .parquet_schema()
         .columns()
@@ -292,6 +323,8 @@ fn score_projection(
             let parts = column.path().parts();
             if top {
                 parts == [name]
+            } else if let Some(flat) = flat {
+                parts == [flat]
             } else {
                 parts[0] == "additional_scores"
                     && field_name
@@ -301,6 +334,17 @@ fn score_projection(
         })
         .map(|(index, _)| index)
         .collect())
+}
+
+fn struct_lists_footer(builder: &ParquetRecordBatchReaderBuilder<File>) -> Option<&str> {
+    builder
+        .metadata()
+        .file_metadata()
+        .key_value_metadata()
+        .into_iter()
+        .flatten()
+        .find(|kv| kv.key == "qpx.struct_lists")
+        .and_then(|kv| kv.value.as_deref())
 }
 
 impl Iterator for QpxParquetReader {
@@ -372,6 +416,7 @@ struct QpxBatchColumns<'a> {
     protein_groups: &'a dyn Array,
     anchor_protein: Option<&'a dyn Array>,
     unique: Option<&'a dyn Array>,
+    is_group_unique: Option<&'a dyn Array>,
     is_decoy: Option<&'a dyn Array>,
     peptide_qvalue: Option<&'a dyn Array>,
     pg_global_qvalue: Option<&'a dyn Array>,
@@ -394,6 +439,7 @@ impl<'a> QpxBatchColumns<'a> {
             protein_groups: column_by_names(batch, PROTEIN_GROUP_COLUMNS)?,
             anchor_protein: optional_column_by_names(batch, ANCHOR_PROTEIN_COLUMNS),
             unique: optional_column_by_names(batch, UNIQUE_COLUMNS),
+            is_group_unique: optional_column_by_names(batch, GROUP_UNIQUE_COLUMNS),
             is_decoy: optional_column_by_names(batch, DECOY_COLUMNS),
             peptide_qvalue: optional_column_by_names(batch, PEPTIDE_QVALUE_COLUMNS),
             pg_global_qvalue: optional_column_by_names(batch, PG_QVALUE_COLUMNS),
@@ -415,6 +461,7 @@ struct QpxRowMetadata {
     protein_accessions: Vec<String>,
     anchor_protein: Option<String>,
     unique: Option<bool>,
+    is_group_unique: Option<bool>,
     is_decoy: Option<bool>,
     peptide_qvalue: Option<f64>,
     pg_global_qvalue: Option<f64>,
@@ -455,6 +502,11 @@ impl QpxRowMetadata {
             protein_accessions,
             anchor_protein,
             unique: optional_bool_column_value(columns.unique, row, "unique")?,
+            is_group_unique: optional_bool_column_value(
+                columns.is_group_unique,
+                row,
+                "is_group_unique",
+            )?,
             is_decoy: optional_bool_column_value(columns.is_decoy, row, "is_decoy")?,
             peptide_qvalue,
             pg_global_qvalue,
@@ -578,6 +630,7 @@ fn qpx_feature_record(
         protein_accessions: metadata.protein_accessions.clone(),
         anchor_protein: metadata.anchor_protein.clone(),
         unique: metadata.unique,
+        is_group_unique: metadata.is_group_unique,
         is_decoy: metadata.is_decoy,
         peptide_qvalue: metadata.peptide_qvalue,
         pg_global_qvalue: metadata.pg_global_qvalue,
@@ -610,21 +663,41 @@ fn requested_score_column<'a>(
     {
         return Ok(Some(ScoreColumn::Scalar(column, false, None)));
     }
-    let column = column_by_names(batch, SCORE_COLUMNS)?;
+    let column = match (
+        optional_column_by_names(batch, SCORE_COLUMNS),
+        flat_column(batch, name),
+    ) {
+        (Some(column), _) => column,
+        (None, Some(flat)) => return Ok(Some(flat)),
+        (None, None) => column_by_names(batch, SCORE_COLUMNS)?,
+    };
     if let Some(values) = column.as_any().downcast_ref::<StructArray>() {
-        let (field, direction) = struct_score_layout(
+        let Some((field, direction)) = struct_score_layout(
             batch
                 .schema()
                 .metadata()
                 .get("qpx.struct_lists")
                 .map(String::as_str),
             name,
-        )?;
+        )?
+        else {
+            return flat_column(batch, name)
+                .map(Some)
+                .ok_or_else(|| missing_struct_score(name));
+        };
         let value = struct_column_by_names(values, &[field.as_str()])
             .ok_or_else(|| invalid_input(format!("missing additional_scores field `{name}`")))?;
         return Ok(Some(ScoreColumn::Scalar(value, direction, Some(values))));
     }
     Ok(Some(ScoreColumn::List(column)))
+}
+
+/// The flat column QPX 1.4 keeps `name` in, read for a file without
+/// `additional_scores` or whose fixed layout lacks the score.
+fn flat_column<'a>(batch: &'a RecordBatch, name: &str) -> Option<ScoreColumn<'a>> {
+    let (column, higher_better) = flat_score(name)?;
+    optional_column_by_names(batch, &[column])
+        .map(|column| ScoreColumn::Scalar(column, higher_better, None))
 }
 
 fn selected_score_value(
@@ -769,7 +842,7 @@ fn column_by_names<'a>(batch: &'a RecordBatch, candidates: &[&str]) -> Result<&'
 /// A `feature_id`, read leniently: only `features2sites` joins on it, so a null, an
 /// unsupported column type or an unsigned id beyond `i64` gives `None` instead of
 /// failing the other commands that read the same file.
-fn feature_id_value(array: &dyn Array, row: usize) -> Option<i64> {
+pub(crate) fn feature_id_value(array: &dyn Array, row: usize) -> Option<i64> {
     if array.is_null(row) {
         return None;
     }
@@ -1494,6 +1567,113 @@ mod tests {
         Ok(())
     }
 
+    /// One row of list-typed `additional_scores` with the given entries.
+    fn list_scores(entries: &[(&str, f64, bool)]) -> ArrayRef {
+        use arrow::array::BooleanBuilder;
+        let fields = Fields::from(vec![
+            Field::new("score_name", DataType::Utf8, false),
+            Field::new("score_value", DataType::Float64, true),
+            Field::new("higher_better", DataType::Boolean, true),
+        ]);
+        let struct_builder = StructBuilder::new(
+            fields,
+            vec![
+                Box::new(StringBuilder::new()),
+                Box::new(Float64Builder::new()),
+                Box::new(BooleanBuilder::new()),
+            ],
+        );
+        let mut builder = ListBuilder::new(struct_builder);
+        for &(name, value, higher_better) in entries {
+            let values = builder.values();
+            if let Some(field) = values.field_builder::<StringBuilder>(0) {
+                field.append_value(name);
+            }
+            if let Some(field) = values.field_builder::<Float64Builder>(1) {
+                field.append_value(value);
+            }
+            if let Some(field) = values.field_builder::<BooleanBuilder>(2) {
+                field.append_value(higher_better);
+            }
+            values.append(true);
+        }
+        builder.append(true);
+        Arc::new(builder.finish()) as ArrayRef
+    }
+
+    #[test]
+    fn flat_columns_stand_in_for_scores_qpx_keeps_only_there()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("flat.parquet");
+        // A fixed score layout without the score: the flat column is read.
+        for (name, column, value, higher_better) in [
+            ("parent_ion_fraction", "parent_ion_fraction", 0.8, true),
+            ("qvalue", "precursor_qvalue", 0.01, false),
+            ("pg_qvalue", "pg_global_qvalue", 0.002, false),
+        ] {
+            let batch = with_column(
+                score_batch(Some(0.9))?,
+                column,
+                Arc::new(Float64Array::from(vec![value])),
+            )?;
+            write_scores(&path, &[batch], true)?;
+            let mut reader = QpxParquetReader::open(&path, 8, Some(name), false, false)?;
+            let batch = reader.next_raw_batch().ok_or("missing batch")??;
+            assert!(
+                batch.column_by_name("additional_scores").is_none(),
+                "{name}"
+            );
+            let score = super::flatten_qpx_batch_with_score(&batch, name)?[0]
+                .selected_score
+                .ok_or("missing score")?;
+            assert_eq!(
+                score,
+                super::QpxScoreValue {
+                    value,
+                    higher_better
+                },
+                "{name}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_score_list_does_not_read_the_flat_column() -> Result<(), Box<dyn std::error::Error>> {
+        // A row without the entry has no score, so one file never mixes the
+        // entry with the flat column, which can be another score (DIA-NN keeps
+        // a run-level `pg_qvalue` and a global `pg_global_qvalue`).
+        for (entries, expected) in [(&[("qvalue", 0.5, false)][..], Some(0.5)), (&[][..], None)] {
+            let batch = id_run_batch(None, labeled_intensities(&[("LFQ", 10.0)])?)?;
+            let batch = with_column(batch, "additional_scores", list_scores(entries))?;
+            let batch = with_column(
+                batch,
+                "precursor_qvalue",
+                Arc::new(Float64Array::from(vec![Some(0.01)])),
+            )?;
+            let score = super::flatten_qpx_batch_with_score(&batch, "qvalue")?[0].selected_score;
+            assert_eq!(score.map(|score| score.value), expected);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_struct_layout_error_is_not_replaced_by_the_flat_column()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("no-footer.parquet");
+        let batch = with_column(
+            score_batch(Some(0.9))?,
+            "precursor_qvalue",
+            Arc::new(Float64Array::from(vec![0.01])),
+        )?;
+        write_scores(&path, std::slice::from_ref(&batch), false)?;
+        assert!(QpxParquetReader::open(&path, 8, Some("qvalue"), false, false).is_err());
+        assert!(super::flatten_qpx_batch_with_score(&batch, "qvalue").is_err());
+        Ok(())
+    }
+
     #[test]
     fn identification_type_overrides_id_run_and_null_falls_back()
     -> Result<(), Box<dyn std::error::Error>> {
@@ -1535,6 +1715,23 @@ mod tests {
             assert_eq!(records[0].label.as_deref(), Some("TMT127"));
             assert_eq!(records[0].modifications.is_some(), with_modifications);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn reads_is_group_unique() -> Result<(), Box<dyn std::error::Error>> {
+        let batch = id_run_batch(None, new_qpx_intensities()?)?;
+        let batch = with_column(
+            batch,
+            "is_group_unique",
+            Arc::new(BooleanArray::from(vec![Some(true)])),
+        )?;
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("group_unique.parquet");
+        write_scores(&path, &[batch], false)?;
+        let mut reader = QpxParquetReader::open(&path, 8, None, false, false)?;
+        let batch = reader.next_raw_batch().ok_or("missing batch")??;
+        assert_eq!(flatten_qpx_batch(&batch)?[0].is_group_unique, Some(true));
         Ok(())
     }
 

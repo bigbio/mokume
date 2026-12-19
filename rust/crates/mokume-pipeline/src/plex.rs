@@ -1,3 +1,5 @@
+use mokume_io::{SdrfRecord, normalize_file_key, normalize_label_key};
+
 use crate::{
     BTreeMap, BTreeSet, HashMap, HashSet, IrsConfig, Result, SdrfRawTable, SdrfTable, info,
     invalid_input, warn,
@@ -25,15 +27,6 @@ pub(crate) fn sample_plex(sample_name: &str) -> String {
     } else {
         "plex1".to_owned()
     }
-}
-
-/// Resolve a sample's plex from the SDRF-driven `sample_to_plex` map. Samples
-/// absent from the map use the name-based rule in `sample_plex`.
-pub(crate) fn plex_of(sample_to_plex: &HashMap<String, String>, sample_name: &str) -> String {
-    sample_to_plex
-        .get(sample_name)
-        .cloned()
-        .unwrap_or_else(|| sample_plex(sample_name))
 }
 
 pub(crate) fn sample_to_plex(sdrf: &SdrfTable) -> HashMap<String, String> {
@@ -194,6 +187,223 @@ fn plexes_from_data_files(sdrf: &SdrfTable) -> Option<HashMap<String, String>> {
         }
     }
     Some(plexes)
+}
+
+/// The plex of each channel for ratio quantification, keyed by data file and
+/// label. A sample reused across plexes gets the plex of its measured channel.
+#[derive(Debug, Default)]
+pub(crate) struct RunPlexes {
+    names: Vec<String>,
+    by_file: HashMap<String, HashMap<String, u32>>,
+}
+
+impl RunPlexes {
+    pub(crate) fn new(assignments: HashMap<(String, String), String>) -> Self {
+        let mut names = assignments.values().cloned().collect::<Vec<_>>();
+        names.sort();
+        names.dedup();
+        let ids = names
+            .iter()
+            .enumerate()
+            .map(|(id, name)| (name.as_str(), id as u32))
+            .collect::<HashMap<_, _>>();
+        let mut by_file = HashMap::<String, HashMap<String, u32>>::new();
+        for ((file, label), plex) in assignments {
+            by_file
+                .entry(file)
+                .or_default()
+                .insert(label, ids[plex.as_str()]);
+        }
+        Self { names, by_file }
+    }
+
+    /// The plex of a channel, given its normalized data file and label.
+    pub(crate) fn plex(&self, file_key: &str, label_key: &str) -> Option<u32> {
+        self.by_file.get(file_key)?.get(label_key).copied()
+    }
+
+    pub(crate) fn plex_of_record(&self, record: &SdrfRecord) -> Option<u32> {
+        let (file, label) = channel_key(record);
+        self.plex(&file, &label)
+    }
+
+    pub(crate) fn name(&self, plex: u32) -> &str {
+        &self.names[plex as usize]
+    }
+}
+
+/// Channel -> plex for ratio quantification: SDRF column, else data files
+/// with the same channels, else the legacy source-name rule.
+pub(crate) fn derive_run_plexes(
+    sdrf: &SdrfTable,
+    raw_sdrf: &SdrfRawTable,
+    plex_column: Option<&str>,
+) -> Result<RunPlexes> {
+    let (assignments, source) = if let Some(column) = plex_column {
+        (
+            run_plexes_from_column(sdrf, raw_sdrf, column)?,
+            PlexSource::Column,
+        )
+    } else if let Some(assignments) = run_plexes_from_data_files(sdrf) {
+        (assignments, PlexSource::DataFiles)
+    } else {
+        (run_plexes_from_source_names(sdrf), PlexSource::SourceName)
+    };
+    let plexes = RunPlexes::new(assignments);
+    log_run_plexes(sdrf, &plexes, source);
+    Ok(plexes)
+}
+
+fn log_run_plexes(sdrf: &SdrfTable, plexes: &RunPlexes, source: PlexSource) {
+    let mut samples = BTreeMap::<&str, BTreeSet<&str>>::new();
+    for record in sdrf.records() {
+        if let Some(plex) = plexes.plex_of_record(record) {
+            samples
+                .entry(plexes.name(plex))
+                .or_default()
+                .insert(&record.sample_accession);
+        }
+    }
+    let channels = samples
+        .into_iter()
+        .map(|(plex, samples)| (plex, samples.len()))
+        .collect::<BTreeMap<_, _>>();
+    info!(
+        plexes = channels.len(),
+        source = ?source,
+        channels_per_plex = ?channels,
+        "Ratio plex assignment"
+    );
+}
+
+fn channel_key(record: &SdrfRecord) -> (String, String) {
+    (
+        normalize_file_key(&record.data_file),
+        record
+            .label
+            .as_deref()
+            .map(normalize_label_key)
+            .unwrap_or_default(),
+    )
+}
+
+/// Each row's value in `column`; rows with an empty value get no plex.
+fn run_plexes_from_column(
+    sdrf: &SdrfTable,
+    raw: &SdrfRawTable,
+    column: &str,
+) -> Result<HashMap<(String, String), String>> {
+    let requested = column.trim().to_ascii_lowercase();
+    let value_col = raw.column_index(&requested).ok_or_else(|| {
+        invalid_input(format!(
+            "IRS plex column `{column}` was not found; available columns: {}",
+            raw.headers().join(", ")
+        ))
+    })?;
+    let mut plexes = HashMap::<(String, String), String>::new();
+    // Both tables preserve the rows of the same SDRF file in order.
+    for (row, record) in sdrf.records().iter().enumerate() {
+        let plex = raw.cell(row, value_col).trim();
+        if plex.is_empty() {
+            continue;
+        }
+        if let Some(previous) = plexes.insert(channel_key(record), plex.to_owned())
+            && previous != plex
+        {
+            return Err(invalid_input(format!(
+                "data file `{}` and label `{}` have more than one value in plex column `{column}`",
+                record.data_file,
+                record.label.as_deref().unwrap_or_default(),
+            )));
+        }
+    }
+    if plexes.is_empty() {
+        return Err(invalid_input(format!(
+            "IRS plex column `{column}` is empty"
+        )));
+    }
+    Ok(plexes)
+}
+
+/// The channels, (`source name`, label) pairs, of each data file.
+type FileChannels<'a> = BTreeMap<String, BTreeSet<(&'a str, String)>>;
+
+fn channels_by_file(sdrf: &SdrfTable) -> FileChannels<'_> {
+    let mut channels = FileChannels::new();
+    for record in sdrf.records() {
+        let (file, label) = channel_key(record);
+        if file.is_empty() {
+            continue;
+        }
+        channels
+            .entry(file)
+            .or_default()
+            .insert((record.sample_accession.as_str(), label));
+    }
+    channels
+}
+
+/// Data files with the same channels form one plex, so fractions of one
+/// experiment share it while the runs of a label swap, and experiments that
+/// share only a reference name, do not. `None` if no data file holds more
+/// than one sample.
+fn run_plexes_from_data_files(sdrf: &SdrfTable) -> Option<HashMap<(String, String), String>> {
+    let channels_by_file = channels_by_file(sdrf);
+    let multiplexed = channels_by_file.values().any(|channels| {
+        channels
+            .iter()
+            .map(|(sample, _)| sample)
+            .collect::<HashSet<_>>()
+            .len()
+            > 1
+    });
+    if !multiplexed {
+        return None;
+    }
+    let mut files_by_channels = BTreeMap::<&BTreeSet<(&str, String)>, Vec<&str>>::new();
+    for (file, channels) in &channels_by_file {
+        files_by_channels.entry(channels).or_default().push(file);
+    }
+    let names = plex_names(files_by_channels.keys().copied());
+    let mut plexes = HashMap::new();
+    for ((channels, files), plex) in files_by_channels.iter().zip(names) {
+        for file in files {
+            for (_, label) in channels.iter() {
+                plexes.insert(((*file).to_owned(), label.clone()), plex.clone());
+            }
+        }
+    }
+    Some(plexes)
+}
+
+/// One name per plex: the legacy source-name prefix of its samples when every
+/// plex has one and they differ, else `plex1`, `plex2`, ... in order.
+fn plex_names<'a>(plexes: impl Iterator<Item = &'a BTreeSet<(&'a str, String)>>) -> Vec<String> {
+    let channels = plexes.collect::<Vec<_>>();
+    let legacy = channels
+        .iter()
+        .map(|channels| {
+            let prefixes = channels
+                .iter()
+                .map(|(sample, _)| sample_plex(sample))
+                .collect::<BTreeSet<_>>();
+            (prefixes.len() == 1).then(|| prefixes.into_iter().next().unwrap_or_default())
+        })
+        .collect::<Option<Vec<_>>>()
+        .filter(|names| names.iter().collect::<HashSet<_>>().len() == names.len());
+    legacy.unwrap_or_else(|| {
+        (1..=channels.len())
+            .map(|index| format!("plex{index}"))
+            .collect()
+    })
+}
+
+/// The legacy rule: each channel's plex comes from its source name.
+fn run_plexes_from_source_names(sdrf: &SdrfTable) -> HashMap<(String, String), String> {
+    sdrf.records()
+        .iter()
+        .map(|record| (channel_key(record), sample_plex(&record.sample_accession)))
+        .collect()
 }
 
 /// Number of distinct data-file sets across samples (an upper bound on plexes).

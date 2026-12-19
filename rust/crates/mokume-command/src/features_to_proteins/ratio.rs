@@ -20,7 +20,7 @@ pub(crate) struct RatioArgs {
     #[arg(
         long = "irs-plex-column",
         value_name = "COLUMN",
-        help = "SDRF column naming each channel's plex, for IRS and ratio (default: channels sharing data files)"
+        help = "SDRF column naming the plex, of each channel for ratio and features2sites and of each source name for IRS (default: from the data files)"
     )]
     pub(crate) irs_plex_column: Option<String>,
 
@@ -46,7 +46,7 @@ pub(crate) struct RatioArgs {
         value_name = "METHOD",
         value_parser = ["none", "median"],
         ignore_case = true,
-        help = "Centre each sample's log2 ratios on its median before the protein (site) median: none or median [features2proteins: ratio only, default none; features2sites: default median]"
+        help = "Centre the log2 ratios of each sample in each plex on their median before the protein (site) median: none or median [features2proteins: ratio only, default none; features2sites: default median]"
     )]
     pub(crate) ratio_normalization: Option<String>,
 }

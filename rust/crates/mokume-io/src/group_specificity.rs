@@ -119,8 +119,11 @@ impl GroupSpecificPeptides {
         if !self.applies {
             return GroupSpecificity::Unchanged;
         }
-        // The converter computed `is_group_unique` from every protein the
-        // peptide maps to; the pepmap is the fallback for files without it.
+        if let Some(specificity) = in_no_listed_group(feature, groups) {
+            return specificity;
+        }
+        // `is_group_unique` is the converter's verdict; the pepmap is the
+        // fallback for rows without one.
         if let Some(group_unique) = feature.is_group_unique {
             return by_column(feature, group_unique);
         }
@@ -150,7 +153,7 @@ impl GroupSpecificPeptides {
         {
             GroupSpecificity::ByPepmap
         } else if members.len() < 2 {
-            // `unique = false` says the peptide maps to another protein too.
+            // Without a mapping, nothing shows the peptide is in this group only.
             return GroupSpecificity::Unchanged;
         } else if !self.group_decides {
             // A mapping without a member of the group says nothing about it.
@@ -174,6 +177,27 @@ fn by_column(feature: &mut QpxFeatureRecord, group_unique: bool) -> GroupSpecifi
         (true, true) => GroupSpecificity::Unchanged,
         (true, false) => GroupSpecificity::ByColumn,
     }
+}
+
+/// The decision on a row whose group is one protein the feature file does not
+/// list alone, as the reader takes the anchor protein as the group of a row
+/// without one. The row is in no group the file reports, so it is shared; a
+/// file that lists no group keeps its rows as written.
+fn in_no_listed_group(
+    feature: &mut QpxFeatureRecord,
+    groups: &ProteinGroupOrders,
+) -> Option<GroupSpecificity> {
+    let [accession] = feature.protein_accessions.as_slice() else {
+        return None;
+    };
+    if groups.lists_alone(accession) {
+        return None;
+    }
+    if !groups.lists_any() {
+        return Some(GroupSpecificity::Unchanged);
+    }
+    feature.unique = Some(false);
+    Some(GroupSpecificity::Shared)
 }
 
 /// The accessions of the protein group of `feature`.

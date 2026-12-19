@@ -204,9 +204,9 @@ fn only_unique_false_features_of_several_proteins_are_decided() {
     let (_dir, path) = dataset(&footer("openms-consensus"), None);
     let (peptides, groups) = open(&path);
     for (accessions, unique) in [
-        (&["A"][..], Some(false)),
-        (&["A", " A"][..], Some(false)),
-        (&["A", ""][..], Some(false)),
+        (&["C"][..], Some(false)),
+        (&["C", " C"][..], Some(false)),
+        (&["C", ""][..], Some(false)),
         (&["A", "B"][..], None),
         (&["A", "B"][..], Some(true)),
     ] {
@@ -330,6 +330,57 @@ fn the_pepmap_decides_a_one_protein_group() {
         (peptides.classify(&mut feature, &groups), feature.unique),
         (GroupSpecificity::Unchanged, Some(false))
     );
+}
+
+#[test]
+fn a_row_in_no_listed_group_is_shared() {
+    // MaxQuant evidence without a group: the reader takes the anchor protein
+    // as the group. `P9` is listed only with other proteins, `P7` nowhere.
+    let lists: &[&[&str]] = &[&["P9", "P8"], &["P9", "P6"], &["P4"]];
+    let pepmap: PepmapRows<'_> = &[("P9", &["P9"]), ("P7", &["P7"]), ("P4", &["P4"])];
+    let (_dir, path) = dataset_with(&footer("maxquant"), lists, Some(pepmap));
+    let (peptides, groups) = open(&path);
+    for group in ["P9", "P7"] {
+        for unique in [None, Some(false), Some(true)] {
+            for group_unique in [None, Some(true)] {
+                let mut feature = feature(group, &[group], unique);
+                feature.is_group_unique = group_unique;
+                assert_eq!(
+                    (peptides.classify(&mut feature, &groups), feature.unique),
+                    (GroupSpecificity::Shared, Some(false)),
+                    "{group} {unique:?} {group_unique:?}"
+                );
+            }
+        }
+    }
+    // The group the file lists alone keeps the other rules.
+    for (unique, expected) in [
+        (None, (GroupSpecificity::Unchanged, None)),
+        (Some(false), (GroupSpecificity::ByPepmap, Some(true))),
+    ] {
+        let mut feature = feature("P4", &["P4"], unique);
+        assert_eq!(
+            (peptides.classify(&mut feature, &groups), feature.unique),
+            expected
+        );
+    }
+}
+
+#[test]
+fn a_file_that_lists_no_group_keeps_its_rows() {
+    let pepmap: PepmapRows<'_> = &[("P7", &["P7"]), ("P7P6", &["P7", "P6"])];
+    let (_dir, path) = dataset_with(&footer("maxquant"), &[], Some(pepmap));
+    let (peptides, groups) = open(&path);
+    for sequence in ["P7", "P7P6"] {
+        for unique in [None, Some(false), Some(true)] {
+            let mut feature = feature(sequence, &["P7"], unique);
+            assert_eq!(
+                (peptides.classify(&mut feature, &groups), feature.unique),
+                (GroupSpecificity::Unchanged, unique),
+                "{sequence} {unique:?}"
+            );
+        }
+    }
 }
 
 #[test]

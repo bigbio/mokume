@@ -280,9 +280,10 @@ pub(crate) fn unsupported(stage: &'static str) -> Result<()> {
     Err(MokumeError::NotImplemented { stage })
 }
 
-/// Whether the row's peptide maps to its protein group only. qpx < 1.1.3
-/// leaves `unique` null in OpenMS-derived features; it then means a
-/// one-protein group, which is how qpx >= 1.1.3 sets it.
+/// Whether the row's peptide maps to its protein group only. Without `unique`,
+/// a peptide of a one-protein group counts: qpx < 1.1.3 leaves it null in
+/// OpenMS-derived features, and QPX leaves it null where the producer's output
+/// cannot tell.
 pub(crate) fn is_unique_feature(feature: &QpxFeatureRecord) -> bool {
     feature
         .unique

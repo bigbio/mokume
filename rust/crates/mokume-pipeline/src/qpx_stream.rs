@@ -115,7 +115,7 @@ impl QpxFeatureFixes {
             shared = self.shared,
             not_one_group = self.not_one_group,
             no_mapping = self.no_mapping,
-            "QPX feature rows of multi-protein groups with unique = false (unique marks one-protein groups only)"
+            "QPX feature rows decided by group specificity (QPX unique is true only for a peptide of a one-protein group)"
         );
         if self.no_mapping > 0 {
             warn!(

@@ -209,18 +209,19 @@ which does not read `unique`. `features2peptides` keeps shared peptides with
 
 QPX marks `unique` true only for a peptide of a one-protein group: in feature
 files of QPX specification 1.3 or later, and in OpenMS consensusXML
-conversions from QPX 1.1.4. In these files a `unique = false` peptide of a
-multi-protein group counts as unique to its group when its `is_group_unique`
-is true, and stays shared when it is false. QPX specification 1.5 writes
+conversions from QPX 1.1.4; some converters also mark it false when the
+peptide maps to another protein, in no group or in another group. In these
+files a peptide counts as unique to its group when its `is_group_unique` is
+true, and stays shared when it is false. QPX specification 1.5 writes
 `is_group_unique`: true when no protein the peptide maps to is in another group
-of the dataset. A peptide of a one-protein group keeps `unique` as written.
+of the dataset.
 
-Without an `is_group_unique` value, the peptide counts as unique to its group
-when the pepmap view beside the feature file (`<prefix>.pepmap.parquet` next to
-`<prefix>.feature.parquet`, or next to the `<prefix>-1.feature.parquet`,
-`<prefix>-2.feature.parquet`, ... parts that `qpxc merge` writes) maps it to
-the group and to no protein of another group in the file. It stays shared
-when:
+Without an `is_group_unique` value, a `unique = false` peptide counts as unique
+to its group when the pepmap view beside the feature file
+(`<prefix>.pepmap.parquet` next to `<prefix>.feature.parquet`, or next to the
+`<prefix>-1.feature.parquet`, `<prefix>-2.feature.parquet`, ... parts that
+`qpxc merge` writes) maps it to the group and to no protein of another group in
+the file. It stays shared when:
 
 - the pepmap maps it to a protein of another group, as for a MaxQuant razor
   peptide. Groups may share proteins, as `A` and `A;B` of DIA-NN without
@@ -234,8 +235,9 @@ when:
 
 The OpenMS consensusXML, Spectronaut, CDAP and quantms MSstats converters
 write no pepmap and mark every peptide of a multi-protein group
-`unique = false`; for their files a group that shares no protein with another
-group of the file is enough. The log reports how many feature rows each rule
+`unique = false`; for their files a multi-protein group that shares no protein
+with another group of the file is enough, and a `unique = false` peptide of a
+one-protein group stays shared. The log reports how many feature rows each rule
 kept or left shared. Other files and `--msstats` input use `unique` as
 written.
 

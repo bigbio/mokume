@@ -1,10 +1,12 @@
-//! Group specificity of QPX features. QPX marks `unique` true only for a
-//! peptide of a one-protein group, so a peptide of a multi-protein group reads
-//! as shared even when no protein of another group has it. Such a peptide is
-//! group-specific, as in MaxQuant's "Unique (Groups)", when its
-//! `is_group_unique` (QPX specification 1.5) says so, or, without that value,
-//! when the pepmap view beside the feature file maps it to its group and to no
-//! protein of another group of the file.
+//! Group specificity of QPX features. Mokume quantifies protein groups, so a
+//! peptide counts as unique when it is unique to its group, as in MaxQuant's
+//! "Unique (Groups)". QPX marks `unique` true only for a peptide of a
+//! one-protein group, and some converters only when the peptide maps to no
+//! other protein, so a peptide reads as shared even when no protein of another
+//! group has it. Such a peptide is group-specific when its `is_group_unique`
+//! (QPX specification 1.5) says so, or, without that value, when the pepmap
+//! view beside the feature file maps it to its group and to no protein of
+//! another group of the file.
 
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
@@ -31,10 +33,11 @@ const WITHOUT_PEPMAP: [&str; 4] = ["cdap", "openms-consensus", "quantms-msstats"
 /// How [`GroupSpecificPeptides::classify`] decided a feature.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GroupSpecificity {
-    /// Not a `unique = false` feature of a multi-protein group in a file whose
-    /// `unique` marks one-protein groups only: `unique` is kept.
+    /// `unique` is kept: the file's `unique` does not mark one-protein groups
+    /// only, `unique` is not false, or nothing maps the peptide of a
+    /// `unique = false` one-protein group.
     Unchanged,
-    /// `is_group_unique` is true: unique to the group.
+    /// `is_group_unique` is true where `unique` is not: unique to the group.
     ByColumn,
     /// The pepmap maps the peptide to its group and to no protein of another
     /// group: unique to the group.
@@ -48,13 +51,13 @@ pub enum GroupSpecificity {
     /// Without a mapping, the group shares a member with another group of the
     /// file, so the group cannot tell whether the peptide is in both.
     NotOneGroup,
-    /// No pepmap maps the peptide to its group, though its converter records
-    /// the mapping there: `unique` is kept.
+    /// No pepmap maps the peptide of a multi-protein group to its group, though
+    /// its converter records the mapping there: `unique` is kept.
     NoMapping,
 }
 
-/// Decides which `unique = false` features of multi-protein groups are
-/// group-specific, for one QPX feature file.
+/// Decides which features are unique to their protein group, for one QPX
+/// feature file.
 #[derive(Debug, Default)]
 pub struct GroupSpecificPeptides {
     applies: bool,
@@ -102,33 +105,28 @@ impl GroupSpecificPeptides {
         self.pepmap_path.as_deref()
     }
 
-    /// Set `unique` of a `unique = false` feature of a multi-protein group to
-    /// true when it is group-specific; `groups` holds the lists of the file.
+    /// Set `unique` of a feature to whether its peptide is unique to its
+    /// protein group, which is what quantifying the group needs; `groups`
+    /// holds the lists of the file.
     pub fn classify(
         &self,
         feature: &mut QpxFeatureRecord,
         groups: &ProteinGroupOrders,
     ) -> GroupSpecificity {
-        if !self.applies || feature.unique != Some(false) {
-            return GroupSpecificity::Unchanged;
-        }
-        let members = feature
-            .protein_accessions
-            .iter()
-            .map(|accession| accession.trim())
-            .filter(|accession| !parse_protein_accession(accession).is_empty())
-            .collect::<HashSet<_>>();
-        if members.len() < 2 {
+        if !self.applies {
             return GroupSpecificity::Unchanged;
         }
         // The converter computed `is_group_unique` from every protein the
         // peptide maps to; the pepmap is the fallback for files without it.
         if let Some(group_unique) = feature.is_group_unique {
-            if !group_unique {
-                return GroupSpecificity::Shared;
-            }
-            feature.unique = Some(true);
-            return GroupSpecificity::ByColumn;
+            return by_column(feature, group_unique);
+        }
+        if feature.unique != Some(false) {
+            return GroupSpecificity::Unchanged;
+        }
+        let members = group_members(feature);
+        if members.is_empty() {
+            return GroupSpecificity::Unchanged;
         }
         // Groups may overlap (DIA-NN without protein inference reports `A` and
         // `A;B`), so a member counts as in another group when another list has
@@ -148,6 +146,9 @@ impl GroupSpecificPeptides {
             .any(|accession| members.contains(accession.as_str()))
         {
             GroupSpecificity::ByPepmap
+        } else if members.len() < 2 {
+            // `unique = false` says the peptide maps to another protein too.
+            return GroupSpecificity::Unchanged;
         } else if !self.group_decides {
             // A mapping without a member of the group says nothing about it.
             return GroupSpecificity::NoMapping;
@@ -159,6 +160,27 @@ impl GroupSpecificPeptides {
         feature.unique = Some(true);
         specificity
     }
+}
+
+/// Set `unique` of `feature` to its `is_group_unique`, `group_unique`.
+fn by_column(feature: &mut QpxFeatureRecord, group_unique: bool) -> GroupSpecificity {
+    let was_unique = feature.unique == Some(true);
+    feature.unique = Some(group_unique);
+    match (group_unique, was_unique) {
+        (false, _) => GroupSpecificity::Shared,
+        (true, true) => GroupSpecificity::Unchanged,
+        (true, false) => GroupSpecificity::ByColumn,
+    }
+}
+
+/// The accessions of the protein group of `feature`.
+fn group_members(feature: &QpxFeatureRecord) -> HashSet<&str> {
+    feature
+        .protein_accessions
+        .iter()
+        .map(|accession| accession.trim())
+        .filter(|accession| !parse_protein_accession(accession).is_empty())
+        .collect()
 }
 
 /// The footer entries that say what `unique` means.

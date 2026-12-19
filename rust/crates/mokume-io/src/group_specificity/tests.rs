@@ -287,9 +287,45 @@ fn is_group_unique_decides_before_the_pepmap() {
             "{sequence} {group_unique:?}"
         );
     }
-    // A one-protein group keeps `unique`, as in a file without the column.
-    let mut feature = feature("OTHER", &["C"], Some(false));
-    feature.is_group_unique = Some(true);
+    // The column decides a one-protein group and a null `unique` too.
+    for (unique, group_unique, expected) in [
+        (Some(false), true, GroupSpecificity::ByColumn),
+        (Some(true), true, GroupSpecificity::Unchanged),
+        (None, true, GroupSpecificity::ByColumn),
+        (None, false, GroupSpecificity::Shared),
+    ] {
+        let mut feature = feature("OTHER", &["C"], unique);
+        feature.is_group_unique = Some(group_unique);
+        assert_eq!(
+            (peptides.classify(&mut feature, &groups), feature.unique),
+            (expected, Some(group_unique)),
+            "{unique:?} {group_unique}"
+        );
+    }
+}
+
+#[test]
+fn the_pepmap_decides_a_one_protein_group() {
+    // DIA-NN reports group `C` for a peptide it also maps to `D`, in no group.
+    let pepmap: PepmapRows<'_> = &[("UNLISTED", &["C", "D"]), ("OTHER", &["C", "A"])];
+    let (_dir, path) = dataset(&footer("diann"), Some(pepmap));
+    let (peptides, groups) = open(&path);
+    for (sequence, expected, unique) in [
+        ("UNLISTED", GroupSpecificity::ByPepmap, Some(true)),
+        ("OTHER", GroupSpecificity::Shared, Some(false)),
+        ("UNMAPPED", GroupSpecificity::Unchanged, Some(false)),
+    ] {
+        let mut feature = feature(sequence, &["C"], Some(false));
+        assert_eq!(
+            (peptides.classify(&mut feature, &groups), feature.unique),
+            (expected, unique),
+            "{sequence}"
+        );
+    }
+    // Without a pepmap, `unique = false` of a one-protein group stays.
+    let (_dir, path) = dataset(&footer("openms-consensus"), None);
+    let (peptides, groups) = open(&path);
+    let mut feature = feature("SEQ", &["C"], Some(false));
     assert_eq!(
         (peptides.classify(&mut feature, &groups), feature.unique),
         (GroupSpecificity::Unchanged, Some(false))

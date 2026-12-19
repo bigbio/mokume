@@ -516,14 +516,22 @@ A precursor's log2 ratio is its channel over the reference channel of its plex.
 precursor ratio first, over the precursors of all sites, so a precursor of
 several sites counts once for each. A site's ratio in a sample is the median of
 the ratios of its precursors (peptidoform and charge); a feature that carries
-several sites counts for each of them. A PSM is kept when the local false
-localization rate of each requested modification on it is at most
-`--max-local-flr`. A modification without LucXor scores is kept only when it had
-a single possible placement. A peptide found more than once in its protein is
-placed at its first occurrence.
+several sites counts for each of them. A PSM is kept when each requested
+modification on it passes:
+
+- With LucXor scores (onsite `--score lucxor`), its local false localization rate is at most
+  `--max-local-flr`, and its sites are the best candidates by LucXor site score.
+- Without them, its sites are its most probable candidates by the candidate
+  `probability` (for example onsite `--score phosphors` or andes IPF), each at
+  least `--min-site-probability` (default 0.75, class I sites). It fails when an
+  assigned candidate has no probability, a site the producer did not localize.
+  Without any probability, only a single possible placement passes.
+
+A peptide found more than once in its protein is placed at its first
+occurrence.
 
 Terminal candidates (position 0, the peptide N-terminus, or past the last
-residue, the C-terminus) are not residue sites: they count for the local FLR
+residue, the C-terminus) are not residue sites: they count for the localization
 cut of their PSM but give no row in the output and do not raise the multiplicity
 of residue sites on the same peptide. A protein N-terminal acetyl is therefore
 not reported. A kept PSM linked to no feature, or without an anchor protein
@@ -544,7 +552,8 @@ Multiplicity counts the sites of the modification on the same peptide, up to 3.
 | `-s`, `--sdrf` | required | SDRF with the reporter label and plex of each sample |
 | `--fasta` | required | Protein sequences used to place peptide sites on protein positions |
 | `--modification` | required | UNIMOD accession to quantify, for example `UNIMOD:21` (phospho), `UNIMOD:1` (acetyl), `UNIMOD:121` (GG remnant); repeatable |
-| `--max-local-flr` | `0.01` | Largest local false localization rate of a kept PSM |
+| `--max-local-flr` | `0.01` | Largest local false localization rate of a kept PSM, for modifications with LucXor scores |
+| `--min-site-probability` | `0.75` | Smallest `probability` of each placed site, for modifications without LucXor scores |
 | `--irs-reference-sample`, `--irs-sdrf-column` with `--irs-sdrf-value`, `--irs-reference-regex` | pooled samples | Reference samples, as for `--quant-method ratio` |
 | `--irs-plex-column` | auto | SDRF column naming each channel's plex |
 | `--irs-missing-reference` | fail | Only `drop` is accepted: leave out the samples of a plex without a reference sample |
@@ -559,7 +568,7 @@ The output has one row per site and sample, with the columns `site_id`,
 `n_features` is the number of precursors behind the ratio. In parquet output,
 `position`, `multiplicity` and `n_features` are int64. The command prints
 how many features joined to a localized site, how many sites were quantified,
-how many PSMs were dropped for decoy status, local FLR, a protein missing from
+how many PSMs were dropped for decoy status, localization, a protein missing from
 the FASTA, no linked feature or no anchor protein, and how many features had PSMs that placed a modification
 on different residues (such a feature feeds each of those sites).
 

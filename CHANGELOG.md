@@ -34,6 +34,11 @@ removed (see Removed).
   groups: 7,813 protein groups instead of 7,772 on an andes search of the CPTAC
   SKCM phosphoproteome (PDC000734). Files with both give the same result as
   before on PXD001819 MaxQuant, PXD036609 DIA-NN and PXD081924 FragPipe.
+  The `<prefix>-1.feature.parquet`, `<prefix>-2.feature.parquet`, ... parts
+  that `qpxc merge` writes for sources with different identity composites read
+  the merged `<prefix>.pepmap.parquet`: the PXD081924 FragPipe part of a merge
+  with a Proteome Discoverer dataset, both converted with QPX 1.4.0, gives the
+  347 groups of the dataset read alone instead of 323.
 - The unique-peptide filter (`--min-unique` in `features2proteins` and
   `features2peptides`, `min_unique_peptides` in filter configs and the Python
   API) defaults to 0, no filtering; it was 2. Proteins with one peptide in a

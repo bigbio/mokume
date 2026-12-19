@@ -225,6 +225,9 @@ fn parse_package_version(value: &str) -> Option<(u32, u32, u32, bool)> {
 }
 
 /// `<prefix>.pepmap.parquet` beside `<prefix>.feature.parquet`, when it exists.
+/// `qpxc merge` writes the features of sources with different identity
+/// composites as `<prefix>-1.feature.parquet`, `<prefix>-2...`, one view with
+/// one `<prefix>.pepmap.parquet`, which a part falls back to.
 fn sibling_pepmap(feature: &Path) -> Option<PathBuf> {
     let name = feature.file_name()?.to_str()?;
     let prefix = name.strip_suffix("feature.parquet")?;
@@ -232,6 +235,14 @@ fn sibling_pepmap(feature: &Path) -> Option<PathBuf> {
         return None;
     }
     let path = feature.with_file_name(format!("{prefix}pepmap.parquet"));
+    if path.is_file() {
+        return Some(path);
+    }
+    let (merged, part) = prefix.strip_suffix('.')?.rsplit_once('-')?;
+    if part.is_empty() || !part.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let path = feature.with_file_name(format!("{merged}.pepmap.parquet"));
     path.is_file().then_some(path)
 }
 

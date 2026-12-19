@@ -352,6 +352,34 @@ fn only_a_feature_file_name_has_a_sibling_pepmap() {
 }
 
 #[test]
+fn a_part_of_a_merged_view_falls_back_to_its_pepmap() {
+    let dir = tempfile::tempdir().unwrap();
+    for name in [
+        "merged.pepmap.parquet",
+        "own.pepmap.parquet",
+        "own-2.pepmap.parquet",
+    ] {
+        File::create(dir.path().join(name)).unwrap();
+    }
+    let pepmap = |feature: &str| sibling_pepmap(&dir.path().join(feature));
+    let merged = Some(dir.path().join("merged.pepmap.parquet"));
+    assert_eq!(pepmap("merged-1.feature.parquet"), merged);
+    assert_eq!(pepmap("merged-12.feature.parquet"), merged);
+    // A part's own pepmap comes first.
+    assert_eq!(
+        pepmap("own-2.feature.parquet"),
+        Some(dir.path().join("own-2.pepmap.parquet"))
+    );
+    for name in [
+        "merged-x.feature.parquet",
+        "merged-.feature.parquet",
+        "other-1.feature.parquet",
+    ] {
+        assert_eq!(pepmap(name), None, "{name}");
+    }
+}
+
+#[test]
 fn qpx_versions_parse() {
     assert_eq!(parse_spec_version("1.4"), Some((1, 4)));
     assert_eq!(parse_spec_version("2"), Some((2, 0)));

@@ -217,8 +217,10 @@ of the dataset. A peptide of a one-protein group keeps `unique` as written.
 
 Without an `is_group_unique` value, the peptide counts as unique to its group
 when the pepmap view beside the feature file (`<prefix>.pepmap.parquet` next to
-`<prefix>.feature.parquet`) maps it to the group and to no protein of another
-group in the file. It stays shared when:
+`<prefix>.feature.parquet`, or next to the `<prefix>-1.feature.parquet`,
+`<prefix>-2.feature.parquet`, ... parts that `qpxc merge` writes) maps it to
+the group and to no protein of another group in the file. It stays shared
+when:
 
 - the pepmap maps it to a protein of another group, as for a MaxQuant razor
   peptide. Groups may share proteins, as `A` and `A;B` of DIA-NN without

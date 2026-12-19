@@ -376,15 +376,20 @@ fn only_a_feature_file_name_has_a_sibling_pepmap() {
         File::create(dir.path().join(name)).unwrap();
     }
     assert_eq!(
-        sibling_pepmap(&dir.path().join("feature.parquet")),
+        sibling_pepmap(&dir.path().join("feature.parquet"), false),
         Some(dir.path().join("pepmap.parquet"))
     );
     assert_eq!(
-        sibling_pepmap(&dir.path().join("x.feature.parquet")),
+        sibling_pepmap(&dir.path().join("x.feature.parquet"), false),
         Some(dir.path().join("x.pepmap.parquet"))
     );
-    assert_eq!(sibling_pepmap(&dir.path().join("xfeature.parquet")), None);
-    assert_eq!(sibling_pepmap(&dir.path().join("y.feature.parquet")), None);
+    for name in ["xfeature.parquet", "y.feature.parquet"] {
+        assert_eq!(
+            sibling_pepmap(&dir.path().join(name), false),
+            None,
+            "{name}"
+        );
+    }
 }
 
 #[test]
@@ -397,9 +402,14 @@ fn a_part_of_a_merged_view_falls_back_to_its_pepmap() {
     ] {
         File::create(dir.path().join(name)).unwrap();
     }
-    let pepmap = |feature: &str| sibling_pepmap(&dir.path().join(feature));
+    let pepmap = |feature: &str| sibling_pepmap(&dir.path().join(feature), true);
     let merged = Some(dir.path().join("merged.pepmap.parquet"));
     assert_eq!(pepmap("merged-1.feature.parquet"), merged);
+    // A dataset `qpxc merge` did not write keeps to its own prefix.
+    assert_eq!(
+        sibling_pepmap(&dir.path().join("merged-1.feature.parquet"), false),
+        None
+    );
     assert_eq!(pepmap("merged-12.feature.parquet"), merged);
     // A part's own pepmap comes first.
     assert_eq!(
@@ -413,6 +423,49 @@ fn a_part_of_a_merged_view_falls_back_to_its_pepmap() {
     ] {
         assert_eq!(pepmap(name), None, "{name}");
     }
+}
+
+#[test]
+fn only_a_merged_view_has_the_pepmap_of_its_prefix() {
+    let dir = tempfile::tempdir().unwrap();
+    let sequences = || -> ArrayRef { Arc::new(StringArray::from(vec!["SEQ"])) };
+    let footer = stamp("1.5", "1.5.0", "qpx");
+    for prefix in ["merged", "other"] {
+        write(
+            &dir.path().join(format!("{prefix}.pepmap.parquet")),
+            vec![
+                ("sequence", sequences()),
+                ("pg_accessions", accession_lists(&[&["A"]])),
+            ],
+            &footer,
+        );
+    }
+    let mut columns = vec![
+        ("sequence", sequences()),
+        ("pg_accessions", accession_lists(&[&["A"]])),
+    ];
+    write(
+        &dir.path().join("other-1.feature.parquet"),
+        columns.clone(),
+        &footer,
+    );
+    columns.push(("source_dataset", sequences()));
+    write(
+        &dir.path().join("merged-1.feature.parquet"),
+        columns,
+        &footer,
+    );
+    let pepmap = |feature: &str| {
+        GroupSpecificPeptides::from_path(&dir.path().join(feature))
+            .unwrap()
+            .pepmap_path()
+            .map(Path::to_path_buf)
+    };
+    assert_eq!(
+        pepmap("merged-1.feature.parquet"),
+        Some(dir.path().join("merged.pepmap.parquet"))
+    );
+    assert_eq!(pepmap("other-1.feature.parquet"), None);
 }
 
 #[test]

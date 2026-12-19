@@ -29,6 +29,8 @@ const OPENMS_GROUP_UNIQUE: (u32, u32, u32, bool) = (1, 1, 4, true);
 /// Converters that write no pepmap and mark every peptide of a multi-protein
 /// group `unique = false`: the group is all their files say about a peptide.
 const WITHOUT_PEPMAP: [&str; 4] = ["cdap", "openms-consensus", "quantms-msstats", "spectronaut"];
+/// The column `qpxc merge` adds to every view it writes: the source of a row.
+const MERGE_SOURCE_COLUMN: &str = "source_dataset";
 
 /// How [`GroupSpecificPeptides::classify`] decided a feature.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,7 +80,7 @@ impl GroupSpecificPeptides {
         if !footer.one_protein_unique() {
             return Ok(Self::default());
         }
-        let pepmap_path = sibling_pepmap(path);
+        let pepmap_path = sibling_pepmap(path, footer.merged);
         let pepmap = pepmap_path.as_deref().map(read_pepmap).transpose()?;
         Ok(Self {
             applies: true,
@@ -183,11 +185,13 @@ fn group_members(feature: &QpxFeatureRecord) -> HashSet<&str> {
         .collect()
 }
 
-/// The footer entries that say what `unique` means.
+/// The footer entries that say what `unique` means, and whether the file is
+/// part of a view `qpxc merge` wrote.
 struct Footer {
     spec: Option<(u32, u32)>,
     writer: Option<(u32, u32, u32, bool)>,
     creator: Option<String>,
+    merged: bool,
 }
 
 impl Footer {
@@ -208,6 +212,7 @@ impl Footer {
                 .as_deref()
                 .and_then(parse_package_version),
             creator: value("creator"),
+            merged: metadata.schema().index_of(MERGE_SOURCE_COLUMN).is_ok(),
         })
     }
 
@@ -249,8 +254,8 @@ fn parse_package_version(value: &str) -> Option<(u32, u32, u32, bool)> {
 /// `<prefix>.pepmap.parquet` beside `<prefix>.feature.parquet`, when it exists.
 /// `qpxc merge` writes the features of sources with different identity
 /// composites as `<prefix>-1.feature.parquet`, `<prefix>-2...`, one view with
-/// one `<prefix>.pepmap.parquet`, which a part falls back to.
-fn sibling_pepmap(feature: &Path) -> Option<PathBuf> {
+/// one `<prefix>.pepmap.parquet`, which a `merged` part falls back to.
+fn sibling_pepmap(feature: &Path, merged: bool) -> Option<PathBuf> {
     let name = feature.file_name()?.to_str()?;
     let prefix = name.strip_suffix("feature.parquet")?;
     if !(prefix.is_empty() || prefix.ends_with('.')) {
@@ -260,11 +265,14 @@ fn sibling_pepmap(feature: &Path) -> Option<PathBuf> {
     if path.is_file() {
         return Some(path);
     }
-    let (merged, part) = prefix.strip_suffix('.')?.rsplit_once('-')?;
+    if !merged {
+        return None;
+    }
+    let (view, part) = prefix.strip_suffix('.')?.rsplit_once('-')?;
     if part.is_empty() || !part.bytes().all(|byte| byte.is_ascii_digit()) {
         return None;
     }
-    let path = feature.with_file_name(format!("{merged}.pepmap.parquet"));
+    let path = feature.with_file_name(format!("{view}.pepmap.parquet"));
     path.is_file().then_some(path)
 }
 

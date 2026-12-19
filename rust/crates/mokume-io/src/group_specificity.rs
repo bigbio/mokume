@@ -29,7 +29,8 @@ const OPENMS_GROUP_UNIQUE: (u32, u32, u32, bool) = (1, 1, 4, true);
 /// Converters that write no pepmap and mark every peptide of a multi-protein
 /// group `unique = false`: the group is all their files say about a peptide.
 const WITHOUT_PEPMAP: [&str; 4] = ["cdap", "openms-consensus", "quantms-msstats", "spectronaut"];
-/// The column `qpxc merge` adds to every view it writes: the source of a row.
+/// The column `qpxc merge` adds to the feature files it writes: the source of
+/// a row.
 const MERGE_SOURCE_COLUMN: &str = "source_dataset";
 
 /// How [`GroupSpecificPeptides::classify`] decided a feature.

@@ -237,11 +237,11 @@ The OpenMS consensusXML, Spectronaut, CDAP and quantms MSstats converters
 write no pepmap and mark every peptide of a multi-protein group
 `unique = false`; for their files a multi-protein group that shares no protein
 with another group of the file is enough, and a `unique = false` peptide of a
-one-protein group stays shared. A row with neither a `unique` nor an
+one-protein group stays shared. The log reports how many feature rows each
+rule kept or left shared. A row with neither a `unique` nor an
 `is_group_unique` value counts as unique when its group has one protein, so a
-peptide that also maps to a protein outside its group counts too. The log
-reports how many feature rows each rule kept or left shared. Other files and
-`--msstats` input use `unique` as written.
+peptide that also maps to a protein outside its group counts too. Other files
+and `--msstats` input use `unique` as written.
 
 ## Minimum Unique Peptides Filter
 

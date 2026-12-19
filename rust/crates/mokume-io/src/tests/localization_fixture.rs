@@ -13,7 +13,9 @@ use arrow::record_batch::RecordBatch;
 use parquet::arrow::ArrowWriter;
 use tempfile::TempDir;
 
-use crate::localization::{LocalizationCounts, LocalizedSite, read_localized_sites};
+use crate::localization::{
+    LocalizationCounts, LocalizedSite, ModificationTargets, read_localized_sites,
+};
 
 pub(super) const PHOSPHO: &str = "UNIMOD:21";
 pub(super) const ACETYL: &str = "UNIMOD:1";
@@ -341,6 +343,7 @@ pub(super) fn localize(
         &fasta,
         &unread_features(directory.path()),
         &modifications,
+        &ModificationTargets::default(),
         0.01,
         0.75,
     )?)
@@ -358,6 +361,7 @@ pub(super) fn localize_file(
         fasta,
         &unread_features(directory),
         &[PHOSPHO.to_owned()],
+        &ModificationTargets::default(),
         0.01,
         0.75,
     )?)

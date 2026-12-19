@@ -188,7 +188,7 @@ fn print_summary(summary: &SitesSummary) {
     println!("PSMs read: {}", counts.psms);
     println!("  decoys: {}", counts.decoys);
     println!(
-        "  not localized (local FLR or site probability): {}",
+        "  not localized (local FLR, site probability or several possible positions): {}",
         counts.not_localized
     );
     println!(

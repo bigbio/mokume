@@ -527,6 +527,13 @@ modification on it passes:
   assigned candidate has no probability, a site the producer did not localize.
   Without any probability, only a single possible placement passes.
 
+A requested modification that a PSM lists in `modifications` but no candidate
+covers, as in quantms output without onsite or in andes output for a single
+possible placement, passes only when its listed positions are all the positions
+on the peptide that the SDRF `comment[modification parameters]` of that
+modification allow (`TA` residues at `PP`). It fails otherwise, and when the
+SDRF does not list the modification.
+
 A peptide found more than once in its protein is placed at its first
 occurrence.
 
@@ -549,7 +556,7 @@ Multiplicity counts the sites of the modification on the same peptide, up to 3.
 |--------|---------|-------------|
 | `-p`, `--parquet` | required | Feature-level QPX parquet with `feature_id`, `anchor_protein` and reporter intensities, and `psm_ids` for PSM files without `feature_id` |
 | `--localization` | required | QPX PSM parquet with `modification_candidates`, or a directory of `*.psm.parquet` files (sorted; an error if it has none); repeatable |
-| `-s`, `--sdrf` | required | SDRF with the reporter label and plex of each sample |
+| `-s`, `--sdrf` | required | SDRF with the reporter label and plex of each sample, and the modification parameters |
 | `--fasta` | required | Protein sequences used to place peptide sites on protein positions |
 | `--modification` | required | UNIMOD accession to quantify, for example `UNIMOD:21` (phospho), `UNIMOD:1` (acetyl), `UNIMOD:121` (GG remnant); repeatable |
 | `--max-local-flr` | `0.01` | Largest local false localization rate of a kept PSM, for modifications with LucXor scores |

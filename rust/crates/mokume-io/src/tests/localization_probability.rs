@@ -6,7 +6,7 @@ use super::localization_fixture::{
     Candidate, PHOSPHO, PROTEIN, PROTEIN_SEQUENCE, candidate, localize, psm, site, unread_features,
     write_fasta, write_psms,
 };
-use crate::localization::read_localized_sites;
+use crate::localization::{ModificationTargets, read_localized_sites};
 
 fn with_probability(candidate: Candidate, probability: f64) -> Candidate {
     Candidate {
@@ -136,6 +136,7 @@ fn placed_site_without_probability_fails() -> Result<(), Box<dyn std::error::Err
         &fasta,
         &unread_features(directory.path()),
         &[PHOSPHO.to_owned()],
+        &ModificationTargets::default(),
         0.01,
         0.5,
     )?;
@@ -196,6 +197,7 @@ fn site_probability_cut_is_a_fraction() -> Result<(), Box<dyn std::error::Error>
             &fasta,
             &unread_features(directory.path()),
             &[PHOSPHO.to_owned()],
+            &ModificationTargets::default(),
             0.01,
             cut,
         ) {

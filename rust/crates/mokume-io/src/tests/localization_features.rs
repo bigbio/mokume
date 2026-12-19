@@ -7,7 +7,7 @@ use super::localization_fixture::{
     Feature, Outcome, PHOSPHO, PROTEIN, PROTEIN_SEQUENCE, Psm, candidate, psm, psms_batch, site,
     write_batch, write_fasta, write_features,
 };
-use crate::localization::read_localized_sites;
+use crate::localization::{ModificationTargets, read_localized_sites};
 
 /// A PSM of feature `feature_id` with the phospho on peptide residue 1, S6 of the protein.
 fn phospho_s6(feature_id: i64) -> Psm {
@@ -39,6 +39,7 @@ fn localize_with_features(
         &fasta,
         &features,
         &[PHOSPHO.to_owned()],
+        &ModificationTargets::default(),
         0.01,
         0.75,
     )?)

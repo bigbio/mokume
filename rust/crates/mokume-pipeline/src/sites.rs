@@ -10,8 +10,8 @@
 //! by multiplicity (the number of sites of the modification on the peptide).
 
 use mokume_io::{
-    LocalizationCounts, LocalizedSite, SITE_COLUMNS, SiteRow, read_localized_sites,
-    write_site_parquet,
+    LocalizationCounts, LocalizedSite, ModificationTargets, SITE_COLUMNS, SiteRow,
+    read_localized_sites, write_site_parquet,
 };
 
 use crate::accessions::register_id;
@@ -81,10 +81,10 @@ pub fn run_features_to_sites(config: &FeatureToSitesConfig) -> Result<SitesSumma
             "features2sites requires at least one localization file",
         ));
     }
-    let (sites, localization) = SiteIndex::read(config)?;
+    let raw_sdrf = SdrfRawTable::from_path(&config.sdrf)?;
+    let (sites, localization) = SiteIndex::read(config, &raw_sdrf)?;
     let sdrf = SdrfTable::from_path(&config.sdrf)?;
     sdrf.warn_shared_source_names();
-    let raw_sdrf = SdrfRawTable::from_path(&config.sdrf)?;
     // Every site with a ratio is reported, however few precursors it has.
     let ratio = RatioAggregation::from_options(&config.irs, &config.ratio, 0, &sdrf, &raw_sdrf)?;
     let mut join = SiteJoin::new(&sites, &sdrf, ratio);
@@ -132,13 +132,19 @@ struct SiteIndex {
 
 impl SiteIndex {
     /// The sites of the localization files; the feature parquet gives the anchor
-    /// protein and feature of PSMs without their own.
-    fn read(config: &FeatureToSitesConfig) -> Result<(Self, LocalizationCounts)> {
+    /// protein and feature of PSMs without their own, the SDRF where a modification
+    /// without candidates can sit.
+    fn read(
+        config: &FeatureToSitesConfig,
+        sdrf: &SdrfRawTable,
+    ) -> Result<(Self, LocalizationCounts)> {
+        let targets = ModificationTargets::from_sdrf(sdrf, &config.modifications);
         let (localized, counts) = read_localized_sites(
             &config.localization,
             &config.fasta,
             &config.parquet,
             &config.modifications,
+            &targets,
             config.max_local_flr,
             config.min_site_probability,
         )?;

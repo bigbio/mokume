@@ -63,6 +63,7 @@ where
 struct QpxFeatureFixes {
     groups: ProteinGroupOrders,
     specificity: GroupSpecificPeptides,
+    by_column: usize,
     by_pepmap: usize,
     without_pepmap: usize,
     shared: usize,
@@ -75,6 +76,7 @@ impl QpxFeatureFixes {
         Ok(Self {
             groups: ProteinGroupOrders::from_path(parquet)?,
             specificity: GroupSpecificPeptides::from_path(parquet)?,
+            by_column: 0,
             by_pepmap: 0,
             without_pepmap: 0,
             shared: 0,
@@ -87,6 +89,7 @@ impl QpxFeatureFixes {
         let rows = usize::from(feature.row_start);
         match self.specificity.classify(feature, &self.groups) {
             GroupSpecificity::Unchanged => {}
+            GroupSpecificity::ByColumn => self.by_column += rows,
             GroupSpecificity::ByPepmap => self.by_pepmap += rows,
             GroupSpecificity::WithoutPepmap => self.without_pepmap += rows,
             GroupSpecificity::Shared => self.shared += rows,
@@ -106,6 +109,7 @@ impl QpxFeatureFixes {
         info!(
             creator = self.specificity.creator().unwrap_or("none"),
             pepmap = %pepmap.map_or_else(|| "none".to_owned(), |path| path.display().to_string()),
+            group_specific_by_column = self.by_column,
             group_specific_by_pepmap = self.by_pepmap,
             group_specific_without_pepmap = self.without_pepmap,
             shared = self.shared,
@@ -116,7 +120,7 @@ impl QpxFeatureFixes {
         if self.no_mapping > 0 {
             warn!(
                 rows = self.no_mapping,
-                "QPX feature rows of multi-protein groups stay shared: no <prefix>.pepmap.parquet beside the feature file maps their peptides to their group (QPX 1.4.0 writes one for MaxQuant, DIA-NN, FragPipe and Proteome Discoverer)"
+                "QPX feature rows of multi-protein groups stay shared: they have no is_group_unique (QPX specification 1.5) and no <prefix>.pepmap.parquet beside the feature file maps their peptides to their group (QPX 1.4.0 writes one for MaxQuant, DIA-NN, FragPipe and Proteome Discoverer)"
             );
         }
     }

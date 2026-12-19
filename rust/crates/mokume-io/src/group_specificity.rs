@@ -1,9 +1,10 @@
 //! Group specificity of QPX features. QPX marks `unique` true only for a
 //! peptide of a one-protein group, so a peptide of a multi-protein group reads
 //! as shared even when no protein of another group has it. Such a peptide is
-//! group-specific, as in MaxQuant's "Unique (Groups)", when the pepmap view
-//! beside the feature file maps it to its group and to no protein of another
-//! group of the file.
+//! group-specific, as in MaxQuant's "Unique (Groups)", when its
+//! `is_group_unique` (QPX specification 1.5) says so, or, without that value,
+//! when the pepmap view beside the feature file maps it to its group and to no
+//! protein of another group of the file.
 
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
@@ -33,13 +34,16 @@ pub enum GroupSpecificity {
     /// Not a `unique = false` feature of a multi-protein group in a file whose
     /// `unique` marks one-protein groups only: `unique` is kept.
     Unchanged,
+    /// `is_group_unique` is true: unique to the group.
+    ByColumn,
     /// The pepmap maps the peptide to its group and to no protein of another
     /// group: unique to the group.
     ByPepmap,
     /// The converter writes no pepmap, so the group decides: unique to it.
     WithoutPepmap,
-    /// The pepmap maps the peptide to a protein of another group, which may be
-    /// a member of its own group that another group also lists.
+    /// `is_group_unique` is false, or the pepmap maps the peptide to a protein
+    /// of another group, which may be a member of its own group that another
+    /// group also lists.
     Shared,
     /// Without a mapping, the group shares a member with another group of the
     /// file, so the group cannot tell whether the peptide is in both.
@@ -116,6 +120,15 @@ impl GroupSpecificPeptides {
             .collect::<HashSet<_>>();
         if members.len() < 2 {
             return GroupSpecificity::Unchanged;
+        }
+        // The converter computed `is_group_unique` from every protein the
+        // peptide maps to; the pepmap is the fallback for files without it.
+        if let Some(group_unique) = feature.is_group_unique {
+            if !group_unique {
+                return GroupSpecificity::Shared;
+            }
+            feature.unique = Some(true);
+            return GroupSpecificity::ByColumn;
         }
         // Groups may overlap (DIA-NN without protein inference reports `A` and
         // `A;B`), so a member counts as in another group when another list has

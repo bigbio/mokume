@@ -269,6 +269,34 @@ fn a_pepmap_decides_before_the_converter_does() {
 }
 
 #[test]
+fn is_group_unique_decides_before_the_pepmap() {
+    let pepmap: PepmapRows<'_> = &[("INGROUP", &["A"]), ("OTHER", &["C"])];
+    let (_dir, path) = dataset(&stamp("1.5", "1.5.0", "maxquant"), Some(pepmap));
+    let (peptides, groups) = open(&path);
+    for (sequence, group_unique, expected, unique) in [
+        ("INGROUP", Some(false), GroupSpecificity::Shared, false),
+        ("OTHER", Some(true), GroupSpecificity::ByColumn, true),
+        ("INGROUP", None, GroupSpecificity::ByPepmap, true),
+        ("OTHER", None, GroupSpecificity::Shared, false),
+    ] {
+        let mut feature = feature(sequence, &["A", "B"], Some(false));
+        feature.is_group_unique = group_unique;
+        assert_eq!(
+            (peptides.classify(&mut feature, &groups), feature.unique),
+            (expected, Some(unique)),
+            "{sequence} {group_unique:?}"
+        );
+    }
+    // A one-protein group keeps `unique`, as in a file without the column.
+    let mut feature = feature("OTHER", &["C"], Some(false));
+    feature.is_group_unique = Some(true);
+    assert_eq!(
+        (peptides.classify(&mut feature, &groups), feature.unique),
+        (GroupSpecificity::Unchanged, Some(false))
+    );
+}
+
+#[test]
 fn a_member_another_group_lists_is_in_another_group() {
     // DIA-NN without protein inference reports `A` and `A;B`.
     let groups: &[&[&str]] = &[&["A", "B"], &["A"]];

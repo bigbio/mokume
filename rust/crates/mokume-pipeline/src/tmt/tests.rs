@@ -23,6 +23,7 @@ fn row(peptidoform: &str, values: &[(&str, f64)]) -> Vec<QpxFeatureRecord> {
             protein_accessions: vec!["P1".to_owned()],
             anchor_protein: None,
             unique: Some(true),
+            is_group_unique: None,
             is_decoy: Some(false),
             peptide_qvalue: None,
             pg_global_qvalue: None,

@@ -15,6 +15,7 @@ mod cases {
             protein_accessions: proteins.iter().map(|&protein| protein.to_owned()).collect(),
             anchor_protein: None,
             unique,
+            is_group_unique: None,
             is_decoy: Some(false),
             peptide_qvalue: None,
             pg_global_qvalue: None,

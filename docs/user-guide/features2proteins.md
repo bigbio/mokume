@@ -210,8 +210,13 @@ which does not read `unique`. `features2peptides` keeps shared peptides with
 QPX marks `unique` true only for a peptide of a one-protein group: in feature
 files of QPX specification 1.3 or later, and in OpenMS consensusXML
 conversions from QPX 1.1.4. In these files a `unique = false` peptide of a
-multi-protein group counts as unique to its group when the pepmap view beside
-the feature file (`<prefix>.pepmap.parquet` next to
+multi-protein group counts as unique to its group when its `is_group_unique`
+is true, and stays shared when it is false. QPX specification 1.5 writes
+`is_group_unique`: true when no protein the peptide maps to is in another group
+of the dataset. A peptide of a one-protein group keeps `unique` as written.
+
+Without an `is_group_unique` value, the peptide counts as unique to its group
+when the pepmap view beside the feature file (`<prefix>.pepmap.parquet` next to
 `<prefix>.feature.parquet`) maps it to the group and to no protein of another
 group in the file. It stays shared when:
 

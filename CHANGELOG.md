@@ -28,7 +28,12 @@ removed (see Removed).
   converted with QPX 1.1.4. With run and sample normalization off the other
   groups are unchanged; with the defaults they move by a median 0.06 to 0.9%
   (at most 2.5%) because the added peptides enter normalization. Other files
-  and `--msstats` input are unchanged.
+  and `--msstats` input are unchanged. From QPX specification 1.5 the
+  feature's `is_group_unique` decides instead wherever it is set, so a
+  conversion without a pepmap keeps the peptides unique to its multi-protein
+  groups: 7,813 protein groups instead of 7,772 on an andes search of the CPTAC
+  SKCM phosphoproteome (PDC000734). Files with both give the same result as
+  before on PXD001819 MaxQuant, PXD036609 DIA-NN and PXD081924 FragPipe.
 - The unique-peptide filter (`--min-unique` in `features2proteins` and
   `features2peptides`, `min_unique_peptides` in filter configs and the Python
   API) defaults to 0, no filtering; it was 2. Proteins with one peptide in a

@@ -41,7 +41,7 @@ Reference for all output columns produced by mokume's quantification methods.
 
 ## Differential Expression Columns
 
-The kernel writes one DE result CSV per contrast. The leading columns are shared across methods; later columns are method-specific (e.g. `t_stat`/`AveExpr`/`B` for limma, `sca_t`/`peptide_count` for deqms, `d_stat` for rots).
+The kernel writes one DE result CSV per contrast. The leading columns are shared across methods; later columns are method-specific (e.g. `t_stat`/`AveExpr`/`B` for limma, `sca_t`/`peptide_count` for deqms, `d_stat` for rots). limma's `B` is the log odds of differential expression from `eBayes` (`lods`, with its default prior proportion of 0.01 differentially expressed proteins).
 
 | Column | Description |
 |--------|-------------|

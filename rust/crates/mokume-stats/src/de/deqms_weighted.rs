@@ -3,7 +3,7 @@
 use mokume_core::stats::{median_finite, quantile_linear};
 
 use super::super::limma::run_weighted_limma_moderation;
-use super::{aligned_counts, deqms_results, spectra_count_ebayes};
+use super::{DeqmsFallback, aligned_counts, deqms_results, spectra_count_ebayes};
 use crate::de::DeResult;
 
 /// Two-group log2 rows, group A in the first `n_a` columns and group B in the
@@ -22,29 +22,31 @@ pub struct PrecisionRows<'a> {
 /// 5th percentile of the contrast's observed precisions. Each weight is then
 /// floored as `1/(1/w + tau2)`, `tau2` being the median observed `1/w`, so the
 /// biological variance bounds how much one well-measured cell can count. The
-/// weighted cell-means fit feeds the same count-aware moderation.
+/// weighted cell-means fit feeds the same count-aware moderation; a fallback
+/// keeps the precision-weighted limma statistics.
 pub fn deqms_two_group_weighted(
     proteins: &[String],
     data: PrecisionRows<'_>,
     counts: &[f64],
     fdr_threshold: f64,
     log2fc_threshold: f64,
-) -> Vec<DeResult> {
+) -> (Vec<DeResult>, Option<DeqmsFallback>) {
     let weights = precision_weights(data.rows, data.precision);
     let weight_refs = weights.iter().map(Vec::as_slice).collect::<Vec<_>>();
     let (moderations, df_prior) =
         run_weighted_limma_moderation(data.rows, &weight_refs, data.n_a, data.n_b);
     if moderations.is_empty() {
-        return Vec::new();
+        return (Vec::new(), None);
     }
     let kept_counts = aligned_counts(&moderations, counts);
-    let stats = spectra_count_ebayes(&moderations, &kept_counts, df_prior);
-    deqms_results(
+    let (stats, fallback) = spectra_count_ebayes(&moderations, &kept_counts, df_prior);
+    let results = deqms_results(
         proteins,
         moderations.into_iter().zip(stats),
         fdr_threshold,
         log2fc_threshold,
-    )
+    );
+    (results, fallback)
 }
 
 /// Observation weights of [`deqms_two_group_weighted`].

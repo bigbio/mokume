@@ -21,7 +21,9 @@ mod special;
 mod student_t;
 
 pub use correct::{AdaptiveFdrMethod, AppliedFdrMethod, adaptive_adjust, bh_adjust, estimate_pi0};
-pub use deqms::{PrecisionRows, deqms_design, deqms_two_group, deqms_two_group_weighted};
+pub use deqms::{
+    DeqmsFallback, PrecisionRows, deqms_design, deqms_two_group, deqms_two_group_weighted,
+};
 pub use duplicate_correlation::{BlockCorrelationEstimate, duplicate_correlation};
 pub use effect_size::{EffectSizeGateMethod, estimate_effect_size_gate};
 pub use ensemble::{EnsembleResult, combine_de_results};
@@ -43,8 +45,10 @@ pub enum Significance {
     NotTested,
 }
 
-/// One differential-expression result row. For the two-group limma result,
-/// `b` is 0 and `ave_expr` is the mean expression over finite observations.
+/// One differential-expression result row. `b` is limma's B statistic (log
+/// odds of differential expression) for the limma results and unused by the
+/// other methods; for limma, `ave_expr` is the mean expression over finite
+/// observations.
 #[derive(Debug, Clone)]
 pub struct DeResult {
     pub protein: String,
@@ -108,7 +112,7 @@ pub fn limma_two_group(
                 adj_p_value,
                 t_statistic: stat.t_statistic,
                 ave_expr: stat.ave_expr,
-                b: 0.0,
+                b: stat.log_odds,
                 mean_a: stat.mean_a,
                 mean_b: stat.mean_b,
                 n_a: stat.n_a,

@@ -34,7 +34,7 @@ fn gaussian_quadratic_loess_and_de_match_deqms_1_28_0() {
         for (a, b) in fitted.iter().zip(&case.loess_fitted) {
             assert!((a - b).abs() < 1e-10, "loess {a} != {b}");
         }
-        let results = deqms_two_group(
+        let (results, fallback) = deqms_two_group(
             &proteins,
             &refs,
             case.n_a,
@@ -43,6 +43,7 @@ fn gaussian_quadratic_loess_and_de_match_deqms_1_28_0() {
             0.05,
             0.5,
         );
+        assert_eq!(fallback, None);
         assert_eq!(results.len(), refs.len());
         for row in results {
             let i = row

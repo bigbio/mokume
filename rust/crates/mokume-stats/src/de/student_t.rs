@@ -30,6 +30,34 @@ pub(crate) fn student_t_two_sided_log_pvalue(t: f64, df: f64) -> f64 {
     log_regularized_incomplete_beta(df / 2.0, 0.5, x)
 }
 
+/// Natural logarithm of the upper-tail probability `P(T > t)` for `t >= 0`
+/// (R's `pt(t, df, lower.tail = FALSE, log.p = TRUE)`).
+pub(crate) fn student_t_log_sf(t: f64, df: f64) -> f64 {
+    student_t_two_sided_log_pvalue(t, df) - std::f64::consts::LN_2
+}
+
+/// Upper-tail quantile for a log tail probability of at most `log(1/2)`
+/// (R's `qt(log_p, df, lower.tail = FALSE, log.p = TRUE)`), by bisection on
+/// [`student_t_log_sf`] down to adjacent floats.
+pub(crate) fn student_t_log_isf(log_p: f64, df: f64) -> f64 {
+    let mut high = 1.0_f64;
+    while student_t_log_sf(high, df) > log_p {
+        high *= 2.0;
+    }
+    let mut low = 0.0_f64;
+    loop {
+        let mid = 0.5 * (low + high);
+        if mid <= low || mid >= high {
+            return mid;
+        }
+        if student_t_log_sf(mid, df) > log_p {
+            low = mid;
+        } else {
+            high = mid;
+        }
+    }
+}
+
 /// Regularized incomplete beta function `I_x(a, b)`.
 fn regularized_incomplete_beta(a: f64, b: f64, x: f64) -> f64 {
     if x <= 0.0 {
@@ -120,7 +148,7 @@ fn beta_continued_fraction(a: f64, b: f64, x: f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{student_t_sf, student_t_two_sided_log_pvalue};
+    use super::{student_t_log_isf, student_t_sf, student_t_two_sided_log_pvalue};
 
     fn assert_close(actual: f64, expected: f64) {
         let tol = 1e-11 * expected.abs().max(1e-12);
@@ -141,6 +169,23 @@ mod tests {
             student_t_sf(16.3657, 4.560_029_503_876_107),
             1.586730940101415e-05,
         );
+    }
+
+    // R 4.5.3: qt(log_p, df, lower.tail = FALSE, log.p = TRUE).
+    #[test]
+    fn log_isf_matches_r_qt() {
+        for (log_p, df, expected) in [
+            (0.25_f64.ln(), 3.0, 0.764_892_328_404_345_2),
+            (1e-10_f64.ln(), 5.0, 156.825_592_708_894_3),
+            (1e-30_f64.ln(), 4.0, 41_617_914.502_878_11),
+            (0.4_f64.ln(), 40.5, 0.255_017_724_690_720_15),
+        ] {
+            let actual = student_t_log_isf(log_p, df);
+            assert!(
+                (actual - expected).abs() <= 1e-10 * expected,
+                "qt({log_p}, {df}): {actual} != {expected}"
+            );
+        }
     }
 
     #[test]

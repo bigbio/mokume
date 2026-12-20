@@ -88,6 +88,21 @@ removed (see Removed).
 - `mokume.tissuemap(...)` can be called again in the same process. The first call
   imported the `mokume.tissuemap` package, which replaced the function, so a
   second call such as a run after `generate_config` failed with `TypeError`.
+- Differential expression labels each condition by the short form of its
+  factor value, such as `12500 amol` for `CT=mixture;QY=12500 amol;CN=UPS1`,
+  only when no other condition shortens to the same label; such conditions keep
+  their full values and stay apart, where they were merged before. A contrast
+  may name a condition by its full value or its label, and a short name that
+  fits several conditions fails with their full values. Result file names
+  replace `/` and `\` in condition names with `_`.
+- limma results report limma's B statistic, the log odds of differential
+  expression from `eBayes`; the column held 0.
+- When DEqMS cannot fit its peptide-count trend, because fewer than four
+  proteins have a usable count and variance, the counts do not vary or the
+  trend is not finite, it reports limma's `eBayes` statistics for the contrast
+  as before and now logs why. In an ensemble such a member votes as `limma`,
+  once beside a `limma` member, and the log warns when fewer distinct methods
+  than `--de-ensemble-min-k` remain.
 - `--filter-score` reads the typed `peptide_qvalue`, `precursor_qvalue` and
   `global_qvalue` columns whenever the file has them, also when some rows are
   null; a null value fails the filter. QPX files without these columns still use

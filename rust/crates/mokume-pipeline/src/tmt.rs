@@ -10,10 +10,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use mokume_core::{MokumeError, Result, TmtConfig, TmtRowMerge};
-use mokume_io::{
-    QpxFeatureRecord, SdrfRawTable, SdrfRecord, SdrfTable, normalize_file_key,
-    reject_isotope_corrected,
-};
+use mokume_io::{QpxFeatureRecord, SdrfRawTable, SdrfRecord, SdrfTable, reject_isotope_corrected};
 use tracing::{info, warn};
 
 use crate::aggregation::FeatureAggregation;
@@ -70,9 +67,9 @@ pub(crate) struct TmtRowProcessor {
     config: TmtConfig,
     impurity: Option<ImpurityMatrix>,
     plexes: TmtPlexes,
-    run_plex: HashMap<String, String>,
-    samples: BTreeMap<String, PlexSample>,
-    models: HashMap<String, PlexModel>,
+    run_plex: HashMap<String, Arc<[String]>>,
+    samples: BTreeMap<Arc<[String]>, PlexSample>,
+    models: HashMap<Arc<[String]>, PlexModel>,
     best: HashMap<u64, f64>,
     stats: TmtStats,
     unknown_labels: u64,
@@ -112,28 +109,38 @@ impl TmtRowProcessor {
 
     /// The plexes of every SDRF channel of the row's data file, so that a file
     /// whose channels span several plexes is compared only with files of the
-    /// same plexes, whatever order its channels come in.
-    fn plex(&mut self, row: &[QpxFeatureRecord], sdrf: Option<&SdrfTable>) -> String {
+    /// same plexes, whatever order its channels come in. The data file is the
+    /// one the SDRF lookup of the row's channels finds, aliases included.
+    fn plex(&mut self, row: &[QpxFeatureRecord], sdrf: Option<&SdrfTable>) -> Arc<[String]> {
         let Some(first) = row.first() else {
-            return String::new();
+            return Arc::from([]);
         };
         if let Some(plex) = self.run_plex.get(&first.run_file_name) {
-            return plex.clone();
+            return Arc::clone(plex);
         }
-        let file = normalize_file_key(&first.run_file_name);
-        let plexes = sdrf
-            .map_or(&[][..], SdrfTable::records)
-            .iter()
-            .filter(|record| normalize_file_key(&record.data_file) == file)
-            .filter_map(|record| self.plexes.name(record))
-            .collect::<BTreeSet<_>>();
-        let plex = if plexes.is_empty() {
-            first.run_file_name.clone()
+        let plexes = sdrf.map_or_else(BTreeSet::new, |sdrf| {
+            let files = row
+                .iter()
+                .filter_map(|record| {
+                    sdrf.lookup(&record.run_file_name, record.label.as_deref())
+                        .ok()
+                })
+                .map(|record| sdrf.file_key(&record.data_file))
+                .collect::<BTreeSet<_>>();
+            sdrf.records()
+                .iter()
+                .filter(|record| files.contains(&sdrf.file_key(&record.data_file)))
+                .filter_map(|record| self.plexes.name(record))
+                .map(ToOwned::to_owned)
+                .collect::<BTreeSet<_>>()
+        });
+        let plex: Arc<[String]> = if plexes.is_empty() {
+            Arc::from([first.run_file_name.clone()])
         } else {
-            plexes.into_iter().collect::<Vec<_>>().join(" + ")
+            plexes.into_iter().collect()
         };
         self.run_plex
-            .insert(first.run_file_name.clone(), plex.clone());
+            .insert(first.run_file_name.clone(), Arc::clone(&plex));
         plex
     }
 
@@ -165,7 +172,7 @@ impl TmtRowProcessor {
         self.stats.impurity_rows += 1;
     }
 
-    fn row_key(row: &[QpxFeatureRecord], plex: &str) -> u64 {
+    fn row_key(row: &[QpxFeatureRecord], plex: &[String]) -> u64 {
         let mut hasher = DefaultHasher::new();
         if let Some(first) = row.first() {
             first.peptidoform.hash(&mut hasher);
@@ -219,7 +226,7 @@ impl TmtRowProcessor {
         let mut summary = Vec::new();
         for (plex, sample) in samples {
             let model = plex_model(&sample, floor, self.config.floor_quantile);
-            summary.push(format!("{plex}={:.4}", model.floor));
+            summary.push(format!("{}={:.4}", plex.join(" + "), model.floor));
             self.models.insert(plex, model);
         }
         info!(
@@ -234,7 +241,7 @@ impl TmtRowProcessor {
         self.unknown_labels = 0;
     }
 
-    fn apply_floor(&mut self, row: &mut [QpxFeatureRecord], plex: &str) {
+    fn apply_floor(&mut self, row: &mut [QpxFeatureRecord], plex: &[String]) {
         let Some(model) = self.models.get(plex) else {
             return;
         };

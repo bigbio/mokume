@@ -139,13 +139,13 @@ def test_mcp_search_returns_explanation_only_evidence(
     monkeypatch.chdir(tmp_path)
     server = create_server()
     tools = {tool.name: tool for tool in asyncio.run(server.list_tools())}
-    schema = tools["search_knowledge"].inputSchema
+    schema = tools["search_knowledge"].input_schema
     assert set(schema["properties"]) == {"query", "data_type", "method", "limit"}
     assert schema["required"] == ["query"]
 
-    _, payload = asyncio.run(
+    payload = asyncio.run(
         server.call_tool("search_knowledge", {"query": "PXD020815", "limit": 2})
-    )
+    ).structured_content
 
     assert payload["scope"] == "explanation_only"
     assert payload["execution_authority"] is False

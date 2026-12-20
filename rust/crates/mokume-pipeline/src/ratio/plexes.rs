@@ -1,9 +1,9 @@
 //! The check that the samples with data can each get a ratio in their plex.
 
-use crate::{BTreeMap, HashMap, HashSet, Result, invalid_input, warn};
+use crate::plex::RunPlexes;
+use crate::{BTreeMap, BTreeSet, HashMap, HashSet, Result, SampleId, invalid_input, warn};
 
 /// The samples with data, grouped by plex.
-#[derive(Default)]
 pub(super) struct MeasuredPlexes<'a> {
     /// Plexes that hold a reference sample with data.
     referenced: HashSet<&'a str>,
@@ -12,33 +12,56 @@ pub(super) struct MeasuredPlexes<'a> {
     /// The other samples with data, by plex.
     samples: BTreeMap<&'a str, Vec<&'a str>>,
     /// Samples with data that have no plex.
-    without_plex: Vec<&'a str>,
+    without_plex: &'a BTreeSet<(String, String, String)>,
 }
 
 impl<'a> MeasuredPlexes<'a> {
+    /// From the (sample, plex) pairs with data and the channels with data but no plex.
     pub(super) fn new(
-        sample_to_plex: &'a HashMap<String, String>,
-        reference_samples: &HashSet<String>,
-        measured_samples: impl Iterator<Item = &'a str>,
+        plexes: &'a RunPlexes,
+        sample_names: &'a HashMap<SampleId, String>,
+        references: &HashSet<(SampleId, u32)>,
+        measured: &HashSet<(SampleId, u32)>,
+        without_plex: &'a BTreeSet<(String, String, String)>,
     ) -> Self {
-        let mut measured = Self::default();
-        for sample in measured_samples {
-            let Some(plex) = sample_to_plex.get(sample) else {
-                measured.without_plex.push(sample);
-                continue;
-            };
-            if reference_samples.contains(sample) {
-                measured.referenced.insert(plex.as_str());
-                measured.references.push(sample);
+        let mut grouped = Self {
+            referenced: HashSet::new(),
+            references: Vec::new(),
+            samples: BTreeMap::new(),
+            without_plex,
+        };
+        let mut reference_names = BTreeSet::new();
+        for &(sample, plex) in measured {
+            let name = sample_names[&sample].as_str();
+            let is_reference = references.contains(&(sample, plex));
+            let plex = plexes.name(plex);
+            if is_reference {
+                grouped.referenced.insert(plex);
+                reference_names.insert(name);
             } else {
-                measured
-                    .samples
-                    .entry(plex.as_str())
-                    .or_default()
-                    .push(sample);
+                grouped.samples.entry(plex).or_default().push(name);
             }
         }
-        measured
+        grouped.references = reference_names.into_iter().collect();
+        grouped
+    }
+
+    fn channels_without_plex(&self) -> String {
+        let mut channels = self
+            .without_plex
+            .iter()
+            .take(LISTED_SAMPLES)
+            .map(|(sample, file, label)| {
+                format!("`{sample}` has data but no plex (data file `{file}`, label `{label}`)")
+            })
+            .collect::<Vec<_>>();
+        if self.without_plex.len() > LISTED_SAMPLES {
+            channels.push(format!(
+                "and {} more",
+                self.without_plex.len() - LISTED_SAMPLES
+            ));
+        }
+        channels.join(", ")
     }
 
     /// The plexes without a measured reference sample, each with its samples.
@@ -78,8 +101,8 @@ pub(super) fn validate_plex_references(
 ) -> Result<()> {
     if !measured.without_plex.is_empty() {
         return Err(invalid_input(format!(
-            "Ratio sample {} has data but no plex; give it a value in the --irs-plex-column column",
-            quoted_samples(&mut measured.without_plex)
+            "Ratio sample {}; give each channel a value in the --irs-plex-column column",
+            measured.channels_without_plex()
         )));
     }
     if measured.samples.is_empty() {

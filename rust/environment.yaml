@@ -10,14 +10,14 @@ dependencies:
   # --- Python ---
   - python >=3.10
   - pip
-  - pyopenms >=3.2,<4  # base wheel runtime for piBAQ FASTA digestion
+  - pyopenms >=3.3,<4  # base wheel runtime for piBAQ FASTA digestion
 
   # --- Rust toolchain (builds the extension) ---
   # rust-toolchain.toml pins 1.100.0; conda-forge's rust may differ. To match CI
   # exactly, prefer `rustup default 1.100.0`; conda's rust is fine otherwise
   # (the abi3 + stdlib features are not version-sensitive).
   - rust >=1.100
-  - maturin >=1.7,<2
+  - maturin >=1.16.0,<2
 
   # --- Native build deps (hdf5-metno static builds libhdf5 from C via CMake) ---
   - cmake
@@ -33,7 +33,7 @@ dependencies:
   - ruff
 
   # --- Optional scientific stack (periphery commands / golden tests) ---
-  # Mirrors pyproject's [project.optional-dependencies].all.
+  # Package list from pyproject's [project.optional-dependencies].all.
   - numpy
   - pandas
   - scipy
@@ -41,10 +41,12 @@ dependencies:
   - matplotlib >=3.7
   - seaborn
   - scikit-learn
+  - threadpoolctl
   - plotly
   - anndata
   - pyarrow
   - pyyaml
+  - mcp >=2.3.0,<3
   - pip:
       - scanpy
       - umap-learn

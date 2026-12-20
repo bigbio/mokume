@@ -15,9 +15,9 @@ pip install mokume
 `pip install mokume` installs the compiled Rust compute kernel
 (`mokume._mokume`), its Python API and periphery, the `mokume` console command,
 and pyOpenMS. The base pyOpenMS dependency supplies the runtime protease catalog
-and FASTA digestion for both piBAQ commands (and brings numpy, pandas, and
-matplotlib). Extras select the additional Python stacks needed by each periphery
-command.
+and FASTA digestion for both piBAQ commands and brings numpy and matplotlib.
+Mokume declares pandas directly. Extras select the additional Python stacks
+needed by each periphery command.
 
 !!! note "Console command"
 
@@ -101,13 +101,13 @@ pip install ./rust
 
 - Python >= 3.10, also for the optional Plugin/MCP workflow
 - If `pip install mokume` installs 0.1.0, the earlier pure-Python release,
-  either Python is older than 3.10 or pyOpenMS 3.2 or newer has no wheel for
+  either Python is older than 3.10 or pyOpenMS 3.3 or newer has no wheel for
   the platform (for example macOS before 13 on Intel or before 14 on Apple
   silicon), and pip fell back to 0.1.0 without an error
 - pyOpenMS is a base dependency. piBAQ reads every protease registered by the
   installed runtime, digests the FASTA in Python, and passes the complete
-  theoretical-peptide map into the Rust kernel. pyOpenMS's declared dependencies also install
-  numpy, pandas, and matplotlib
+  theoretical-peptide map into the Rust kernel. pyOpenMS brings numpy and
+  matplotlib. Mokume declares pandas directly
 - Periphery extras select additional packages such as scipy, scikit-learn,
   pyarrow, plotly, scanpy, and friends for the commands that need them
 - The quantification methods (DirectLFQ, MaxLFQ, piBAQ, TopN, Sum, Median,

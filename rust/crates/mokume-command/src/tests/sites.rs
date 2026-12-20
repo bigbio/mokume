@@ -10,7 +10,7 @@ use arrow::buffer::OffsetBuffer;
 use arrow::datatypes::{DataType, Field, Fields};
 use arrow::record_batch::RecordBatch;
 use clap::Parser;
-use mokume_pipeline::{DEFAULT_MAX_LOCAL_FLR, FeatureToSitesConfig};
+use mokume_pipeline::{DEFAULT_MAX_LOCAL_FLR, DEFAULT_MIN_SITE_PROBABILITY, FeatureToSitesConfig};
 use parquet::arrow::ArrowWriter;
 use tempfile::TempDir;
 
@@ -74,6 +74,7 @@ fn features2sites_help_lists_options() -> TestResult {
         "--fasta",
         "--modification",
         "--max-local-flr",
+        "--min-site-probability",
         "--irs-reference-sample",
         "--irs-plex-column",
         "--ratio-normalization",
@@ -103,6 +104,7 @@ fn features2sites_requires_modification() {
 fn features2sites_defaults() -> TestResult {
     let config = config(&["--modification", "UNIMOD:21"])?;
     assert_eq!(config.max_local_flr, DEFAULT_MAX_LOCAL_FLR);
+    assert_eq!(config.min_site_probability, DEFAULT_MIN_SITE_PROBABILITY);
     assert_eq!(config.modifications, ["UNIMOD:21"]);
     assert_eq!(config.ratio.normalization, "median");
     assert!(!config.irs.enabled);
@@ -130,6 +132,8 @@ fn features2sites_passes_reference_and_plex_options() -> TestResult {
         "UNIMOD:1",
         "--max-local-flr",
         "0.05",
+        "--min-site-probability",
+        "0.9",
         "--irs-reference-sample",
         "ref1",
         "--irs-plex-column",
@@ -141,6 +145,7 @@ fn features2sites_passes_reference_and_plex_options() -> TestResult {
     ])?;
     assert_eq!(config.modifications, ["UNIMOD:21", "UNIMOD:1"]);
     assert_eq!(config.max_local_flr, 0.05);
+    assert_eq!(config.min_site_probability, 0.9);
     assert_eq!(config.irs.reference_samples, Some(vec!["ref1".to_owned()]));
     assert_eq!(config.irs.plex_column.as_deref(), Some("comment[plex]"));
     assert_eq!(config.ratio.fraction_merge, "max");

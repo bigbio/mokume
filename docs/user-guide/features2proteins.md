@@ -89,12 +89,17 @@ use an MSstats feature table.
 
 With `--sdrf`, the SDRF `source name` column defines the samples. All runs
 (`comment[data file]`) that carry the same source name are combined into one
-sample, which is how technical replicates and fractions are meant to be
-combined: their features are pooled before sample-level normalization and
-protein quantification, so the output has one column for that sample. For
-Median, Abd, TopN and peptide count, the highest intensity of each peptidoform
-and charge across the sample's runs is kept and these values are summed into
-the canonical peptide before the protein value is computed.
+sample, so the output has one column for that sample. Sum, Median, Abd, TopN,
+peptide count, MaxLFQ, DirectLFQ, and piBAQ keep the highest intensity of each
+peptidoform and charge within each technical replicate. This includes runs from
+different fractions and repeated files for the same fraction. The intensity
+for the sample is the arithmetic mean of the maxima from the replicates that
+measured the ion. Runs without a `comment[technical replicate]` value form one
+replicate. With `--run`, Mokume reads technical replicate numbers from the QPX
+run view. The sample-level peptide exports use the same ion merge. With
+`--tmt-row-merge best-row`, each plex keeps all rows with the highest reporter
+sum for each peptidoform and charge. The retained rows still go through the
+technical-replicate merge described above.
 
 Sample-level normalization (such as the global median) and the cross-sample
 methods (MaxLFQ, DirectLFQ) use every sample, so merging runs into one sample
@@ -191,7 +196,60 @@ synchronous batches may reduce throughput. Use an external cgroup, scheduler,
 Windows Job Object, or container limit when a hard ceiling is required.
 
 Runtime pyOpenMS FASTA digestion for piBAQ occurs before the Rust pipeline
-starts, so it is not covered by `--memory`.
+starts, so it is not covered by `--memory`. The pepmap beside a QPX feature
+file (see [Unique Peptides](#unique-peptides)) is read whole, at about 300 MB
+per million peptide sequences, and counts toward the budget.
+
+## Unique Peptides
+
+`features2proteins` quantifies each protein group from the peptides unique to
+it, except piBAQ, which handles shared peptides itself, and spectral counting,
+which does not read `unique`. `features2peptides` keeps shared peptides with
+`--keep-shared-peptides`.
+
+QPX marks `unique` true only for a peptide of a one-protein group: in feature
+files of QPX specification 1.3 or later, and in OpenMS consensusXML
+conversions from QPX 1.1.4; some converters also mark it false when the
+peptide maps to another protein, in no group or in another group. QPX
+specification 1.5 adds `is_group_unique`: true when no protein the peptide maps
+to is in another group of the dataset. In these files a row with an
+`is_group_unique` value counts as unique to its group when the value is true
+and as shared when it is false, whatever its `unique`. The rules below apply to
+rows without one.
+
+A `unique = false` peptide counts as unique to its group when the pepmap view
+beside the feature file
+(`<prefix>.pepmap.parquet` next to `<prefix>.feature.parquet`, or next to the
+`<prefix>-1.feature.parquet`, `<prefix>-2.feature.parquet`, ... parts that
+`qpxc merge` writes, which carry its `source_dataset` column) maps it to the
+group and to no protein of another group in the file. It stays shared when:
+
+- the pepmap maps it to a protein of another group, as for a MaxQuant razor
+  peptide. Groups may share proteins, as `A` and `A;B` of DIA-NN without
+  protein inference, so a protein of its own group counts when another group
+  lists it too. A MaxQuant conversion without `proteinGroups.txt` lists, for a
+  peptide shared by several groups, the leading protein of each; the peptide
+  stays shared when another list of the file holds one of them;
+- no pepmap maps it to its group. QPX 1.4.0 writes a pepmap for MaxQuant,
+  DIA-NN, FragPipe and Proteome Discoverer; convert datasets of earlier
+  releases again, since `qpxc migrate` adds none.
+
+The OpenMS consensusXML, Spectronaut, CDAP and quantms MSstats converters
+write no pepmap and mark every peptide of a multi-protein group
+`unique = false`; for their files a multi-protein group that shares no protein
+with another group of the file is enough. A `unique = false` peptide of a
+one-protein group that no pepmap maps to its group stays shared.
+
+A row with neither a `unique` nor an `is_group_unique` value counts as unique
+when its group has one protein, so a peptide that also maps to a protein outside
+its group counts too. A row without `pg_accessions` takes its `anchor_protein`
+as its group. When the file does not list that protein as a group of its own,
+the row is in no group the file reports, so it counts as shared whatever its
+`unique` and `is_group_unique`; the QPX specification leaves `anchor_protein`
+null when `pg_accessions` is. In a file that lists no group, such rows keep
+their values. The log reports, for each rule, the feature rows it made unique to
+their group or found shared; rows left as written are not counted. Other files
+and `--msstats` input use `unique` as written.
 
 ## Minimum Unique Peptides Filter
 
@@ -203,6 +261,45 @@ created only from a peptide row, so it always has at least one peptide and
 `--min-unique 1` keeps the same cells as `0`. Pass `--min-unique 2` to require
 two peptides per cell, the default of earlier releases. piBAQ rejects the
 option.
+
+## Shared Peptides
+
+A search engine marks a feature row as shared (`unique = false`) when its
+peptide maps to more than one protein; a row with neither a `unique` nor an
+`is_group_unique` value counts as shared when it lists more than one accession.
+In QPX files a peptide unique to its protein group is not shared, even when its
+`unique` is false (see [Unique Peptides](#unique-peptides)). By default shared
+rows are dropped, so a protein group is quantified from its unique peptides
+only. Pass `--shared-peptides razor` to count each shared row for the protein
+group written in that row, as MaxQuant's "unique + razor" setting does:
+
+```bash
+mokume quantify features2proteins \
+    -p features.parquet -o proteins.csv -s experiment.sdrf.tsv \
+    --quant-method maxlfq --shared-peptides razor
+```
+
+Mokume uses the row's group as written and does not reassign shared peptides.
+DIA-NN writes the group that its protein inference assigned the precursor to,
+so each shared peptide counts for one group. A producer that lists every
+protein a peptide maps to makes the row a group of its own (for example
+`A;B`, next to the groups `A` and `B`). Rows that name neither a
+protein group nor an anchor protein belong to no group and are dropped either
+way. With `razor`, `--min-unique`
+counts the kept shared peptides too, and the median normalization pre-pass
+includes them. piBAQ allocates shared peptides itself (`--pibaq-shared`) and
+`spectral-count` reads PSMs, so both reject the option. MSstats input has no
+shared flag of its own, so it rejects `razor`.
+`features2peptides --keep-shared-peptides` admits the same shared rows.
+
+Keep the default unless the coverage matters more, for example when a search
+against several related proteomes of one organism marks most peptides as
+shared. A shared peptide carries the signal of every protein it maps to, so it
+misleads when those proteins change differently. On 15 DIA-NN spike-in
+datasets, `razor` reported 1–2% more protein groups and left the fold changes
+of the groups that `drop` also reports about unchanged, but the added groups
+were called false positives two to seven times as often as those groups, and
+peptides shared between species did the most harm.
 
 ## Protein FDR Filter
 
@@ -283,8 +380,9 @@ Identified features weigh 1. MaxLFQ weights the log ratio of each species that
 a sample pair shares by the product of its two measurements' weights, and takes
 the weighted median as the pair ratio (the midpoint when half the total weight
 falls exactly between two ratios). Within one sample, biological replicate and
-condition, a species measured more than once keeps its largest intensity and its
-largest weight, which can come from different features. Equal weights reproduce the unweighted result exactly; the summed-intensity ratio that `--stabilize` blends in stays
+condition, a species measured more than once keeps its largest weight, while its
+intensity merges as described in [Runs and samples](#runs-and-samples); the two
+can come from different features. Equal weights reproduce the unweighted result exactly; the summed-intensity ratio that `--stabilize` blends in stays
 unweighted. `top<N>` takes a protein's identified peptides before its
 transferred ones, the most intense first within each group; a peptide counts as
 identified when any of its charge states or modified forms is. The option reads
@@ -309,7 +407,7 @@ mokume quantify features2proteins \
 Adjusts for systematic differences across samples.
 
 ```bash
-# Global median (default)
+# Global median
 mokume quantify features2proteins -p data.parquet -o out.csv \
     --sample-normalization global-median
 
@@ -385,11 +483,11 @@ mokume quantify features2proteins \
 | `--irs-reference-regex` | `pool\|powder\|ref\|reference\|bridge` | Regex for auto-detection |
 | `--irs-stat` | `median` | Statistic for plex reference: median or mean |
 | `--irs-remove-reference` | off | Remove reference samples from output |
-| `--irs-plex-column` | auto | SDRF column naming each channel's plex, for IRS and ratio (default: channels sharing data files) |
+| `--irs-plex-column` | auto | SDRF column naming the plex; ratio reads it for each SDRF row (channel), IRS for each `source name`, which then needs one value (default: from the data files) |
 
 Every IRS sub-option requires `--irs` and an SDRF, except that ratio
-quantification takes the reference selectors and `--irs-plex-column` without
-`--irs`. If reference detection finds
+quantification takes the reference selectors, `--irs-plex-column`, and
+`--irs-missing-reference` without `--irs`. If reference detection finds
 no usable sample/plex mapping or no finite scale, the command fails rather than
 returning an unscaled matrix. IRS is not applicable to `peptide-count` or
 `spectral-count` and is rejected for both methods.
@@ -430,6 +528,11 @@ mokume quantify features2proteins \
     Ratio quantification handles cross-plex normalization inherently via
     per-plex reference division. Combining it with `--irs` is rejected.
 
+With `--ratio-fraction-merge max`, Mokume takes the maximum per technical
+replicate and averages the measured replicates before calculating ratios.
+The default `mean` averages the positive measurements directly.
+`--tmt-row-merge max` has no effect on this merge.
+
 ## Ratio Quantification for SILAC
 
 A SILAC run is a plex of two or three channels. Ratio quantification gives each
@@ -446,31 +549,35 @@ mokume quantify features2proteins \
     --min-unique 2
 ```
 
-- The reference is the channel whose `comment[label]` is `SILAC light`. The
-  value is matched on the `NT=` name of an ontology cell such as
-  `NT=SILAC light;AC=PRIDE:0000326`. For label-swapped runs, choose the
-  reference by a condition column instead, for example
+- The reference is the channel whose `comment[label]` is `SILAC light`. A
+  plain value such as `SILAC light` matches the `NT=` name of an ontology cell
+  such as `NT=SILAC light;AC=PRIDE:0000326`; a value with `key=value` parts,
+  such as `NT=SILAC light;AC=PRIDE:0000326`, matches the cells that have all
+  of them, in any order. A matched channel makes its sample a reference in
+  that channel's plex. For label-swapped runs, choose the reference by a
+  condition column instead, for example
   `--irs-sdrf-column "factor value[treatment]" --irs-sdrf-value control`.
-- A plex is the set of samples that share their data files, so fractions of one
-  SILAC experiment form one plex. Use `--irs-plex-column` when this does not
-  hold. Every sample with data needs a plex, and every plex with data needs a
-  reference sample with data; SDRF rows without data are not checked. Add
-  `--irs-missing-reference drop` to leave out the samples of a plex without a
-  reference, with a warning, instead of stopping the run.
-- Runs that share a `source name` are combined into one sample, and a sample
-  belongs to one plex. That suits the fractions of one SILAC experiment; give
-  each separate experiment its own source names, for example `control_fwd` and
-  `control_rev` in a label swap. If a label swap keeps the same names in both
-  experiments, each sample gets one ratio of its intensities averaged over both
-  instead of one ratio per experiment. A reference with one name in every
-  experiment, such as a super-SILAC mix, forms a plex of its own and leaves the
-  experiments without a reference, also when the name recurs only in SDRF rows
-  without data. With `--irs-plex-column`, such a name fails for having more
-  than one plex value, and an empty cell takes the plex of the sample's other
-  rows.
-- `--ratio-normalization median` subtracts each sample's median peptide log2
-  ratio, which removes the mixing error of the run (the same assumption as
-  MaxQuant's normalized ratios: most proteins do not change).
+- A plex is a set of data files with the same channels (`source name` and
+  label), so the fractions of one SILAC experiment form one plex and each run of
+  a label swap forms its own. Use `--irs-plex-column` when this does not hold;
+  its value is read for each SDRF row. A fraction whose SDRF rows list other
+  channels than the other fractions forms a plex of its own. Every channel
+  with data needs a plex, and every plex with data needs a reference sample
+  with data. SDRF rows without data are not checked. `--irs-missing-reference
+  drop` warns and leaves out samples in plexes without a measured reference.
+  The run still fails when samples have data but no plex has both a sample and
+  a reference sample with data.
+  `--tmt-row-merge best-row` and `--tmt-interference-floor` use the same plexes,
+  grouping the data files whose channels are in the same set of plexes.
+- A `source name` that appears in several plexes gets a ratio within each of
+  them, and each peptide takes the median of its plex ratios, so every
+  experiment counts once. This covers a label swap that keeps the same names in
+  both experiments and a reference with one name in every experiment, such as a
+  super-SILAC mix. Within a plex, the runs of a sample are merged before the
+  ratio (`--ratio-fraction-merge`).
+- `--ratio-normalization median` subtracts the median peptide log2 ratio of
+  each sample in each plex, which removes the mixing error of the run (the same
+  assumption as MaxQuant's normalized ratios: most proteins do not change).
 - `--min-unique` counts the distinct peptide sequences with a ratio in the
   sample. MaxQuant's ratio count counts every ratio evidence (charge states,
   fractions, repeated features), so the same threshold keeps fewer proteins in

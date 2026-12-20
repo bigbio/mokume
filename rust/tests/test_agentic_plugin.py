@@ -966,7 +966,7 @@ def test_plugin_registers_the_local_mcp_tools(
     tools = asyncio.run(server.list_tools())
     tools_by_name = {tool.name: tool for tool in tools}
     assert set(tools_by_name) == MCP_TOOLS
-    inspection_schema = tools_by_name["inspect_dataset"].inputSchema
+    inspection_schema = tools_by_name["inspect_dataset"].input_schema
     assert set(inspection_schema["properties"]) == {
         "protein_matrix",
         "sdrf",
@@ -979,7 +979,7 @@ def test_plugin_registers_the_local_mcp_tools(
         "contrast",
         "options",
     }
-    evaluation_schema = tools_by_name["evaluate_recommendation"].inputSchema
+    evaluation_schema = tools_by_name["evaluate_recommendation"].input_schema
     assert set(evaluation_schema["properties"]) == {
         "protein_matrix",
         "sdrf",
@@ -994,3 +994,36 @@ def test_plugin_registers_the_local_mcp_tools(
         "recommendation",
         "options",
     }
+
+
+def test_plugin_tools_report_invalid_input_to_the_client(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """A rejected request reaches the host with its reason, not only the tool name."""
+    pytest.importorskip("mcp")
+    tool_error = getattr(
+        importlib.import_module("mcp.server.mcpserver.exceptions"), "ToolError"
+    )
+    create_server = getattr(
+        importlib.import_module("mokume.agentic.mcp_server"),
+        "create_server",
+    )
+    monkeypatch.chdir(tmp_path)
+    server = create_server()
+
+    with pytest.raises(
+        tool_error, match="options.output_dir must be a non-empty string"
+    ):
+        asyncio.run(
+            server.call_tool(
+                "evaluate_recommendation",
+                {
+                    "protein_matrix": str(tmp_path / "matrix.tsv"),
+                    "sdrf": str(tmp_path / "design.sdrf.tsv"),
+                    "contrast": ["case", "control"],
+                    "recommendation": {},
+                    "options": {},
+                },
+            )
+        )

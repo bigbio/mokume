@@ -35,9 +35,9 @@ Install `mokume` from PyPI:
 pip install mokume
 ```
 
-pyOpenMS and its numpy, pandas, and matplotlib dependencies are installed with
-the base wheel so piBAQ can use every protease in the runtime catalog. Optional
-analysis, tissue-map, and Plugin stacks remain extras:
+The base wheel installs pyOpenMS so piBAQ can use every protease in the runtime
+catalog. pyOpenMS brings numpy and matplotlib. Mokume declares pandas directly.
+Optional analysis, tissue-map, and Plugin stacks remain extras:
 
 ```bash
 pip install "mokume[analysis]"   # plots, reports, QC, and workflow comparison
@@ -48,7 +48,7 @@ pip install "mokume[all]"        # everything above
 
 Mokume and the optional Plugin/MCP workflow require Python 3.10 or newer.
 If `pip install mokume` installs 0.1.0, the earlier pure-Python release,
-either Python is older than 3.10 or pyOpenMS 3.2 or newer has no wheel for the
+either Python is older than 3.10 or pyOpenMS 3.3 or newer has no wheel for the
 platform (for example macOS before 13 on Intel or before 14 on Apple silicon),
 and pip fell back to 0.1.0 without an error.
 

@@ -23,8 +23,11 @@ mod cases {
                     intensity,
                     ion_name: "",
                     sample_name: "",
+                    data_file: "",
+                    label: None,
                     charge: 2,
                     transferred: false,
+                    replicate: None,
                     row,
                 });
             }
@@ -117,8 +120,11 @@ mod cases {
             intensity,
             ion_name: "",
             sample_name: "",
+            data_file: "",
+            label: None,
             charge: 2,
             transferred: false,
+            replicate: None,
             row,
         }
     }
@@ -182,8 +188,11 @@ mod cases {
                 intensity,
                 ion_name: "",
                 sample_name: "",
+                data_file: "",
+                label: None,
                 charge: 2,
                 transferred: false,
+                replicate: None,
                 row: 1,
             });
         }

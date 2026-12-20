@@ -58,10 +58,11 @@ which needs the Rust toolchain and CMake (see
 [Installation](docs/installation.md#from-source)).
 
 The base wheel contains the native quantification, normalization, imputation,
-batch-correction, and differential-expression kernel. It also installs pyOpenMS
-(including pyOpenMS's numpy, pandas, and matplotlib dependencies); piBAQ reads
-that runtime's complete protease catalog and passes the theoretical peptide map
-into the Rust kernel. Extras select Mokume's additional periphery stacks:
+batch-correction, and differential-expression kernel. It also installs pyOpenMS,
+which brings numpy and matplotlib. Mokume declares pandas directly. piBAQ reads
+the pyOpenMS runtime's complete protease catalog and passes the theoretical
+peptide map into the Rust kernel. Extras select Mokume's additional periphery
+stacks:
 
 ```bash
 pip install "mokume[analysis]"   # plots, reports, QC, and workflow comparison
@@ -77,7 +78,7 @@ run `mokume plot tsne`, `mokume plot pca`, `mokume plot de`,
 
 Mokume and the optional Plugin/MCP workflow require Python 3.10 or newer.
 If `pip install mokume` installs 0.1.0, the earlier pure-Python release,
-either Python is older than 3.10 or pyOpenMS 3.2 or newer has no wheel for the
+either Python is older than 3.10 or pyOpenMS 3.3 or newer has no wheel for the
 platform (for example macOS before 13 on Intel or before 14 on Apple silicon),
 and pip fell back to 0.1.0 without an error.
 

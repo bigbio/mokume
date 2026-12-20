@@ -103,6 +103,15 @@ peptides (default: 0, no filtering; 1 keeps the same cells as 0)"
     )]
     transferred_weight: Option<f64>,
 
+    #[arg(
+        long = "shared-peptides",
+        value_name = "MODE",
+        value_parser = ["drop", "razor"],
+        ignore_case = true,
+        help = "Shared feature rows (unique = false, except QPX peptides unique to their protein group): drop them, or count each for the protein group in its own row (razor); not for pibaq or spectral-count; razor requires QPX --parquet input [default: drop]"
+    )]
+    shared_peptides: Option<String>,
+
     #[arg(long = "keep-contaminants", help = "Decoys are always removed")]
     keep_contaminants: bool,
 
@@ -309,7 +318,7 @@ equals the median of all sample medians; unavailable for count methods"
         value_name = "MODE",
         value_parser = ["max", "best-row"],
         ignore_case = true,
-        help = "Repeated rows of one ion in one plex: max per channel, or the row with the highest reporter sum [default: max]"
+        help = "Repeated rows of one ion in one plex: max per channel (ratio merges them by --ratio-fraction-merge), or the rows with the highest reporter sum [default: max]"
     )]
     tmt_row_merge: Option<String>,
 

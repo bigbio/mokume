@@ -62,7 +62,7 @@ existing metadata inference.
 
 The command performs these steps in order:
 
-1. Parse protein identifiers and retain unique peptides
+1. Parse protein identifiers and retain unique peptides (see [Unique Peptides](features2proteins.md#unique-peptides) for QPX files)
 2. Remove entries with empty intensity or condition
 3. Filter peptides by minimum amino acid length
 4. With `--min-unique N` (off by default), remove proteins with fewer than N distinct peptides
@@ -77,11 +77,15 @@ The command performs these steps in order:
 ### Runs and samples
 
 With `--sdrf`, all runs (`comment[data file]`) that carry the same SDRF
-`source name` form one sample. In step 7 the highest intensity of each
-peptidoform and charge across those runs is kept, and step 10 sums the
-peptidoforms into the canonical peptide; `--aggregation-level run` keeps the
-runs apart instead. Sample-level normalization uses every sample, so merging
-runs into one sample also changes the values of the other samples.
+`source name` form one sample. Step 7 takes the highest intensity of each
+peptidoform and charge across runs in the same technical replicate. It then
+averages these maxima across the replicates that measured the ion. Runs
+without a `comment[technical replicate]` value form one replicate. With
+`--run`, Mokume reads technical replicate numbers from the QPX run view.
+Step 10 sums the merged ion intensities by canonical peptide.
+`--aggregation-level run` keeps the runs apart. Sample-level normalization
+uses every sample, so merging runs into one sample also changes the values
+of the other samples.
 
 mokume logs each source name that maps to more than one data file: at INFO
 level for runs that differ in `comment[technical replicate]` or
@@ -215,16 +219,19 @@ mokume quantify features2peptides \
     unpopulated q-value field is an error rather than a no-op.
     `--filter-score` matches one exact score name and reads its QPX
     `higher_better` flag, so higher-better scores use `>=` and lower-better
-    scores use `<=`. Rows without the score are dropped and counted in the
-    log; a score that no row holds, a non-finite value (or a null one in a
-    list entry), or inconsistent directions fail before output is written.
-    When `additional_scores` is a struct, the score field and its direction
-    come from the `qpx.struct_lists` parquet footer, and a null field means
-    the row has no such score; a struct column without that footer, or a name
-    the footer does not list, is an error. `peptide_qvalue`,
-    `precursor_qvalue` and `global_qvalue` are read from the top-level QPX
-    1.3 columns whenever the file has them, where a null value fails the
-    filter, and from the score entry otherwise.
+    scores use `<=`. Rows without the score are dropped and counted in the log;
+    a score that no row holds, a non-finite value (or a null one in a list
+    entry), or inconsistent directions fail before output is written. When
+    `additional_scores` is a struct, the score field and its direction come from
+    the `qpx.struct_lists` parquet footer, and a null field means the row has no
+    such score; a struct column without that footer is an error. A name the
+    footer does not list is an error too, except `qvalue`, `pg_qvalue` and
+    `parent_ion_fraction`: in a file without `additional_scores`, or whose fixed
+    layout lacks them, they read `precursor_qvalue` (`<=`), `pg_global_qvalue`
+    (`<=`) and the `parent_ion_fraction` column (`>=`). `peptide_qvalue`,
+    `precursor_qvalue` and `global_qvalue` are read from the top-level QPX 1.3
+    columns whenever the file has them, where a null value fails the filter, and
+    from the score entry otherwise.
     `--filter-exclude-modification` compares each value with the `name` and
     `accession` of the QPX `modifications` list, ignoring case, so
     `Carbamidomethyl` and `UNIMOD:4` remove the same rows. Inputs without that

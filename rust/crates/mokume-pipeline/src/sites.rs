@@ -10,14 +10,15 @@
 //! by multiplicity (the number of sites of the modification on the peptide).
 
 use mokume_io::{
-    LocalizationCounts, LocalizedSite, SITE_COLUMNS, SiteRow, read_localized_sites,
-    write_site_parquet,
+    LocalizationCounts, LocalizedSite, ModificationTargets, SITE_COLUMNS, SiteRow,
+    read_localized_sites, write_site_parquet,
 };
 
 use crate::accessions::register_id;
 use crate::aggregation::{AggregationMeasurement, RatioAggregation};
 use crate::qpx_stream::stream_qpx_features;
 use crate::state::CellKey;
+use crate::technical_replicates::ReplicatedSamples;
 use crate::{
     HashMap, HashSet, IrsConfig, MemoryPlan, Path, PathBuf, PeptideId, ProteinId, QpxFeatureRecord,
     RatioConfig, Result, SampleId, SdrfLookupCache, SdrfRawTable, SdrfTable, StringIdRegistry,
@@ -27,11 +28,16 @@ use crate::{
 /// Default `--max-local-flr`.
 pub const DEFAULT_MAX_LOCAL_FLR: f64 = 0.01;
 
+/// Default `--min-site-probability`: class I sites (localization probability of at
+/// least 0.75).
+pub const DEFAULT_MIN_SITE_PROBABILITY: f64 = 0.75;
+
 /// Inputs and options of one site quantification. One call quantifies the
 /// localization files of one enrichment (for example the phospho runs).
 #[derive(Debug, Clone)]
 pub struct FeatureToSitesConfig {
-    /// QPX feature parquet with `feature_id` and reporter intensities.
+    /// QPX feature parquet with `feature_id` and reporter intensities; also the
+    /// anchor protein and `psm_ids` of PSMs that carry neither protein nor feature.
     pub parquet: PathBuf,
     /// QPX PSM parquets with `modification_candidates`, one per run.
     pub localization: Vec<PathBuf>,
@@ -42,6 +48,9 @@ pub struct FeatureToSitesConfig {
     pub modifications: Vec<String>,
     /// Largest local false localization rate of a kept PSM.
     pub max_local_flr: f64,
+    /// Smallest localization probability of each placed site of a modification without
+    /// LucXor scores.
+    pub min_site_probability: f64,
     /// Fraction merge and per-sample centring of the ratio method.
     pub ratio: RatioConfig,
     /// Reference samples and plexes, as for the ratio method.
@@ -72,16 +81,10 @@ pub fn run_features_to_sites(config: &FeatureToSitesConfig) -> Result<SitesSumma
             "features2sites requires at least one localization file",
         ));
     }
-    let (localized, localization) = read_localized_sites(
-        &config.localization,
-        &config.fasta,
-        &config.modifications,
-        config.max_local_flr,
-    )?;
-    let sites = SiteIndex::new(localized)?;
+    let raw_sdrf = SdrfRawTable::from_path(&config.sdrf)?;
+    let (sites, localization) = SiteIndex::read(config, &raw_sdrf)?;
     let sdrf = SdrfTable::from_path(&config.sdrf)?;
     sdrf.warn_shared_source_names();
-    let raw_sdrf = SdrfRawTable::from_path(&config.sdrf)?;
     // Every site with a ratio is reported, however few precursors it has.
     let ratio = RatioAggregation::from_options(&config.irs, &config.ratio, 0, &sdrf, &raw_sdrf)?;
     let mut join = SiteJoin::new(&sites, &sdrf, ratio);
@@ -128,6 +131,26 @@ struct SiteIndex {
 }
 
 impl SiteIndex {
+    /// The sites of the localization files; the feature parquet gives the anchor
+    /// protein and feature of PSMs without their own, the SDRF where a modification
+    /// without candidates can sit.
+    fn read(
+        config: &FeatureToSitesConfig,
+        sdrf: &SdrfRawTable,
+    ) -> Result<(Self, LocalizationCounts)> {
+        let targets = ModificationTargets::from_sdrf(sdrf, &config.modifications);
+        let (localized, counts) = read_localized_sites(
+            &config.localization,
+            &config.fasta,
+            &config.parquet,
+            &config.modifications,
+            &targets,
+            config.max_local_flr,
+            config.min_site_probability,
+        )?;
+        Ok((Self::new(localized)?, counts))
+    }
+
     fn new(localized: Vec<LocalizedSite>) -> Result<Self> {
         let mut index = Self {
             ids: StringIdRegistry::new(),
@@ -166,6 +189,7 @@ fn site_id(site: &LocalizedSite) -> String {
 struct SiteJoin<'a> {
     sites: &'a SiteIndex,
     lookup: SdrfLookupCache<'a>,
+    replicates: ReplicatedSamples,
     samples: StringIdRegistry<SampleId>,
     precursors: StringIdRegistry<PeptideId>,
     ratio: RatioAggregation,
@@ -180,6 +204,7 @@ impl<'a> SiteJoin<'a> {
         Self {
             sites,
             lookup: SdrfLookupCache::new(sdrf),
+            replicates: ReplicatedSamples::new(Some(sdrf)),
             samples: StringIdRegistry::new(),
             precursors: StringIdRegistry::new(),
             ratio,
@@ -210,11 +235,13 @@ impl<'a> SiteJoin<'a> {
         let Some((_, site_ids)) = site_ids else {
             return Ok(());
         };
-        let sample_name = self
+        let record = self
             .lookup
-            .lookup(&feature.run_file_name, feature.label.as_deref())?
-            .sample_accession
-            .as_str();
+            .lookup(&feature.run_file_name, feature.label.as_deref())?;
+        let sample_name = record.sample_accession.as_str();
+        let replicate = self
+            .replicates
+            .replicate(sample_name, record.technical_replicate);
         let sample = register_id(&mut self.samples, sample_name, "sample")?;
         let precursor = format!("{}/{}", feature.peptidoform, feature.charge);
         let precursor = register_id(&mut self.precursors, &precursor, "precursor")?;
@@ -228,8 +255,11 @@ impl<'a> SiteJoin<'a> {
                 intensity: feature.intensity,
                 ion_name: "",
                 sample_name,
+                data_file: &record.data_file,
+                label: record.label.as_deref(),
                 charge: feature.charge,
                 transferred: feature.transferred,
+                replicate,
                 row: 0,
             });
         }
@@ -354,6 +384,7 @@ fn log_summary(config: &FeatureToSitesConfig, summary: &SitesSummary, rows: usiz
         decoys = counts.decoys,
         not_localized = counts.not_localized,
         protein_missing = counts.protein_missing,
+        no_anchor = counts.no_anchor,
         repeated_peptide = counts.repeated_peptide,
         no_feature = counts.no_feature,
         conflicting_features = counts.conflicting_features,

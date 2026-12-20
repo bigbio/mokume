@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::File;
 use std::path::Path;
 
@@ -11,7 +11,13 @@ use crate::qpx::{PROTEIN_GROUP_COLUMNS, PROTEIN_GROUP_FIELDS, list_string_values
 
 /// Preferred observed member order for each unordered protein group.
 #[derive(Default, Clone)]
-pub struct ProteinGroupOrders(HashMap<Vec<String>, Vec<String>>);
+pub struct ProteinGroupOrders {
+    orders: HashMap<Vec<String>, Vec<String>>,
+    /// Member -> the number of distinct member sets of the file that have it.
+    lists: HashMap<String, usize>,
+    /// The members the file lists alone.
+    alone: HashSet<String>,
+}
 
 impl ProteinGroupOrders {
     pub fn from_path(path: &Path) -> Result<Self> {
@@ -33,13 +39,28 @@ impl ProteinGroupOrders {
     }
 
     pub fn is_identity(&self) -> bool {
-        self.0.is_empty()
+        self.orders.is_empty()
     }
 
     pub fn resolve(&self, accessions: &[String]) -> Vec<String> {
-        self.0
+        self.orders
             .get(accessions)
             .map_or_else(|| accessions.to_vec(), Clone::clone)
+    }
+
+    /// How many lists of the file, counted by member set, have `accession`.
+    pub fn lists_with(&self, accession: &str) -> usize {
+        self.lists.get(accession.trim()).copied().unwrap_or(0)
+    }
+
+    /// Whether the file lists any protein.
+    pub fn lists_any(&self) -> bool {
+        !self.lists.is_empty()
+    }
+
+    /// Whether a list of the file has `accession` alone.
+    pub fn lists_alone(&self, accession: &str) -> bool {
+        self.alone.contains(accession.trim())
     }
 }
 
@@ -110,19 +131,35 @@ impl ObservedOrders {
     }
 
     fn finish(self) -> ProteinGroupOrders {
-        if self
+        let mut lists = HashMap::<String, usize>::new();
+        for member in self.orders.keys().flatten() {
+            *lists.entry(member.clone()).or_default() += 1;
+        }
+        let alone = self
+            .orders
+            .keys()
+            .filter_map(|members| match members.as_slice() {
+                [member] => Some(member.clone()),
+                _ => None,
+            })
+            .collect();
+        let orders = if self
             .raw_lists
             .iter()
             .all(|(raw, key)| *raw == self.orders[key].1)
         {
-            return ProteinGroupOrders::default();
-        }
-        ProteinGroupOrders(
+            HashMap::new()
+        } else {
             self.raw_lists
                 .into_iter()
                 .map(|(raw, key)| (raw, self.orders[&key].1.clone()))
-                .collect(),
-        )
+                .collect()
+        };
+        ProteinGroupOrders {
+            orders,
+            lists,
+            alone,
+        }
     }
 }
 

@@ -24,7 +24,7 @@ requirements:
     # Cross-compilation branch (e.g. osx-arm64): host tools must run on the build host.
     - python                                 # [build_platform != target_platform]
     - cross-python_{{ target_platform }}     # [build_platform != target_platform]
-    - maturin >=1.7,<2                       # [build_platform != target_platform]
+    - maturin >=1.16.0,<2                    # [build_platform != target_platform]
     - {{ stdlib('c') }}
     - {{ compiler('c') }}
     - {{ compiler('rust') }}
@@ -36,11 +36,11 @@ requirements:
   host:
     - python
     - pip
-    - maturin >=1.7,<2
+    - maturin >=1.16.0,<2
   run:
     - python
     # piBAQ reads this installation's complete ProteaseDB catalog at runtime.
-    - pyopenms >=3.2,<4
+    - pyopenms >=3.3,<4
     # mokume.core.constants (imported by the piBAQ digest path) needs pandas.
     - pandas
 

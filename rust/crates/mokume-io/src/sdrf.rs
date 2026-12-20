@@ -125,6 +125,17 @@ impl SdrfTable {
         data_file.map(ToOwned::to_owned)
     }
 
+    /// The identity of a data file as `lookup` matches it: a run view's run
+    /// name as written, or the normalized SDRF data file, whose text is
+    /// case-insensitive.
+    pub fn file_key(&self, data_file: &str) -> String {
+        if self.exact {
+            data_file.to_owned()
+        } else {
+            normalize_file_key(data_file)
+        }
+    }
+
     pub fn lookup(&self, run_file_name: &str, label: Option<&str>) -> Result<&SdrfRecord> {
         if self.exact {
             return self.lookup_run(run_file_name, label);
@@ -338,6 +349,9 @@ impl SdrfTable {
     /// duplicated name), the second for the remaining names (replicates or
     /// fractions, the normal design). `None` when a class is empty.
     pub fn shared_source_name_messages(&self) -> (Option<String>, Option<String>) {
+        let merge_rule = "Methods that merge ion intensities by maximum keep the maximum \
+                          within a technical replicate and average across replicates where \
+                          the ion was measured.";
         let (duplicated, replicated): (Vec<_>, Vec<_>) = self
             .shared_source_names()
             .into_iter()
@@ -347,6 +361,7 @@ impl SdrfTable {
                 "SDRF source names reused across data files with the same technical \
                  replicate and fraction identifier: {}. These runs are combined into one \
                  sample, which also changes the normalization of all other samples. \
+                 {merge_rule} \
                  Identical replicate and fraction values usually indicate a duplicated \
                  source name rather than technical replicates; check the SDRF \
                  `source name` column.",
@@ -357,7 +372,8 @@ impl SdrfTable {
             format!(
                 "SDRF source names mapped to more than one data file: {}. Runs that \
                  share a source name are combined into one sample (technical replicates \
-                 or fractions), which also affects the normalization of all other samples.",
+                 or fractions), which also affects the normalization of all other samples. \
+                 {merge_rule}",
                 describe_shared_source_names(&replicated)
             )
         });
@@ -1052,7 +1068,9 @@ mod tests {
                 "SDRF source names mapped to more than one data file: `sample-1` \
                  (run-a.raw, run-b.raw). Runs that share a source name are combined into \
                  one sample (technical replicates or fractions), which also affects the \
-                 normalization of all other samples."
+                 normalization of all other samples. Methods that merge ion intensities by \
+                 maximum keep the maximum within a technical replicate and average across \
+                 replicates where the ion was measured."
                     .to_owned()
             ]
         );

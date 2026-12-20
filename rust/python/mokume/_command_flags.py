@@ -17,7 +17,8 @@ _ALLOWED = {
     "features2proteins": set(
         "parquet msstats psm output sdrf run quant_method min_aa "
         "min_unique filter_protein_fdr transferred_features transferred_weight "
-        "keep_contaminants run_normalization sample_normalization normalization_proteins "
+        "shared_peptides keep_contaminants run_normalization sample_normalization "
+        "normalization_proteins "
         "protein_median_center "
         "fasta pibaq_enzyme pibaq_max_aa pibaq_missed_cleavages "
         "pibaq_min_shared pibaq_families pibaq_min_anchors "
@@ -41,6 +42,7 @@ _ALLOWED = {
     ),
     "features2sites": set(
         "parquet localization sdrf fasta modification max_local_flr "
+        "min_site_probability "
         "irs_reference_sample irs_sdrf_column irs_sdrf_value irs_reference_regex "
         "irs_plex_column irs_missing_reference ratio_fraction_merge "
         "ratio_normalization output".split()

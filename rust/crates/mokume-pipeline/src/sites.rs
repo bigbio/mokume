@@ -383,6 +383,7 @@ fn log_summary(config: &FeatureToSitesConfig, summary: &SitesSummary, rows: usiz
         psms = counts.psms,
         decoys = counts.decoys,
         not_localized = counts.not_localized,
+        unknown_run = counts.unknown_run,
         protein_missing = counts.protein_missing,
         no_anchor = counts.no_anchor,
         repeated_peptide = counts.repeated_peptide,

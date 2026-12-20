@@ -537,8 +537,15 @@ A requested modification that a PSM lists in `modifications` but no candidate
 covers, as in quantms output without onsite or in andes output for a single
 possible placement, passes only when its listed positions are all the positions
 on the peptide that the SDRF `comment[modification parameters]` of that
-modification allow (`TA` residues at `PP`). It fails otherwise, and when the
-SDRF does not list the modification.
+modification allow (`TA` residues at `PP`) in the SDRF rows of the PSM's data
+file (`run_file_name` against `comment[data file]`). `Any N-term` and
+`Any C-term` allow the peptide termini; `Protein N-term` allows the N-terminus
+only of a peptide that starts its anchor protein, at the first residue or at
+the second after the initiator methionine, and `Protein C-term` only of a
+peptide that ends it. When the peptide occurs more than once in the anchor
+protein and the occurrences allow different positions, the modification is
+not placed. It fails otherwise, when the SDRF does not list the modification,
+and when the PSM's run is not a data file of the SDRF (counted separately).
 
 A peptide found more than once in its protein is placed at its first
 occurrence.

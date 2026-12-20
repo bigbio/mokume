@@ -112,13 +112,14 @@ removed (see Removed).
 - `ratio` fails when a plex has measured samples but no measured reference
   sample, and names the plex and its samples; those samples were dropped from
   the matrix without a message before. `--irs-missing-reference drop` leaves
-  them out with a warning instead. It also fails when every measured sample is
-  a reference sample, where it wrote an empty matrix before, and names what
-  selected the references. SDRF rows without data are not checked. A reference
-  sample that is not a `source name` in the SDRF is an error; before, a
-  misspelled name dropped samples without a message. A measured channel whose
-  SDRF row has no `--irs-plex-column` value is an error instead of being
-  divided by a reference guessed from its name.
+  them out with a warning. The run still fails when samples have data but no
+  plex has both a sample and a reference sample with data. It also fails when
+  every measured sample is a reference sample, where it wrote an empty matrix
+  before, and names what selected the references. SDRF rows without data are not
+  checked. A reference sample that is not a `source name` in the SDRF is an
+  error; before, a misspelled name dropped samples without a message. A measured
+  channel whose SDRF row has no `--irs-plex-column` value is an error instead of
+  being divided by a reference guessed from its name.
 - `ratio` assigns a plex to each channel (data file and label):
   data files with the same channels form a plex, so a fraction whose SDRF rows
   list other channels forms its own, and `--irs-plex-column` is read for each
@@ -164,16 +165,19 @@ removed (see Removed).
 - `quantify features2sites`: TMT site-level log2 ratios. The
   `modification_candidates` of QPX PSM files (such as onsite output) are joined
   to the features on the PSM's `feature_id`, or through the feature's
-  `psm_ids`, and each peptide is placed on its feature's `anchor_protein` (or
-  on the PSM's own, when the PSM file has that column). PSMs with LucXor scores
-  pass at `--max-local-flr` (default 0.01); without them, each site placed by
-  the candidate `probability` (such as onsite `--score phosphors` or andes IPF)
-  must have a probability of at least `--min-site-probability` (default 0.75).
+  `psm_ids`. Each peptide is placed on the PSM row's `anchor_protein` when it
+  is non-null, or on the feature's `anchor_protein` otherwise. PSMs with LucXor
+  scores pass at `--max-local-flr` (default 0.01); without them, each site
+  placed by the candidate `probability` (such as onsite `--score phosphors`
+  or andes IPF) must have a probability of at least `--min-site-probability`
+  (default 0.75).
   A modification that a PSM lists without candidates (quantms without onsite,
   andes single placements) is placed only when the SDRF modification
-  parameters leave it no other position on the peptide. A site's ratio is the
-  median of its precursors' ratios to the plex reference, and sample median
-  centring is the default (`--ratio-normalization none` turns it off).
+  parameters leave it no other position on the peptide. By default, each
+  sample's precursor log2 ratios are centred by their median within each
+  plex (`--ratio-normalization none` skips centring). A precursor measured in
+  several plexes takes the median of its plex ratios. A site's ratio is the
+  median of its precursor ratios.
   The reference and plex options are those of `--quant-method ratio`.
 - `features2proteins --quant-method ratio` accepts `--irs-sdrf-column` with
   `--irs-sdrf-value` to choose the reference channel, so a SILAC run can use

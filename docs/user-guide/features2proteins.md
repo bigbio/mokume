@@ -97,9 +97,9 @@ for the sample is the arithmetic mean of the maxima from the replicates that
 measured the ion. Runs without a `comment[technical replicate]` value form one
 replicate. With `--run`, Mokume reads technical replicate numbers from the QPX
 run view. The sample-level peptide exports use the same ion merge. With
-`--tmt-row-merge best-row`, each plex keeps one row per peptidoform and charge
-before this merge, so a plex measured in several technical replicates
-contributes only the replicate whose row has the highest reporter sum.
+`--tmt-row-merge best-row`, each plex keeps all rows with the highest reporter
+sum for each peptidoform and charge. The retained rows still go through the
+technical-replicate merge described above.
 
 Sample-level normalization (such as the global median) and the cross-sample
 methods (MaxLFQ, DirectLFQ) use every sample, so merging runs into one sample
@@ -407,7 +407,7 @@ mokume quantify features2proteins \
 Adjusts for systematic differences across samples.
 
 ```bash
-# Global median (default)
+# Global median
 mokume quantify features2proteins -p data.parquet -o out.csv \
     --sample-normalization global-median
 
@@ -486,8 +486,8 @@ mokume quantify features2proteins \
 | `--irs-plex-column` | auto | SDRF column naming the plex; ratio reads it for each SDRF row (channel), IRS for each `source name`, which then needs one value (default: from the data files) |
 
 Every IRS sub-option requires `--irs` and an SDRF, except that ratio
-quantification takes the reference selectors and `--irs-plex-column` without
-`--irs`. If reference detection finds
+quantification takes the reference selectors, `--irs-plex-column`, and
+`--irs-missing-reference` without `--irs`. If reference detection finds
 no usable sample/plex mapping or no finite scale, the command fails rather than
 returning an unscaled matrix. IRS is not applicable to `peptide-count` or
 `spectral-count` and is rejected for both methods.
@@ -531,6 +531,7 @@ mokume quantify features2proteins \
 With `--ratio-fraction-merge max`, Mokume takes the maximum per technical
 replicate and averages the measured replicates before calculating ratios.
 The default `mean` averages the positive measurements directly.
+`--tmt-row-merge max` has no effect on this merge.
 
 ## Ratio Quantification for SILAC
 
@@ -560,14 +561,14 @@ mokume quantify features2proteins \
   label), so the fractions of one SILAC experiment form one plex and each run of
   a label swap forms its own. Use `--irs-plex-column` when this does not hold;
   its value is read for each SDRF row. A fraction whose SDRF rows list other
-  channels than the other fractions forms a plex of its own. Every channel with
-  data needs a plex, and
-  every plex with data needs a reference sample with data; SDRF rows without
-  data are not checked. Add `--irs-missing-reference drop` to leave out the
-  samples of a plex without a reference, with a warning, instead of stopping the
-  run. `--tmt-row-merge best-row` and `--tmt-interference-floor` use the same
-  plexes, grouping the data files whose channels are in the same set of
-  plexes.
+  channels than the other fractions forms a plex of its own. Every channel
+  with data needs a plex, and every plex with data needs a reference sample
+  with data. SDRF rows without data are not checked. `--irs-missing-reference
+  drop` warns and leaves out samples in plexes without a measured reference.
+  The run still fails when samples have data but no plex has both a sample and
+  a reference sample with data.
+  `--tmt-row-merge best-row` and `--tmt-interference-floor` use the same plexes,
+  grouping the data files whose channels are in the same set of plexes.
 - A `source name` that appears in several plexes gets a ratio within each of
   them, and each peptide takes the median of its plex ratios, so every
   experiment counts once. This covers a label swap that keeps the same names in

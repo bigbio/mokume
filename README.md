@@ -58,10 +58,11 @@ which needs the Rust toolchain and CMake (see
 [Installation](docs/installation.md#from-source)).
 
 The base wheel contains the native quantification, normalization, imputation,
-batch-correction, and differential-expression kernel. It also installs pyOpenMS
-(including pyOpenMS's numpy, pandas, and matplotlib dependencies); piBAQ reads
-that runtime's complete protease catalog and passes the theoretical peptide map
-into the Rust kernel. Extras select Mokume's additional periphery stacks:
+batch-correction, and differential-expression kernel. It also installs pyOpenMS,
+which brings numpy and matplotlib. Mokume declares pandas directly. piBAQ reads
+the pyOpenMS runtime's complete protease catalog and passes the theoretical
+peptide map into the Rust kernel. Extras select Mokume's additional periphery
+stacks:
 
 ```bash
 pip install "mokume[analysis]"   # plots, reports, QC, and workflow comparison

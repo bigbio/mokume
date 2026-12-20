@@ -35,9 +35,9 @@ Install `mokume` from PyPI:
 pip install mokume
 ```
 
-pyOpenMS and its numpy, pandas, and matplotlib dependencies are installed with
-the base wheel so piBAQ can use every protease in the runtime catalog. Optional
-analysis, tissue-map, and Plugin stacks remain extras:
+The base wheel installs pyOpenMS so piBAQ can use every protease in the runtime
+catalog. pyOpenMS brings numpy and matplotlib. Mokume declares pandas directly.
+Optional analysis, tissue-map, and Plugin stacks remain extras:
 
 ```bash
 pip install "mokume[analysis]"   # plots, reports, QC, and workflow comparison

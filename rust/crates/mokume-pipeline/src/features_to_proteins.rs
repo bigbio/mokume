@@ -13,6 +13,7 @@ use crate::validation::{
     required_parquet, resolve_de_method, validate_de_ensemble_options,
     validate_features_to_proteins, validate_implemented_subset, validate_protein_postprocessing,
 };
+
 use crate::{
     BTreeSet, FeatureToProteinsConfig, HashMap, HashSet, MemoryPlan, ProteinId, QuantMethod,
     Result, RuntimeConfig, SampleId, SdrfLookupCache, SdrfRawTable, SdrfTable, SharedPeptides,
@@ -75,6 +76,7 @@ fn run_features_to_proteins_inner(
     };
 
     validate_protein_request(config)?;
+    crate::output_paths::check_protein_paths(config)?;
     let memory = initialize_memory_plan(&config.runtime)?;
     let sdrf = input_sample_table(&config.input)?;
     let raw_sdrf = config

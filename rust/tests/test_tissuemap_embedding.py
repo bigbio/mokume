@@ -72,7 +72,7 @@ def test_embedding_mindet_uses_each_samples_protein_distribution():
         ]
     )
 
-    result = _impute_for_pca(matrix, "mindet", n_neighbors=2)
+    result, _ = _impute_for_pca(matrix, "mindet", n_neighbors=2)
 
     missing = np.isnan(matrix)
     np.testing.assert_array_equal(result[~missing], matrix[~missing])
@@ -92,7 +92,7 @@ def test_embedding_places_a_sample_without_observed_values_at_the_mean():
     )
 
     for method in ("mindet", "impseq", "knn"):
-        result = _impute_for_pca(matrix, method, n_neighbors=2)
+        result, _ = _impute_for_pca(matrix, method, n_neighbors=2)
 
         assert np.isfinite(result).all(), method
         np.testing.assert_allclose(
@@ -107,7 +107,7 @@ def test_embedding_takes_the_protein_mean_without_complete_proteins(method):
     for protein in range(12):
         matrix[protein % 10, protein] = np.nan
 
-    result = _impute_for_pca(matrix, method, n_neighbors=3)
+    result, _ = _impute_for_pca(matrix, method, n_neighbors=3)
 
     missing = np.isnan(matrix)
     np.testing.assert_allclose(result[~missing], matrix[~missing], rtol=1e-6)
@@ -125,16 +125,18 @@ def test_embedding_keeps_all_missing_protein_or_matrix_finite():
         ]
     )
 
-    result = _impute_for_pca(matrix, "impseq", n_neighbors=2)
+    result, _ = _impute_for_pca(matrix, "impseq", n_neighbors=2)
     assert np.isfinite(result).all()
     np.testing.assert_array_equal(result[:, 2], 0.0)
     np.testing.assert_allclose(result[1, 0], 2.0, rtol=1e-6)
     np.testing.assert_allclose(result[:, 1], 2.0, rtol=1e-6)
 
     empty = np.full((3, 2), np.nan)
-    empty_result = _impute_for_pca(empty, "mindet", n_neighbors=2)
+    empty_result, summary = _impute_for_pca(empty, "mindet", n_neighbors=2)
     assert np.isfinite(empty_result).all()
     np.testing.assert_array_equal(empty_result, 0.0)
+    assert summary["zero_filled"] == empty.size
+    assert summary["mean_filled"] == 0
 
 
 def test_pure_mad_pi_uses_observed_values_as_denominator():
@@ -403,3 +405,82 @@ def test_markers_rank_mindet_imputed_log2_matrix(monkeypatch):
 
     assert "tissue_markers" in adata.uns
     np.testing.assert_array_equal(adata.X, values)
+
+
+@pytest.mark.parametrize(
+    ("method", "expected"),
+    [
+        ("mindet", (1, 1, 0, "")),
+        ("mindet", (13, 1, 12, "no observed values")),
+        ("seqknn", (12, 0, 12, "complete protein rows")),
+    ],
+)
+def test_embedding_reports_imputation_in_h5ad(tmp_path, monkeypatch, method, expected):
+    missing, native, fallback, reason = expected
+    monkeypatch.setattr(
+        "sklearn.manifold.TSNE.fit_transform", lambda _self, features: features[:, :2]
+    )
+    matrix = np.arange(36, dtype=float).reshape(3, 12) / 4
+    matrix[0, 0] = np.nan
+    if missing == 13:
+        matrix[2, :] = np.nan
+    elif method == "seqknn":
+        matrix[0, ::2] = np.nan
+        matrix[1, 1::2] = np.nan
+    adata = ad.AnnData(matrix, layers={"log2_corrected": matrix})
+    config = embedding.EmbeddingConfig(
+        imputation_method=method, max_nan_frac_for_pca=0.9
+    )
+    output = tmp_path / "embedded.h5ad"
+    embedding.embed(adata, config, n_jobs=1).write_h5ad(output)
+
+    summary = ad.read_h5ad(output).uns["embedding_metrics"]["imputation"]
+    assert summary["requested_method"] == method
+    assert list(summary["actual_methods"]) == (
+        [method, "protein_mean"]
+        if native and fallback
+        else [method]
+        if native
+        else ["protein_mean"]
+    )
+    assert summary["initial_missing"] == missing
+    assert summary["native_filled"] == native
+    assert summary["mean_filled"] == fallback
+    assert summary["remaining_missing"] == 0
+    assert reason in summary["fallback_reason"]
+    if not reason:
+        assert not summary["fallback_reason"]
+
+
+@pytest.mark.parametrize(
+    ("method", "reason"),
+    [
+        ("impseq", "at least two complete protein rows"),
+        ("minprob", "cannot estimate SD"),
+    ],
+)
+def test_known_imputation_data_shortage_reports_mean_fallback(method, reason):
+    preprocessing = pytest.importorskip("mokume.tissuemap.preprocessing")
+    values = np.array(
+        [[1.0, np.nan, np.nan], [np.nan, 2.0, np.nan], [np.nan, np.nan, 3.0]]
+    )
+
+    filled, summary = preprocessing.impute_log2_intensities(values, method)
+
+    np.testing.assert_array_equal(filled, np.tile([1.0, 2.0, 3.0], (3, 1)))
+    assert summary["actual_methods"] == ["protein_mean"]
+    assert summary["initial_missing"] == summary["mean_filled"] == 6
+    assert summary["native_filled"] == summary["remaining_missing"] == 0
+    assert reason in summary["fallback_reason"]
+
+
+def test_embedding_propagates_unexpected_imputation_error(monkeypatch):
+    preprocessing = pytest.importorskip("mokume.tissuemap.preprocessing")
+
+    def fail(*_args, **_kwargs):
+        raise RuntimeError("unexpected imputation failure")
+
+    monkeypatch.setattr(preprocessing, "impute_matrix", fail)
+    matrix = np.array([[1.0, np.nan], [3.0, 4.0]])
+    with pytest.raises(RuntimeError, match="unexpected imputation failure"):
+        _impute_for_pca(matrix, "seqknn", n_neighbors=2)

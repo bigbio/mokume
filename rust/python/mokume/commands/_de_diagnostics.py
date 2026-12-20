@@ -1,6 +1,6 @@
 """Wire MA and multi-contrast plots to existing DE result tables."""
 
-import pandas as pd
+from mokume.io._csv import read_identified_csv
 
 from mokume.plotting.ma import plot_ma, read_protein_groups
 from mokume.plotting.diagnostics import plot_fold_changes, plot_upset
@@ -24,7 +24,9 @@ def generate_diagnostics(args, protein_df, mapping, plot_dir):
     groups = read_protein_groups(args.protein_groups) if args.protein_groups else None
     expected = expected_ratios(args, groups)
     tables = {
-        key: pd.read_csv(path, float_precision="round_trip")
+        key: read_identified_csv(
+            path, float_precision="round_trip", id_columns=("ProteinName",)
+        )
         for key, _a, _b, path in args.contrast
     }
     if args.ma:

@@ -679,5 +679,8 @@ fn ratio_protein_medians(
 
 fn mean_finite(mut values: Vec<f64>) -> Option<f64> {
     values.retain(|value| value.is_finite() && *value > 0.0);
+    // The values arrive in HashMap order; add them in value order so the sum
+    // is the same in every process.
+    values.sort_unstable_by(f64::total_cmp);
     (!values.is_empty()).then(|| values.iter().sum::<f64>() / values.len() as f64)
 }

@@ -21,6 +21,8 @@ import argparse
 import importlib
 import sys
 
+from mokume.io._csv import read_identified_csv
+
 
 def _parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
@@ -52,16 +54,10 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
 
 
 def _compute_tsne_compat(
-    df_pca, n_components=2, perplexity=30, learning_rate=200, n_iter=2000
+    df_pca, n_components=2, perplexity=None, learning_rate=200, n_iter=2000
 ):
-    """sklearn-version-robust reproduction of ``mokume.commands.visualize.compute_tsne``.
+    """Fit a seeded t-SNE embedding across sklearn's iteration-argument rename."""
 
-    scikit-learn renamed ``TSNE``'s ``n_iter`` argument to ``max_iter`` in 1.5 and
-    removed ``n_iter`` outright in 1.7, but the installed ``mokume.compute_tsne``
-    still passes ``n_iter=`` and therefore raises ``TypeError`` on modern sklearn.
-    Pick whichever keyword the installed ``TSNE`` accepts so the command runs
-    across sklearn versions; the parameters are identical to mokume's.
-    """
     import inspect
 
     import numpy as np
@@ -71,8 +67,9 @@ def _compute_tsne_compat(
     iter_kw = "n_iter" if "n_iter" in inspect.signature(TSNE).parameters else "max_iter"
     tsne = TSNE(
         n_components=n_components,
-        perplexity=perplexity,
+        perplexity=min(30, (len(df_pca) - 1) / 3) if perplexity is None else perplexity,
         learning_rate=learning_rate,
+        random_state=0,
         **{iter_kw: n_iter},
     )
     tsne_results = tsne.fit_transform(np.asarray(df_pca))
@@ -108,11 +105,7 @@ def main(argv: list[str]) -> int:
         )
         return 1
 
-    from mokume.plotting import compute_pca_with_plot, plot_tsne
-
-    # Reproduce the upstream tsne_visualization body verbatim so the plotting
-    # stays single-sourced in the mokume package.
-    files = glob.glob(f"{args.input}/*{args.pattern}")
+    files = sorted(glob.glob(f"{args.input}/*{args.pattern}"))
     if not files:
         print(
             f"error: no files matched '{args.input}/*{args.pattern}'",
@@ -120,46 +113,57 @@ def main(argv: list[str]) -> int:
         )
         return 1
 
-    dfs = []
-    for f in files:
-        reanalysis = (f.split("/")[-1].split("_")[0]).replace("-proteins.tsv", "")
-        dfs += [
-            pd.read_csv(
-                f,
-                usecols=[
-                    constants.PROTEIN_NAME,
-                    constants.SAMPLE_ID,
-                    constants.PIBAQ_LOG,
-                ],
-                sep=None,
-                engine="python",
-            ).assign(reanalysis=reanalysis)
-        ]
-
-    total_proteins = pd.concat(dfs, ignore_index=True)
-
-    normalize_df = pd.pivot_table(
-        total_proteins,
+    total_proteins = _read_proteins(pd, constants, files)
+    matrix = total_proteins.pivot_table(
         index=[constants.SAMPLE_ID, "reanalysis"],
         columns=constants.PROTEIN_NAME,
         values=constants.PIBAQ_LOG,
     )
-    normalize_df = normalize_df.fillna(0)
-    df_pca = compute_pca_with_plot(normalize_df, n_components=30)
+    _render_tsne(matrix, args.output)
+    print(f"t-SNE plot written; input shape {total_proteins.shape}", file=sys.stderr)
+    return 0
+
+
+def _read_proteins(pd, constants, files):
+    """Combine the piBAQ tables, preserving their protein and sample identifiers."""
+    dfs = []
+    for path in files:
+        reanalysis = (path.split("/")[-1].split("_")[0]).replace("-proteins.tsv", "")
+        frame = read_identified_csv(
+            path,
+            usecols=[constants.PROTEIN_NAME, constants.SAMPLE_ID, constants.PIBAQ_LOG],
+            id_columns=(constants.PROTEIN_NAME, constants.SAMPLE_ID),
+            sep=None,
+            engine="python",
+        )
+        dfs.append(frame.assign(reanalysis=reanalysis))
+
+    return pd.concat(dfs, ignore_index=True)
+
+
+def _render_tsne(matrix, output):
+    """Validate inputs and render the sample embedding."""
+    from mokume.plotting import compute_pca_with_plot, plot_tsne
+
+    normalize_df = matrix.fillna(0)
+    n_samples = len(normalize_df)
+    if n_samples < 3:
+        raise SystemExit(f"t-SNE requires at least 3 samples (found {n_samples})")
+    normalize_df = normalize_df.loc[:, normalize_df.nunique() > 1]
+    n_features = normalize_df.shape[1]
+    if n_features < 2:
+        raise SystemExit(
+            f"t-SNE requires at least 2 effective features (found {n_features})"
+        )
+    df_pca = compute_pca_with_plot(
+        normalize_df, n_components=min(30, n_samples - 1, n_features)
+    )
     df_tsne = _compute_tsne_compat(df_pca)
 
     batch = df_tsne.index.get_level_values("reanalysis").tolist()
     df_tsne["batch"] = batch
 
-    plot_tsne(
-        df_tsne,
-        "tSNE1",
-        "tSNE2",
-        "batch",
-        args.output,
-    )
-    print(f"t-SNE plot written; input shape {total_proteins.shape}", file=sys.stderr)
-    return 0
+    plot_tsne(df_tsne, "tSNE1", "tSNE2", "batch", output)
 
 
 if __name__ == "__main__":

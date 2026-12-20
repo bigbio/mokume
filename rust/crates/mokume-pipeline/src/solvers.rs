@@ -1,3 +1,5 @@
+use mokume_io::PendingOutput;
+
 use crate::aggregation::maxlfq::lexical_id_remap;
 use crate::protein_matrix::ProteinValues;
 use crate::state::{CellKey, DirectLfqCellKey};
@@ -5,8 +7,8 @@ use crate::{
     DirectLfqIon, DirectLfqNormalizedIon, DirectLfqResult, DirectLfqRetain, File, HashMap, HashSet,
     IntoParallelIterator, IntoParallelRefIterator, MokumeError, ParallelIterator, Path, PeptideId,
     PeptideMeasurement, ProfileResiduals, ProteinId, Result, SampleId, StringIdRegistry,
-    WriterBuilder, cell_precisions, create_parent_dir, csv_error, direct_lfq_aligned_with,
-    format_float, invalid_input, profile_residuals,
+    WriterBuilder, cell_precisions, csv_error, direct_lfq_aligned_with, format_float,
+    invalid_input, profile_residuals,
 };
 use rayon::prelude::ParallelSliceMut;
 
@@ -306,8 +308,8 @@ pub(crate) fn write_directlfq_ions(
     canonical_peptides: &StringIdRegistry<PeptideId>,
     samples: &StringIdRegistry<SampleId>,
 ) -> Result<()> {
-    create_parent_dir(path)?;
-    let file = File::create(path).map_err(|source| MokumeError::Io {
+    let pending = PendingOutput::new(path)?;
+    let file = File::create(pending.path()).map_err(|source| MokumeError::Io {
         path: path.to_path_buf(),
         source,
     })?;
@@ -345,7 +347,8 @@ pub(crate) fn write_directlfq_ions(
         path: path.to_path_buf(),
         source,
     })?;
-    Ok(())
+    drop(writer);
+    pending.commit()
 }
 
 /// Assign every distinct canonical id appearing in `directlfq_sums` a rank by

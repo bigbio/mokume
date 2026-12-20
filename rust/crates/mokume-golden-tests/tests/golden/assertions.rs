@@ -157,21 +157,21 @@ pub(crate) struct PeptideParquetTable {
     pub(crate) rows: Vec<(String, String, String, f64)>,
 }
 
-/// Read one Utf8-or-Dictionary(Int8, Utf8) string cell from `array` at `row`,
+/// Read one Utf8-or-Dictionary(Int32, Utf8) string cell from `array` at `row`,
 /// including dictionary-encoded SampleID and Condition columns.
 pub(crate) fn parquet_string_cell(
     array: &dyn arrow::array::Array,
     row: usize,
 ) -> Result<String, Box<dyn Error>> {
     use arrow::array::{DictionaryArray, StringArray};
-    use arrow::datatypes::Int8Type;
+    use arrow::datatypes::Int32Type;
 
     if let Some(values) = array.as_any().downcast_ref::<StringArray>() {
         return Ok(values.value(row).to_owned());
     }
     let dict = array
         .as_any()
-        .downcast_ref::<DictionaryArray<Int8Type>>()
+        .downcast_ref::<DictionaryArray<Int32Type>>()
         .expect("expected utf8 or dictionary column");
     let values = dict
         .values()

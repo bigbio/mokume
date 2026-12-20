@@ -26,6 +26,53 @@ B1\tB1.raw\tB\nB2\tB2.raw\tB\n"
         Ok(())
     }
 
+    /// Correlation bits of two samples over 40 proteins whose values differ by
+    /// nine orders of magnitude, so every float sum depends on the order of its
+    /// terms. Each call builds fresh hash maps, with a fresh iteration order.
+    fn correlation_bits_of_mixed_magnitudes() -> Result<u64, Box<dyn std::error::Error>> {
+        let mut samples = StringIdRegistry::<SampleId>::new();
+        let left = samples.get_or_insert("A1").ok_or("left sample")?;
+        let right = samples.get_or_insert("A2").ok_or("right sample")?;
+        let mut proteins = StringIdRegistry::<ProteinId>::new();
+        let mut cells = HashMap::new();
+        let mut allowed = HashSet::new();
+        for index in 0..40_u32 {
+            let protein = proteins
+                .get_or_insert(&format!("P{index}"))
+                .ok_or("protein id")?;
+            let scale = if index % 3 == 0 { 1.0e9 } else { 1.0 };
+            let left_value = scale * (1.0 + f64::from(index) / 7.0);
+            let right_value = scale * (1.0 + f64::from(index * index % 11) / 3.0);
+            for (sample, value) in [(left, left_value), (right, right_value)] {
+                cells.insert(CellKey { protein, sample }, value);
+            }
+            allowed.insert(protein);
+        }
+        let matrix = ProteinMatrix {
+            proteins,
+            samples,
+            allowed_proteins: allowed,
+            excluded_samples: HashSet::new(),
+            peptide_counts: HashMap::new(),
+            precision: HashMap::new(),
+            values: ProteinValues::Cells(cells),
+            values_are_log2: true,
+        };
+        let (correlation, _) = matrix.pairwise_sample_correlation(left, right, true);
+        Ok(correlation.ok_or("correlation")?.to_bits())
+    }
+
+    #[test]
+    fn sample_correlation_sums_proteins_in_stable_id_order()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let correlation_bits = correlation_bits_of_mixed_magnitudes;
+        let first = correlation_bits()?;
+        for _ in 0..32 {
+            assert_eq!(correlation_bits()?, first);
+        }
+        Ok(())
+    }
+
     #[test]
     fn sample_correlation_uses_negative_values_for_log2_methods()
     -> Result<(), Box<dyn std::error::Error>> {

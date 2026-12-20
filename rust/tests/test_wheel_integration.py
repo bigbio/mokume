@@ -499,3 +499,14 @@ def test_run_mapping_reaches_protein_matrix(tmp_path, scored_qpx, tmt):
     assert set(pd.read_csv(output).columns) == (
         {"ProteinName", "S0", "S1"} if tmt else {"ProteinName", "S"}
     )
+
+
+def test_tissuemap_extra_directly_declares_its_imports():
+    manifest = Path(__file__).resolve().parents[1] / "pyproject.toml"
+    extra = (
+        manifest.read_text(encoding="utf-8")
+        .split("tissuemap = [", 1)[1]
+        .split("]", 1)[0]
+    )
+    assert '"PyYAML' in extra
+    assert '"scikit-learn"' in extra

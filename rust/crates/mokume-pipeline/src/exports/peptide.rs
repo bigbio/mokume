@@ -1,3 +1,5 @@
+use mokume_io::PendingOutput;
+
 use crate::accessions::register_id;
 use crate::aggregation::tech_replicate_of;
 use crate::exports::{
@@ -9,8 +11,7 @@ use crate::state::CellKey;
 use crate::technical_replicates::TechnicalReplicate;
 use crate::{
     File, HashMap, HashSet, MokumeError, Path, PeptideId, PeptideParquetRow, ProteinId, Result,
-    SampleId, WriterBuilder, create_parent_dir, csv_error, format_float, invalid_input,
-    write_peptide_parquet,
+    SampleId, WriterBuilder, csv_error, format_float, invalid_input, write_peptide_parquet,
 };
 
 impl PeptideExport {
@@ -258,8 +259,8 @@ impl PeptideExport {
         omit_replicate_condition: bool,
         save_parquet: bool,
     ) -> Result<()> {
-        create_parent_dir(path)?;
-        let file = File::create(path).map_err(|source| MokumeError::Io {
+        let pending = PendingOutput::new(path)?;
+        let file = File::create(pending.path()).map_err(|source| MokumeError::Io {
             path: path.to_path_buf(),
             source,
         })?;
@@ -284,6 +285,8 @@ impl PeptideExport {
             path: path.to_path_buf(),
             source,
         })?;
+        drop(writer);
+        pending.commit()?;
         if save_parquet {
             write_peptide_parquet(&parquet_sibling(path), &parquet_rows, self.run_mode)?;
         }

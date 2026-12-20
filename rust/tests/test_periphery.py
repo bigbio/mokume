@@ -711,3 +711,75 @@ def test_protein_plots_use_log2_values(tmp_path, monkeypatch):
     )
     pd.testing.assert_frame_equal(recorded["heatmap"], expected_heatmap)
     pd.testing.assert_frame_equal(recorded["pca"], values.T)
+
+
+def test_qc_report_csv_matches_literal_protein_ids(tmp_path, monkeypatch):
+    matrix = tmp_path / "matrix.csv"
+    matrix.write_text("ProteinName,S1,S2\n001,4,NA\nNA,8,16\n", encoding="utf-8")
+    de = tmp_path / "de.csv"
+    de.write_text(
+        "log2FC,ProteinName,adj_pvalue\n1,001,NA\n2,NA,0.02\n", encoding="utf-8"
+    )
+
+    def capture(frame, _conditions, *, de_results, **_):
+        assert frame["ProteinName"].tolist() == ["001", "NA"]
+        assert de_results["ProteinName"].tolist() == ["001", "NA"]
+        assert np.isnan(frame.loc[0, "S2"])
+        assert np.isnan(de_results.loc[0, "adj_pvalue"])
+
+    report = importlib.import_module("mokume.reports.qc_report")
+    monkeypatch.setattr(report, "generate_qc_report", capture)
+    mokume.qc_report(matrix, de_results=de)
+
+
+def test_profile_log2_flag_preserves_protein_values_and_peptide_scale(
+    tmp_path, monkeypatch
+):
+    matrix, _, sdrf = _log2_inputs(tmp_path)
+    peptides = tmp_path / "peptides.csv"
+    peptides.write_text(
+        "ProteinName,PeptideCanonical,SampleID,NormIntensity\n"
+        "P1,PEPTIDE,A1,4\nP1,PEPTIDE,B1,16\n",
+        encoding="utf-8",
+    )
+    plotted = []
+    monkeypatch.setattr(
+        plt.Figure, "savefig", lambda fig, *_, **__: plotted.append(fig)
+    )
+    command = importlib.import_module("mokume.commands.profile")
+    assert (
+        command.main(
+            [
+                "-p",
+                matrix,
+                "-s",
+                sdrf,
+                "-o",
+                str(tmp_path),
+                "--peptides",
+                str(peptides),
+                "--protein",
+                "P1",
+                "--log2",
+            ]
+        )
+        == 0
+    )
+
+    ax = plotted[0].axes[0]
+    lines = [line.get_ydata() for line in ax.lines if len(set(line.get_xdata())) > 1]
+    assert any(np.array_equal(line, [-2.0, 0.0]) for line in lines)
+    assert any(np.array_equal(line, [2.0, 4.0]) for line in lines)
+    assert "compare" in " ".join(text.get_text() for text in plotted[0].texts)
+
+
+def test_peptide_profile_reads_text_protein_and_sample_ids(tmp_path):
+    path = tmp_path / "peptides.csv"
+    path.write_text(
+        "ProteinName,PeptideCanonical,SampleID,NormIntensity\n"
+        "001,PEPTIDE,010,4\n002,PEPTIDE,010,16\n",
+        encoding="utf-8",
+    )
+    values = profiles.peptide_matrix(path, {"010": "A"})
+    assert values.index.get_level_values("ProteinName").tolist() == ["001", "002"]
+    assert values["010"].tolist() == [2.0, 4.0]

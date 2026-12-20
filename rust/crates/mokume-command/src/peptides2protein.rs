@@ -46,7 +46,7 @@ use std::path::Path;
 
 use mokume_core::quant::parse_topn_from_method_name;
 use mokume_core::{DirectLfqConfig, MaxLfqConfig, MokumeError, PibaqConfig, Result};
-use mokume_io::read_peptide_parquet_with_weights;
+use mokume_io::{PendingOutput, read_peptide_parquet_with_weights};
 use mokume_pipeline::{
     LfqPeptideObservation, PeptideObservation, PibaqDigest, PibaqFromPeptidesParams,
     PibaqProteinRow, run_lfq_from_peptides_with_threads, run_maxlfq_from_peptides_with_threads,
@@ -120,11 +120,25 @@ fn peptides2protein_output(args: &Peptides2ProteinArgs) -> Result<&Path> {
         });
     }
 
-    args.output
+    let output = args
+        .output
         .as_deref()
         .ok_or_else(|| MokumeError::InvalidInput {
             message: "peptides2protein requires --output".to_owned(),
-        })
+        })?;
+    mokume_io::check_output_paths(
+        [
+            Some(args.peptides.as_path()),
+            args.fasta.as_deref(),
+            args.families_yaml.as_deref(),
+        ]
+        .into_iter()
+        .flatten(),
+        [Some(output), args.qc_report.as_deref()]
+            .into_iter()
+            .flatten(),
+    )?;
+    Ok(output)
 }
 
 fn validate_lfq_options(args: &Peptides2ProteinArgs, method: &str) -> Result<()> {
@@ -803,7 +817,7 @@ fn write_pibaq_output(
     normalize: bool,
     ruler: bool,
 ) -> Result<()> {
-    let mut writer = create_writer(output)?;
+    let (pending, mut writer) = create_writer(output)?;
     write_line(
         &mut writer,
         output,
@@ -813,7 +827,9 @@ fn write_pibaq_output(
         let fields = pibaq_output_fields(row, has_condition, tpa, normalize, ruler);
         write_line(&mut writer, output, &fields.join("\t"))?;
     }
-    flush(&mut writer, output)
+    flush(&mut writer, output)?;
+    drop(writer);
+    pending.commit()
 }
 
 fn pibaq_output_header(
@@ -904,7 +920,7 @@ fn write_generic_output(
     has_condition: bool,
     norm: Option<&HashMap<&str, f64>>,
 ) -> Result<()> {
-    let mut writer = create_writer(output)?;
+    let (pending, mut writer) = create_writer(output)?;
 
     let mut header = vec![PROTEIN_NAME, SAMPLE_ID, "Intensity"];
     if has_condition {
@@ -941,23 +957,18 @@ fn write_generic_output(
         write_line(&mut writer, output, &fields.join("\t"))?;
     }
 
-    flush(&mut writer, output)
+    flush(&mut writer, output)?;
+    drop(writer);
+    pending.commit()
 }
 
-fn create_writer(output: &Path) -> Result<BufWriter<File>> {
-    if let Some(parent) = output.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        std::fs::create_dir_all(parent).map_err(|source| MokumeError::Io {
-            path: parent.to_path_buf(),
-            source,
-        })?;
-    }
-    let file = File::create(output).map_err(|source| MokumeError::Io {
+fn create_writer(output: &Path) -> Result<(PendingOutput, BufWriter<File>)> {
+    let pending = PendingOutput::new(output)?;
+    let file = File::create(pending.path()).map_err(|source| MokumeError::Io {
         path: output.to_path_buf(),
         source,
     })?;
-    Ok(BufWriter::new(file))
+    Ok((pending, BufWriter::new(file)))
 }
 
 fn write_line(writer: &mut BufWriter<File>, output: &Path, line: &str) -> Result<()> {

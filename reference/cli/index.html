@@ -25,7 +25,7 @@
       
       
       <link rel="icon" href="../../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -120,7 +120,7 @@
       
     
     
-    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -2251,6 +2251,11 @@ PSM-level QPX evidence and does not accept MSstats feature tables.</p>
 <td>Opt-in filter: keep a protein/sample cell only with at least N distinct peptides. 0 keeps every cell; a cell always has at least one peptide, so 1 keeps the same cells as 0. piBAQ rejects this option</td>
 </tr>
 <tr>
+<td><code>--shared-peptides</code></td>
+<td>drop</td>
+<td>Shared feature rows (<code>unique = false</code>, except QPX peptides unique to their protein group, see <a href="../../user-guide/features2proteins/#unique-peptides">features2proteins</a>): <code>drop</code> leaves them out, <code>razor</code> counts each for the protein group in its own row. Not for piBAQ (see <code>--pibaq-shared</code>) or <code>spectral-count</code>; <code>razor</code> requires QPX <code>--parquet</code> input</td>
+</tr>
+<tr>
 <td><code>--keep-contaminants</code></td>
 <td>off</td>
 <td>Keep contaminants (a group is a contaminant only if all its accessions are); rows marked <code>is_decoy=true</code> are always removed</td>
@@ -2458,12 +2463,12 @@ channels before aggregating.</p>
 <tr>
 <td><code>--irs-plex-column</code></td>
 <td>auto</td>
-<td>SDRF column naming each channel's plex, for IRS and ratio (default: channels sharing data files)</td>
+<td>SDRF column naming the plex; ratio reads it for each SDRF row (channel), IRS for each <code>source name</code>, which then needs one value (default: from the data files)</td>
 </tr>
 <tr>
 <td><code>--irs-missing-reference</code></td>
-<td><code>keep</code></td>
-<td>A protein with values but no reference value in a plex: <code>keep</code> (leave that plex unscaled), <code>drop</code> (remove those values), <code>plex-median</code> (scale by the plex's median IRS factor). With <code>--quant-method ratio</code> only <code>drop</code> is accepted: it leaves out the samples of a plex without a reference sample instead of failing</td>
+<td><code>keep</code> (IRS), fail (Ratio)</td>
+<td>A protein with values but no reference value in a plex: <code>keep</code> (leave that plex unscaled), <code>drop</code> (remove those values), <code>plex-median</code> (scale by the plex's median IRS factor). Ratio accepts only <code>drop</code>, which warns and leaves out plexes without a measured reference. It still fails when samples have data but no plex has both a sample and a reference sample with data.</td>
 </tr>
 </tbody>
 </table>
@@ -2482,7 +2487,7 @@ normalization and quantification. Label-free rows are untouched.</p>
 <tr>
 <td><code>--tmt-row-merge</code></td>
 <td><code>max</code></td>
-<td>Repeated rows of one peptidoform/charge in one plex (several PSMs, fractions): <code>max</code> takes the maximum per channel independently; <code>best-row</code> keeps the single row with the highest reporter sum, so all channels come from one spectrum</td>
+<td>Repeated rows of one peptidoform/charge in one plex (several PSMs, fractions): <code>max</code> takes the maximum per channel independently (with <code>--quant-method ratio</code>, <code>--ratio-fraction-merge</code> merges them instead); <code>best-row</code> keeps the row with the highest reporter sum, so its channels come from one spectrum; rows tied at that sum are all kept and merged as repeated rows</td>
 </tr>
 <tr>
 <td><code>--tmt-impurity</code></td>
@@ -2573,25 +2578,29 @@ would no longer represent an integer evidence count.</p>
 <tr>
 <td><code>--ratio-fraction-merge</code></td>
 <td><code>mean</code></td>
-<td>Fraction merge strategy: mean or max</td>
+<td>How Ratio merges the runs of a sample in a plex: <code>mean</code> averages their positive intensities, <code>max</code> keeps the maximum within each technical replicate and averages across replicates</td>
 </tr>
 <tr>
 <td><code>--ratio-normalization</code></td>
 <td><code>none</code></td>
-<td><code>median</code> subtracts each sample's median peptide log2 ratio before the protein median</td>
+<td><code>median</code> subtracts the median peptide log2 ratio of each sample in each plex before the protein median</td>
 </tr>
 </tbody>
 </table>
 <p>Ratio takes its reference samples from <code>--irs-reference-sample</code>,
 <code>--irs-sdrf-column</code> with <code>--irs-sdrf-value</code>, <code>--irs-reference-regex</code>, or
 <code>characteristics[pooled sample]</code>, and its plexes from <code>--irs-plex-column</code>,
-without <code>--irs</code>. A reference sample must be a <code>source name</code> in the SDRF; every
-sample with data needs a plex, and every plex with data needs a reference sample
-with data. Runs that share a <code>source name</code> form one sample in one plex, so give
-each separate experiment (not each fraction) its own source names; see
+without <code>--irs</code>. <code>--irs-sdrf-value</code> makes a sample a reference only in the
+plexes of its matching rows, and <code>--tmt-row-merge best-row</code> and
+<code>--tmt-interference-floor</code> use the same plexes, grouping the data files whose channels are in the same set of plexes. A reference sample must be a <code>source name</code> in the SDRF; every
+channel with data needs a plex, and every plex with data needs a reference
+sample with data. A sample measured in several plexes, such as a label swap that
+keeps its names, takes for each peptide the median of its ratios in those
+plexes; see
 <a href="../../user-guide/features2proteins/#ratio-quantification-for-silac">Ratio Quantification for SILAC</a>.
-<code>--irs-missing-reference drop</code> leaves out the samples of a plex without one,
-with a warning, instead of failing. The run also fails when every sample with
+<code>--irs-missing-reference drop</code> warns and leaves out samples in plexes without
+a measured reference. The run still fails when samples have data but no plex
+has both a sample and a reference sample with data, or when every sample with
 data is a reference sample.</p>
 <h3 id="batch-correction">Batch Correction<a class="headerlink" href="#batch-correction" title="Anchor link to this section">&para;</a></h3>
 <table>
@@ -3111,7 +3120,7 @@ conflicts with IRS. SDRF-driven multi-plex IRS is also available in
 <tr>
 <td><code>--filter-score NAME=THRESHOLD</code></td>
 <td>none</td>
-<td>Named QPX score threshold; direction comes from <code>higher_better</code>, or from the <code>qpx.struct_lists</code> footer for struct scores; typed <code>peptide_qvalue</code>/<code>precursor_qvalue</code>/<code>global_qvalue</code> columns take precedence, including partial nulls</td>
+<td>Named QPX score threshold; direction comes from <code>higher_better</code>, or from the <code>qpx.struct_lists</code> footer for struct scores; typed <code>peptide_qvalue</code>/<code>precursor_qvalue</code>/<code>global_qvalue</code> columns take precedence, including partial nulls; a file without <code>additional_scores</code>, or whose fixed layout lacks the <code>qvalue</code>, <code>pg_qvalue</code> or <code>parent_ion_fraction</code> score, reads the <code>precursor_qvalue</code>, <code>pg_global_qvalue</code> or <code>parent_ion_fraction</code> column, where QPX 1.4 keeps them for Spectronaut and Proteome Discoverer</td>
 </tr>
 <tr>
 <td><code>--filter-exclude-modification</code></td>
@@ -3139,13 +3148,17 @@ conflicts with IRS. SDRF-driven multi-plex IRS is also available in
 disabled by default and requires populated <code>peptide_qvalue</code> or
 <code>pg_global_qvalue</code> input. Missing rate uses the complete distinct
 <code>(protein, peptide)</code> universe among the surviving technical runs in each sample.
-Named-score filtering is applied before normalization and aggregation, matches
-<code>additional_scores.score_name</code> exactly, and fails if the requested score is
-missing or has inconsistent <code>higher_better</code> values.
+Named-score filtering is applied before normalization and aggregation. A score
+in <code>additional_scores</code> matches <code>score_name</code> exactly, and the filter fails if the
+requested score is missing or has inconsistent <code>higher_better</code> values. A file
+without
+<code>additional_scores</code>, or whose fixed layout lacks the score, reads <code>qvalue</code>,
+<code>pg_qvalue</code> and <code>parent_ion_fraction</code> from the <code>precursor_qvalue</code>,
+<code>pg_global_qvalue</code> and <code>parent_ion_fraction</code> columns; the q-values pass at or
+below the threshold and <code>parent_ion_fraction</code> at or above it.
 Rows without the requested score still fail the filter. An INFO message
-reports their count and the transferred count; Python reports only the total
-when the file has no <code>identification_type</code> column. <code>match_qvalue</code> is not used
-as a substitute for the requested score.
+reports their count and the transferred count. <code>match_qvalue</code> is not used as a
+substitute for the requested score.
 Active unsupported filter-config values are rejected instead of being logged and
 ignored.</p>
 <hr />
@@ -3153,13 +3166,14 @@ ignored.</p>
 <p>Site-level log2 ratios for TMT data: each localized modification site gets a
 ratio to its plex reference in every sample. Features come from a QPX feature
 parquet; sites come from QPX PSM files whose <code>modification_candidates</code> carry the
-localization of each PSM (for example the output of onsite). The two are joined
-on <code>feature_id</code>, so the PSM files and the feature parquet must come from the
-same dataset. Besides <code>feature_id</code>, <code>sequence</code> and <code>modification_candidates</code>,
-the PSM files need an <code>anchor_protein</code> column, which the QPX PSM view does not
-define: it names the protein to place each peptide on, as the first token of
-its FASTA header (<code>sp|P08237|PFKAM_HUMAN</code>) or as its accession (<code>P08237</code>, the
-form QPX writes).</p>
+localization of each PSM (for example the output of onsite). A PSM belongs to
+the feature of its <code>feature_id</code>, or, without one, to the feature whose <code>psm_ids</code>
+list its <code>psm_id</code>, so the PSM files and the feature parquet must come from the
+same dataset. Each peptide is placed on the PSM row's non-null
+<code>anchor_protein</code> if present, or on the linked feature's <code>anchor_protein</code>
+otherwise. The QPX PSM view does not define <code>anchor_protein</code>. The protein is
+looked up in the FASTA by the first token of its header
+(<code>sp|P08237|PFKAM_HUMAN</code>) or by its accession (<code>P08237</code>, the form QPX writes).</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>mokume<span class="w"> </span>quantify<span class="w"> </span>features2sites<span class="w"> </span><span class="se">\</span>
 </span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="w">  </span>--parquet<span class="w"> </span>features.parquet<span class="w"> </span><span class="se">\</span>
 </span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="w">  </span>--localization<span class="w"> </span>runs/<span class="w"> </span><span class="se">\</span>
@@ -3171,21 +3185,37 @@ form QPX writes).</p>
 </span></code></pre></div>
 <p>A precursor's log2 ratio is its channel over the reference channel of its plex.
 <code>--ratio-normalization median</code> (the default) subtracts the sample's median
-precursor ratio first, over the precursors of all sites, so a precursor of
-several sites counts once for each. A site's ratio in a sample is the median of
-the ratios of its precursors (peptidoform and charge); a feature that carries
-several sites counts for each of them. A PSM is kept when the local false
-localization rate of each requested modification on it is at most
-<code>--max-local-flr</code>. A modification without LucXor scores is kept only when it had
-a single possible placement. A peptide found more than once in its protein is
-placed at its first occurrence.</p>
+precursor ratio in each plex first, over the precursors of all sites, so a
+precursor of several sites counts once for each. A precursor measured in
+several plexes, as in a label swap, then takes the median of its plex ratios.
+A site's ratio in a sample is the median of the ratios of its precursors
+(peptidoform and charge); a feature that carries several sites counts for each
+of them. A PSM is kept when each requested modification on it passes:</p>
+<ul>
+<li>With LucXor scores (onsite <code>--score lucxor</code>), its local false localization rate is at most
+  <code>--max-local-flr</code>, and its sites are the best candidates by LucXor site score.</li>
+<li>Without them, its sites are its most probable candidates by the candidate
+  <code>probability</code> (for example onsite <code>--score phosphors</code> or andes IPF), each at
+  least <code>--min-site-probability</code> (default 0.75, class I sites). It fails when an
+  assigned candidate has no probability, a site the producer did not localize.
+  Without any probability, only a single possible placement passes.</li>
+</ul>
+<p>A requested modification that a PSM lists in <code>modifications</code> but no candidate
+covers, as in quantms output without onsite or in andes output for a single
+possible placement, passes only when its listed positions are all the positions
+on the peptide that the SDRF <code>comment[modification parameters]</code> of that
+modification allow (<code>TA</code> residues at <code>PP</code>). It fails otherwise, and when the
+SDRF does not list the modification.</p>
+<p>A peptide found more than once in its protein is placed at its first
+occurrence.</p>
 <p>Terminal candidates (position 0, the peptide N-terminus, or past the last
-residue, the C-terminus) are not residue sites: they count for the local FLR
+residue, the C-terminus) are not residue sites: they count for the localization
 cut of their PSM but give no row in the output and do not raise the multiplicity
 of residue sites on the same peptide. A protein N-terminal acetyl is therefore
-not reported. A kept PSM without a <code>feature_id</code> is skipped and counted. The same
-localization file named twice (directly and through its directory) is read
-once.</p>
+not reported. A kept PSM linked to no feature, or without an anchor protein
+(its feature has none or is not in the parquet, for example after the protein
+FDR), is skipped and counted. The same localization file named twice (directly
+and through its directory) is read once.</p>
 <p>One call quantifies one enrichment. <code>--modification</code> may be repeated for
 modifications that occur in the same localization files, but modifications of
 different enrichments (for example acetyl and ubiquitin remnant runs) are
@@ -3203,7 +3233,7 @@ Multiplicity counts the sites of the modification on the same peptide, up to 3.<
 <tr>
 <td><code>-p</code>, <code>--parquet</code></td>
 <td>required</td>
-<td>Feature-level QPX parquet with <code>feature_id</code> and reporter intensities</td>
+<td>Feature-level QPX parquet with <code>feature_id</code>, <code>anchor_protein</code> and reporter intensities, and <code>psm_ids</code> for PSM files without <code>feature_id</code></td>
 </tr>
 <tr>
 <td><code>--localization</code></td>
@@ -3213,7 +3243,7 @@ Multiplicity counts the sites of the modification on the same peptide, up to 3.<
 <tr>
 <td><code>-s</code>, <code>--sdrf</code></td>
 <td>required</td>
-<td>SDRF with the reporter label and plex of each sample</td>
+<td>SDRF with the reporter label and plex of each sample, and the modification parameters</td>
 </tr>
 <tr>
 <td><code>--fasta</code></td>
@@ -3228,7 +3258,12 @@ Multiplicity counts the sites of the modification on the same peptide, up to 3.<
 <tr>
 <td><code>--max-local-flr</code></td>
 <td><code>0.01</code></td>
-<td>Largest local false localization rate of a kept PSM</td>
+<td>Largest local false localization rate of a kept PSM, for modifications with LucXor scores</td>
+</tr>
+<tr>
+<td><code>--min-site-probability</code></td>
+<td><code>0.75</code></td>
+<td>Smallest <code>probability</code> of each placed site, for modifications without LucXor scores</td>
 </tr>
 <tr>
 <td><code>--irs-reference-sample</code>, <code>--irs-sdrf-column</code> with <code>--irs-sdrf-value</code>, <code>--irs-reference-regex</code></td>
@@ -3243,7 +3278,7 @@ Multiplicity counts the sites of the modification on the same peptide, up to 3.<
 <tr>
 <td><code>--irs-missing-reference</code></td>
 <td>fail</td>
-<td>Only <code>drop</code> is accepted: leave out the samples of a plex without a reference sample</td>
+<td>Only <code>drop</code> is accepted. It warns and leaves out plexes without a measured reference. The run still fails when samples have data but no plex has both a sample and a reference sample with data.</td>
 </tr>
 <tr>
 <td><code>--ratio-fraction-merge</code></td>
@@ -3253,7 +3288,7 @@ Multiplicity counts the sites of the modification on the same peptide, up to 3.<
 <tr>
 <td><code>--ratio-normalization</code></td>
 <td><code>median</code></td>
-<td><code>none</code> keeps the raw precursor ratios; unlike <code>features2proteins</code>, the default is <code>median</code></td>
+<td><code>median</code> centres each sample's precursor ratios in each plex, <code>none</code> keeps the raw ratios; unlike <code>features2proteins</code>, the default is <code>median</code></td>
 </tr>
 <tr>
 <td><code>-o</code>, <code>--output</code></td>
@@ -3269,8 +3304,8 @@ Multiplicity counts the sites of the modification on the same peptide, up to 3.<
 <code>n_features</code> is the number of precursors behind the ratio. In parquet output,
 <code>position</code>, <code>multiplicity</code> and <code>n_features</code> are int64. The command prints
 how many features joined to a localized site, how many sites were quantified,
-how many PSMs were dropped for decoy status, local FLR, a missing protein or a
-missing <code>feature_id</code>, and how many features had PSMs that placed a modification
+how many PSMs were dropped for decoy status, localization, a protein missing from
+the FASTA, no linked feature or no anchor protein, and how many features had PSMs that placed a modification
 on different residues (such a feature feeds each of those sites).</p>
 <hr />
 <h2 id="peptides2protein">peptides2protein<a class="headerlink" href="#peptides2protein" title="Anchor link to this section">&para;</a></h2>

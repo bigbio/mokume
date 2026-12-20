@@ -25,7 +25,7 @@
       
       
       <link rel="icon" href="../../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
     
     
       
@@ -120,7 +120,7 @@
       
     
     
-    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -2095,7 +2095,7 @@ existing metadata inference.</p>
 <h2 id="processing-steps">Processing Steps<a class="headerlink" href="#processing-steps" title="Anchor link to this section">&para;</a></h2>
 <p>The command performs these steps in order:</p>
 <ol>
-<li>Parse protein identifiers and retain unique peptides</li>
+<li>Parse protein identifiers and retain unique peptides (see <a href="../features2proteins/#unique-peptides">Unique Peptides</a> for QPX files)</li>
 <li>Remove entries with empty intensity or condition</li>
 <li>Filter peptides by minimum amino acid length</li>
 <li>With <code>--min-unique N</code> (off by default), remove proteins with fewer than N distinct peptides</li>
@@ -2109,11 +2109,15 @@ existing metadata inference.</p>
 </ol>
 <h3 id="runs-and-samples">Runs and samples<a class="headerlink" href="#runs-and-samples" title="Anchor link to this section">&para;</a></h3>
 <p>With <code>--sdrf</code>, all runs (<code>comment[data file]</code>) that carry the same SDRF
-<code>source name</code> form one sample. In step 7 the highest intensity of each
-peptidoform and charge across those runs is kept, and step 10 sums the
-peptidoforms into the canonical peptide; <code>--aggregation-level run</code> keeps the
-runs apart instead. Sample-level normalization uses every sample, so merging
-runs into one sample also changes the values of the other samples.</p>
+<code>source name</code> form one sample. Step 7 takes the highest intensity of each
+peptidoform and charge across runs in the same technical replicate. It then
+averages these maxima across the replicates that measured the ion. Runs
+without a <code>comment[technical replicate]</code> value form one replicate. With
+<code>--run</code>, Mokume reads technical replicate numbers from the QPX run view.
+Step 10 sums the merged ion intensities by canonical peptide.
+<code>--aggregation-level run</code> keeps the runs apart. Sample-level normalization
+uses every sample, so merging runs into one sample also changes the values
+of the other samples.</p>
 <p>mokume logs each source name that maps to more than one data file: at INFO
 level for runs that differ in <code>comment[technical replicate]</code> or
 <code>comment[fraction identifier]</code> (the normal replicate or fraction design), and as
@@ -2376,16 +2380,19 @@ FDR keeps groups whose minimum <code>pg_global_qvalue</code> passes. A requested
 unpopulated q-value field is an error rather than a no-op.
 <code>--filter-score</code> matches one exact score name and reads its QPX
 <code>higher_better</code> flag, so higher-better scores use <code>&gt;=</code> and lower-better
-scores use <code>&lt;=</code>. Rows without the score are dropped and counted in the
-log; a score that no row holds, a non-finite value (or a null one in a
-list entry), or inconsistent directions fail before output is written.
-When <code>additional_scores</code> is a struct, the score field and its direction
-come from the <code>qpx.struct_lists</code> parquet footer, and a null field means
-the row has no such score; a struct column without that footer, or a name
-the footer does not list, is an error. <code>peptide_qvalue</code>,
-<code>precursor_qvalue</code> and <code>global_qvalue</code> are read from the top-level QPX
-1.3 columns whenever the file has them, where a null value fails the
-filter, and from the score entry otherwise.
+scores use <code>&lt;=</code>. Rows without the score are dropped and counted in the log;
+a score that no row holds, a non-finite value (or a null one in a list
+entry), or inconsistent directions fail before output is written. When
+<code>additional_scores</code> is a struct, the score field and its direction come from
+the <code>qpx.struct_lists</code> parquet footer, and a null field means the row has no
+such score; a struct column without that footer is an error. A name the
+footer does not list is an error too, except <code>qvalue</code>, <code>pg_qvalue</code> and
+<code>parent_ion_fraction</code>: in a file without <code>additional_scores</code>, or whose fixed
+layout lacks them, they read <code>precursor_qvalue</code> (<code>&lt;=</code>), <code>pg_global_qvalue</code>
+(<code>&lt;=</code>) and the <code>parent_ion_fraction</code> column (<code>&gt;=</code>). <code>peptide_qvalue</code>,
+<code>precursor_qvalue</code> and <code>global_qvalue</code> are read from the top-level QPX 1.3
+columns whenever the file has them, where a null value fails the filter, and
+from the score entry otherwise.
 <code>--filter-exclude-modification</code> compares each value with the <code>name</code> and
 <code>accession</code> of the QPX <code>modifications</code> list, ignoring case, so
 <code>Carbamidomethyl</code> and <code>UNIMOD:4</code> remove the same rows. Inputs without that

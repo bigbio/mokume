@@ -318,7 +318,7 @@ equals the median of all sample medians; unavailable for count methods"
         value_name = "MODE",
         value_parser = ["max", "best-row"],
         ignore_case = true,
-        help = "Repeated rows of one ion in one plex: max per channel, or the row with the highest reporter sum [default: max]"
+        help = "Repeated rows of one ion in one plex: max per channel (ratio merges them by --ratio-fraction-merge), or the rows with the highest reporter sum [default: max]"
     )]
     tmt_row_merge: Option<String>,
 

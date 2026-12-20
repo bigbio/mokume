@@ -125,6 +125,17 @@ impl SdrfTable {
         data_file.map(ToOwned::to_owned)
     }
 
+    /// The identity of a data file as `lookup` matches it: a run view's run
+    /// name as written, or the normalized SDRF data file, whose text is
+    /// case-insensitive.
+    pub fn file_key(&self, data_file: &str) -> String {
+        if self.exact {
+            data_file.to_owned()
+        } else {
+            normalize_file_key(data_file)
+        }
+    }
+
     pub fn lookup(&self, run_file_name: &str, label: Option<&str>) -> Result<&SdrfRecord> {
         if self.exact {
             return self.lookup_run(run_file_name, label);

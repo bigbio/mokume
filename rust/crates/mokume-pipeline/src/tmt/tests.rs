@@ -1,11 +1,20 @@
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::fs::File;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use arrow::array::{Array, ArrayRef, ListArray, StringArray, StructArray};
+use arrow::buffer::{OffsetBuffer, ScalarBuffer};
+use arrow::datatypes::{DataType, Field, Schema};
+use arrow::record_batch::RecordBatch;
+use parquet::arrow::ArrowWriter;
 
 use mokume_core::{QuantMethod, TmtConfig, TmtRowMerge};
 use mokume_io::{QpxFeatureRecord, SdrfLookupCache, SdrfRawTable, SdrfTable};
 
 use super::{TmtPlexes, TmtRowProcessor};
 use crate::aggregation::FeatureAggregation;
+use crate::plex::derive_sample_plexes;
 use crate::state::FeatureToProteinState;
 use crate::tests::shared::base_config;
 
@@ -194,5 +203,196 @@ fn ratio_best_row_keeps_one_row_per_label_swap_plex() -> Result<(), Box<dyn std:
         best_row_ratios(text, None, rows)?,
         HashMap::from([(("P2".to_owned(), "case".to_owned()), 12.0)])
     );
+    Ok(())
+}
+
+fn assert_ratios(actual: &NamedRatios, expected: &[(&str, f64)]) {
+    assert_eq!(actual.len(), expected.len(), "{actual:?}");
+    for (sample, ratio) in expected {
+        let value = actual[&("P2".to_owned(), (*sample).to_owned())];
+        assert!(
+            (value - ratio).abs() < 1e-12,
+            "{sample}: {value} != {ratio}"
+        );
+    }
+}
+
+#[test]
+fn ratio_best_row_finds_the_data_file_of_an_aliased_run() -> Result<(), Box<dyn std::error::Error>>
+{
+    for alias in ["comment[file uri]", "assay name"] {
+        let text = format!(
+            "source name\tcomment[data file]\t{alias}\tcomment[label]\tcomment[fraction identifier]\n\
+             ref\tdata1.raw\tr1.raw\tTMT126\t1\n\
+             case\tdata1.raw\tr1.raw\tTMT127N\t1\n\
+             ref\tdata2.raw\tr2.raw\tTMT126\t2\n\
+             case\tdata2.raw\tr2.raw\tTMT127N\t2\n"
+        );
+        let rows = vec![
+            paired_row("r1", [10.0, 100.0]),
+            paired_row("r2", [20.0, 10.0]),
+        ];
+        assert_ratios(
+            &best_row_ratios(&text, None, rows)?,
+            &[("case", 10f64.log2())],
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn ratio_best_row_keeps_a_file_spanning_plexes_apart_from_a_plex_named_like_them()
+-> Result<(), Box<dyn std::error::Error>> {
+    let text = concat!(
+        "source name\tcomment[data file]\tcomment[label]\tcomment[plex]\n",
+        "ref\tmix.raw\tTMT126\ta\n",
+        "case_a\tmix.raw\tTMT127N\ta\n",
+        "ref\tmix.raw\tTMT128N\tb\n",
+        "case_b\tmix.raw\tTMT129N\tb\n",
+        "ref\tsolo.raw\tTMT126\ta + b\n",
+        "case_ab\tsolo.raw\tTMT127N\ta + b\n",
+    );
+    let mut mix = row(
+        "PEPTIDEK",
+        &[
+            ("TMT126", 10.0),
+            ("TMT127N", 20.0),
+            ("TMT128N", 10.0),
+            ("TMT129N", 30.0),
+        ],
+    );
+    for channel in &mut mix {
+        channel.run_file_name = "mix".to_owned();
+        channel.protein_accessions = vec!["P2".to_owned()];
+    }
+    let rows = vec![mix, paired_row("solo", [10.0, 230.0])];
+    assert_ratios(
+        &best_row_ratios(text, Some("comment[plex]"), rows)?,
+        &[
+            ("case_a", 1.0),
+            ("case_b", 3f64.log2()),
+            ("case_ab", 23f64.log2()),
+        ],
+    );
+    Ok(())
+}
+
+#[test]
+fn ratio_best_row_takes_every_plex_of_a_data_file_written_in_another_case()
+-> Result<(), Box<dyn std::error::Error>> {
+    let text = concat!(
+        "source name\tcomment[data file]\tcomment[label]\tcomment[plex]\n",
+        "ref\tr1.raw\tTMT126\tA\n",
+        "case_a\tr1.raw\tTMT127N\tA\n",
+        "ref\tr1.RAW\tTMT128N\tB\n",
+        "case_b\tr1.RAW\tTMT129N\tB\n",
+        "ref\tr2.raw\tTMT126\tA\n",
+        "case_a\tr2.raw\tTMT127N\tA\n",
+        "ref\tr2.raw\tTMT128N\tB\n",
+        "case_b\tr2.raw\tTMT129N\tB\n",
+    );
+    let rows = [
+        ("r1", vec![("TMT126", 10.0), ("TMT127N", 100.0)]),
+        (
+            "r2",
+            vec![
+                ("TMT126", 100.0),
+                ("TMT127N", 200.0),
+                ("TMT128N", 100.0),
+                ("TMT129N", 400.0),
+            ],
+        ),
+    ]
+    .map(|(file, channels)| {
+        let mut row = row("PEPTIDEK", &channels);
+        for channel in &mut row {
+            channel.run_file_name = file.to_owned();
+            channel.protein_accessions = vec!["P2".to_owned()];
+        }
+        row
+    });
+    let ratios = best_row_ratios(text, Some("comment[plex]"), rows.to_vec())?;
+    assert_ratios(&ratios, &[("case_a", 1.0), ("case_b", 2.0)]);
+    Ok(())
+}
+
+/// A QPX run view of two-channel runs: run name, the samples of TMT126 and
+/// TMT127N, and the fraction.
+fn write_run_view(
+    path: &Path,
+    runs: &[(&str, [&str; 2], &str)],
+) -> Result<(), Box<dyn std::error::Error>> {
+    let strings = |values: Vec<&str>| Arc::new(StringArray::from(values)) as ArrayRef;
+    let samples = StructArray::from(vec![
+        (
+            Arc::new(Field::new("sample_accession", DataType::Utf8, false)),
+            strings(runs.iter().flat_map(|(_, samples, _)| *samples).collect()),
+        ),
+        (
+            Arc::new(Field::new("label", DataType::Utf8, false)),
+            strings(runs.iter().flat_map(|_| ["TMT126", "TMT127N"]).collect()),
+        ),
+    ]);
+    let offsets = (0..=runs.len())
+        .map(|run| i32::try_from(run * 2))
+        .collect::<Result<Vec<_>, _>>()?;
+    let samples = ListArray::new(
+        Arc::new(Field::new("item", samples.data_type().clone(), true)),
+        OffsetBuffer::new(ScalarBuffer::from(offsets)),
+        Arc::new(samples),
+        None,
+    );
+    let schema = Schema::new(vec![
+        Field::new("run_file_name", DataType::Utf8, false),
+        Field::new("samples", samples.data_type().clone(), true),
+        Field::new("fraction", DataType::Utf8, true),
+    ]);
+    let batch = RecordBatch::try_new(
+        Arc::new(schema),
+        vec![
+            strings(runs.iter().map(|(run, _, _)| *run).collect()),
+            Arc::new(samples),
+            strings(runs.iter().map(|(_, _, fraction)| *fraction).collect()),
+        ],
+    )?;
+    let mut writer = ArrowWriter::try_new(File::create(path)?, batch.schema(), None)?;
+    writer.write(&batch)?;
+    writer.close()?;
+    Ok(())
+}
+
+#[test]
+fn best_row_keeps_run_view_runs_that_differ_in_case_apart() -> Result<(), Box<dyn std::error::Error>>
+{
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("dataset.run.parquet");
+    write_run_view(
+        &path,
+        &[
+            ("mix", ["A", "X"], "1"),
+            ("MIX", ["B", "Y"], "1"),
+            ("mix2", ["A", "X"], "2"),
+        ],
+    )?;
+    let sdrf = SdrfTable::from_run_path(&path)?;
+    let plexes = TmtPlexes::BySample(derive_sample_plexes(&sdrf, None, None)?.0);
+    let config = TmtConfig {
+        row_merge: TmtRowMerge::BestRow,
+        ..TmtConfig::default()
+    };
+    let mut processor = TmtRowProcessor::new(&config, plexes, None)?;
+    let rows = [("mix", 110.0), ("MIX", 70.0), ("mix2", 2.0)].map(|(run, sum)| {
+        let mut row = row("PEPTIDEK", &[("TMT126", sum / 2.0), ("TMT127N", sum / 2.0)]);
+        for channel in &mut row {
+            channel.run_file_name = run.to_owned();
+        }
+        row
+    });
+    for row in &rows {
+        processor.observe(row.clone(), Some(&sdrf));
+    }
+    processor.finish_prepass();
+    let kept = rows.map(|row| !processor.process(row, Some(&sdrf)).is_empty());
+    assert_eq!(kept, [true, true, false]);
     Ok(())
 }

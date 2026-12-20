@@ -134,16 +134,34 @@ def _generate_volcano_plots(contrasts, plot_dir, args):
         print("Volcano plot saved to {0}".format(output_file))
 
 
+def _contrast_columns(protein_df, sample_to_condition, conditions):
+    """The protein table and sample mapping restricted to one contrast."""
+    protein_col = protein_df.columns[0]
+    samples = [
+        sample
+        for sample in protein_df.columns
+        if sample != protein_col and sample_to_condition.get(sample) in conditions
+    ]
+    mapping = {
+        sample: condition
+        for sample, condition in sample_to_condition.items()
+        if condition in conditions
+    }
+    return protein_df[[protein_col] + samples], mapping
+
+
 def _generate_heatmap_plots(contrasts, protein_df, sample_to_condition, plot_dir, args):
     """Draw one DE heatmap per contrast."""
     from mokume.plotting.differential_expression import plot_heatmap
 
-    protein_col = protein_df.columns[0]
     for key, cond_a, cond_b, de_csv in contrasts:
-        de_df = read_identified_csv(
-            de_csv, float_precision="round_trip", id_columns=("ProteinName",)
+        sig = _significant_de_proteins(
+            read_identified_csv(
+                de_csv, float_precision="round_trip", id_columns=("ProteinName",)
+            ),
+            args.log2fc,
+            args.fdr,
         )
-        sig = _significant_de_proteins(de_df, args.log2fc, args.fdr)
         if sig.empty:
             print("Heatmap skipped for {0}: no significant proteins".format(key))
             continue
@@ -156,20 +174,12 @@ def _generate_heatmap_plots(contrasts, protein_df, sample_to_condition, plot_dir
             .head(50)
             .tolist()
         )
-        contrast_samples = [
-            sample
-            for sample in protein_df.columns
-            if sample != protein_col
-            and sample_to_condition.get(sample) in (cond_a, cond_b)
-        ]
-        contrast_mapping = {
-            sample: condition
-            for sample, condition in sample_to_condition.items()
-            if condition in (cond_a, cond_b)
-        }
+        contrast_df, contrast_mapping = _contrast_columns(
+            protein_df, sample_to_condition, (cond_a, cond_b)
+        )
         output_file = str(plot_dir / "heatmap_{0}.png".format(key))
         plot_heatmap(
-            protein_df[[protein_col] + contrast_samples],
+            contrast_df,
             contrast_mapping,
             proteins=sig_proteins,
             title="DE Heatmap: {0} (top {1}/{2} sig)".format(

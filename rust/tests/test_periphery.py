@@ -639,7 +639,7 @@ def test_profile_thins_out_many_samples(
     )
 
     profiles.plot_profile(
-        proteins, peptides, conditions, "P1", tmp_path / "profile.png"
+        proteins, peptides, conditions, [("P1", tmp_path / "profile.png")]
     )
 
     ax = plotted[0].axes[0]

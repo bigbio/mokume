@@ -13,7 +13,8 @@ canonical_members = groups.canonical_members
 protein_group_names = groups.protein_group_names
 loader = pytest.importorskip("mokume.tissuemap.loader")
 aggregate_tmt_with_duckdb = loader._aggregate_tmt_with_duckdb
-detect_gis_accessions = loader._detect_gis_accessions
+sample_roles = loader._sample_roles
+tmt_channel_map = loader._tmt_channel_map
 tmt_label_aliases = loader._tmt_label_aliases
 TissueLoadOptions = loader.TissueLoadOptions
 load_dataset = loader.load_dataset
@@ -23,6 +24,74 @@ def _write_samples(tmp_path, rows: list[dict[str, str]]) -> None:
     qpx_dir = tmp_path / "qpx_output"
     qpx_dir.mkdir()
     pd.DataFrame(rows).to_parquet(qpx_dir / "TEST.sample.parquet", index=False)
+
+
+_REFERENCE_SAMPLE = {
+    "organism_part": "not available",
+    "pooled_sample": "SN=A_LUNG,B_LIVER",
+}
+
+
+def _write_tmt_samples(tmp_path, references=("gis",)) -> None:
+    """Write a lung and a liver sample plus the given reference samples."""
+    _write_samples(
+        tmp_path,
+        [
+            {
+                "sample_accession": "bio-a",
+                "organism_part": "lung",
+                "pooled_sample": "not pooled",
+            },
+            {
+                "sample_accession": "bio-b",
+                "organism_part": "liver",
+                "pooled_sample": "not pooled",
+            },
+            *({"sample_accession": name, **_REFERENCE_SAMPLE} for name in references),
+        ],
+    )
+
+
+def _write_tmt_features(tmp_path, features) -> None:
+    """Write P1 features given as (sequence, run, [(label, intensity), ...])."""
+    pd.DataFrame(
+        [
+            {
+                "anchor_protein": "P1",
+                "pg_accessions": ["P1"],
+                "sequence": sequence,
+                "run_file_name": run_name,
+                "intensities": [
+                    {"label": label, "intensity": value} for label, value in intensities
+                ],
+                "is_decoy": False,
+            }
+            for sequence, run_name, intensities in features
+        ]
+    ).to_parquet(tmp_path / "qpx_output" / "TEST.feature.parquet", index=False)
+
+
+def _tmt_run_map(channels) -> pd.DataFrame:
+    """Map each run's (label, sample[, declared role]) channels in QPX order."""
+    return pd.DataFrame(
+        [
+            {
+                "run_file_name": run_name,
+                "tmt_label": label,
+                "channel_index": str(index),
+                "sample_accession": sample,
+                "channel_role": role[0] if role else None,
+            }
+            for run_name, labels in channels.items()
+            for index, (label, sample, *role) in enumerate(labels, start=1)
+        ]
+    )
+
+
+def _aggregate_tmt(tmp_path, channels, n_jobs=1) -> pd.DataFrame:
+    """Aggregate the written features over the channels as load_dataset does."""
+    run_map = tmt_channel_map(tmp_path, "TEST", _tmt_run_map(channels))
+    return aggregate_tmt_with_duckdb(tmp_path, "TEST", None, run_map, n_jobs)
 
 
 def test_detect_gis_from_qpx_pooled_sample_metadata(tmp_path):
@@ -43,7 +112,10 @@ def test_detect_gis_from_qpx_pooled_sample_metadata(tmp_path):
         ],
     )
 
-    assert detect_gis_accessions(tmp_path, "TEST") == {"gis"}
+    assert sample_roles(tmp_path, "TEST").to_dict() == {
+        "bio": "sample",
+        "gis": "pooled",
+    }
 
 
 def test_detect_gis_from_organism_part_without_pool_column(tmp_path):
@@ -62,74 +134,54 @@ def test_detect_gis_from_organism_part_without_pool_column(tmp_path):
         ],
     )
 
-    assert detect_gis_accessions(tmp_path, "TEST") == {"gis"}
+    assert sample_roles(tmp_path, "TEST").to_dict() == {
+        "bio": "sample",
+        "gis": "reference",
+    }
+
+
+def test_sample_type_marks_references_and_channels_without_a_sample(tmp_path):
+    """Reference and bridge sample types are references; carrier and empty are no samples."""
+    _write_samples(
+        tmp_path,
+        [
+            {"sample_accession": name, "organism_part": part, "sample_type": kind}
+            for name, part, kind in (
+                ("bio", "lung", "study sample"),
+                ("ref", "not available", "Reference"),
+                ("typed", "not available", "bridge"),
+                ("part", "bridge sample", None),
+                ("HEK293T reference", "kidney", None),
+                ("set1_reference_pool", "kidney", None),
+                ("referenced-1", "lung", None),
+                ("carrier", "lung", "carrier"),
+                ("empty", "not available", "empty"),
+            )
+        ],
+    )
+
+    assert sample_roles(tmp_path, "TEST").to_dict() == {
+        "bio": "sample",
+        "ref": "reference",
+        "typed": "reference",
+        "part": "reference",
+        "HEK293T reference": "reference",
+        "set1_reference_pool": "reference",
+        "referenced-1": "sample",
+        "carrier": "excluded",
+        "empty": "excluded",
+    }
 
 
 def test_tmt_pg_numeric_channels_use_qpx_sample_order(tmp_path):
     """Numeric reporter labels follow QPX channel order deterministically."""
-    _write_samples(
-        tmp_path,
-        [
-            {
-                "sample_accession": "bio-a",
-                "organism_part": "lung",
-                "pooled_sample": "not pooled",
-            },
-            {
-                "sample_accession": "bio-b",
-                "organism_part": "liver",
-                "pooled_sample": "not pooled",
-            },
-            {
-                "sample_accession": "gis",
-                "organism_part": "not available",
-                "pooled_sample": "SN=A_LUNG,B_LIVER",
-            },
-        ],
+    _write_tmt_samples(tmp_path)
+    _write_tmt_features(
+        tmp_path, [("PEPTIDEK", "run-1", [("1", 10.0), ("2", 20.0), ("3", 5.0)])]
     )
-    pd.DataFrame(
-        [
-            {
-                "anchor_protein": "P1",
-                "pg_accessions": ["P1"],
-                "run_file_name": "run-1",
-                "intensities": [
-                    {"label": "1", "intensity": 10.0},
-                    {"label": "2", "intensity": 20.0},
-                    {"label": "3", "intensity": 5.0},
-                ],
-                "is_decoy": False,
-            }
-        ]
-    ).to_parquet(tmp_path / "qpx_output" / "TEST.feature.parquet", index=False)
-    run_map = pd.DataFrame(
-        [
-            {
-                "run_file_name": "run-1",
-                "tmt_label": "TMT126",
-                "channel_index": "1",
-                "sample_accession": "bio-a",
-            },
-            {
-                "run_file_name": "run-1",
-                "tmt_label": "TMT127N",
-                "channel_index": "2",
-                "sample_accession": "bio-b",
-            },
-            {
-                "run_file_name": "run-1",
-                "tmt_label": "TMT131",
-                "channel_index": "3",
-                "sample_accession": "gis",
-            },
-        ]
-    )
-
-    result = aggregate_tmt_with_duckdb(
+    result = _aggregate_tmt(
         tmp_path,
-        "TEST",
-        None,
-        run_map,
+        {"run-1": [("TMT126", "bio-a"), ("TMT127N", "bio-b"), ("TMT131", "gis")]},
         n_jobs=24,
     ).set_index("sample_accession")
 
@@ -146,12 +198,14 @@ def test_canonical_numeric_tmt_labels_win_over_positional_aliases():
                 "tmt_label": "2",
                 "channel_index": "1",
                 "sample_accession": "bio-a",
+                "role": "sample",
             },
             {
                 "run_file_name": "run-1",
                 "tmt_label": "1",
                 "channel_index": "2",
                 "sample_accession": "bio-b",
+                "role": "sample",
             },
         ]
     )
@@ -165,90 +219,324 @@ def test_canonical_numeric_tmt_labels_win_over_positional_aliases():
 
 def test_duckdb_tmt_normalizes_each_run_by_its_reference_channel(tmp_path):
     """Streaming aggregation divides by the GIS channel of the same run."""
-    _write_samples(
+    _write_tmt_samples(tmp_path)
+    _write_tmt_features(
         tmp_path,
         [
-            {
-                "sample_accession": "bio-a",
-                "organism_part": "lung",
-                "pooled_sample": "not pooled",
-            },
-            {
-                "sample_accession": "bio-b",
-                "organism_part": "liver",
-                "pooled_sample": "not pooled",
-            },
-            {
-                "sample_accession": "gis",
-                "organism_part": "not available",
-                "pooled_sample": "SN=A_LUNG,B_LIVER",
-            },
+            (
+                "PEPTIDEK",
+                "run-1",
+                [("TMT126", 10.0), ("TMT127N", 20.0), ("TMT131", 5.0)],
+            ),
+            (
+                "PEPTIDEK",
+                "run-2",
+                [("TMT126", 30.0), ("TMT127N", 40.0), ("TMT131", 10.0)],
+            ),
         ],
     )
-    feature_rows = [
-        {
-            "anchor_protein": "P1",
-            "pg_accessions": ["P1"],
-            "run_file_name": "run-1",
-            "intensities": [
-                {"label": "TMT126", "intensity": 10.0},
-                {"label": "TMT127N", "intensity": 20.0},
-                {"label": "TMT131", "intensity": 5.0},
-            ],
-            "is_decoy": False,
-        },
-        {
-            "anchor_protein": "P1",
-            "pg_accessions": ["P1"],
-            "run_file_name": "run-2",
-            "intensities": [
-                {"label": "TMT126", "intensity": 30.0},
-                {"label": "TMT127N", "intensity": 40.0},
-                {"label": "TMT131", "intensity": 10.0},
-            ],
-            "is_decoy": False,
-        },
-    ]
-    pd.DataFrame(feature_rows).to_parquet(
-        tmp_path / "qpx_output" / "TEST.feature.parquet",
-        index=False,
-    )
-    run_map = pd.DataFrame(
-        [
-            {
-                "run_file_name": run_name,
-                "tmt_label": label,
-                "channel_index": str(channel_index),
-                "sample_accession": sample,
-            }
-            for run_name in ("run-1", "run-2")
-            for channel_index, (label, sample) in enumerate(
-                (
-                    ("TMT126", "bio-a"),
-                    ("TMT127N", "bio-b"),
-                    ("TMT131", "gis"),
-                ),
-                start=1,
-            )
-        ]
-    )
-    streamed = aggregate_tmt_with_duckdb(
-        tmp_path,
-        "TEST",
-        None,
-        run_map,
-        n_jobs=24,
+    channels = [("TMT126", "bio-a"), ("TMT127N", "bio-b"), ("TMT131", "gis")]
+    streamed = _aggregate_tmt(
+        tmp_path, {"run-1": channels, "run-2": channels}, n_jobs=24
     ).sort_values(["protein", "sample_accession"], ignore_index=True)
-    # Each run divides by its own reference channel, then the runs add up.
+    # Each run divides by its own reference channel; the peptide's two
+    # features give the median of their log ratios.
     expected = pd.DataFrame(
         {
             "protein": ["P1", "P1"],
             "sample_accession": ["bio-a", "bio-b"],
-            "intensity": [10.0 / 5.0 + 30.0 / 10.0, 20.0 / 5.0 + 40.0 / 10.0],
+            "intensity": [(10.0 / 5.0 * 30.0 / 10.0) ** 0.5, 20.0 / 5.0],
         }
     )
 
     pd.testing.assert_frame_equal(streamed, expected)
+
+
+def test_gis_value_does_not_grow_with_detected_peptides(tmp_path):
+    """A sample with more detected peptides keeps its per-feature GIS ratio."""
+    _write_tmt_samples(tmp_path, references=("gis-1", "gis-2"))
+    # run-2 detects two peptides and averages its two reference channels.
+    _write_tmt_features(
+        tmp_path,
+        [
+            ("PEPTIDEK", "run-1", [("TMT126", 20.0), ("TMT131", 10.0)]),
+            (
+                "PEPTIDEK",
+                "run-2",
+                [("TMT126", 20.0), ("TMT130C", 8.0), ("TMT131", 12.0)],
+            ),
+            (
+                "ANOTHERK",
+                "run-2",
+                [("TMT126", 40.0), ("TMT130C", 16.0), ("TMT131", 24.0)],
+            ),
+        ],
+    )
+    result = _aggregate_tmt(
+        tmp_path,
+        {
+            "run-1": [("TMT126", "bio-a"), ("TMT131", "gis-1")],
+            "run-2": [("TMT126", "bio-b"), ("TMT130C", "gis-1"), ("TMT131", "gis-2")],
+        },
+    ).set_index("sample_accession")
+
+    assert result.loc["bio-a", "intensity"] == 2.0
+    assert result.loc["bio-b", "intensity"] == 2.0
+
+
+def test_gis_value_is_the_median_over_peptides_of_peptide_medians(tmp_path):
+    """Features are summarised per peptide before the median over peptides."""
+    _write_tmt_samples(tmp_path)
+    # PEPTIDEK has three features at ratio 1 and ANOTHERK one at ratio 16. The
+    # peptide log2 medians 0 and 4 give 2**2; a median over the four features
+    # would give 2**0.
+    runs = ("run-1", "run-2", "run-3")
+    _write_tmt_features(
+        tmp_path,
+        [
+            *(("PEPTIDEK", run, [("TMT126", 10.0), ("TMT131", 10.0)]) for run in runs),
+            ("ANOTHERK", "run-1", [("TMT126", 160.0), ("TMT131", 10.0)]),
+        ],
+    )
+    result = _aggregate_tmt(
+        tmp_path, {run: [("TMT126", "bio-a"), ("TMT131", "gis")] for run in runs}
+    ).set_index("sample_accession")
+
+    assert result.loc["bio-a", "intensity"] == 4.0
+
+
+@pytest.mark.parametrize("pooled", ["not pooled", None])
+def test_tmt_without_reference_metadata_sums_the_sample_channels(tmp_path, pooled):
+    """No channel stands in for a reference, and a carrier channel stays out."""
+    channels = [
+        ("TMT126", "bio-a", "study sample"),
+        ("TMT127N", "bio-b", "study sample"),
+        ("TMT131", "bio-c", "study sample"),
+        ("TMT134N", "boost", "carrier"),
+    ]
+    samples = [
+        {"sample_accession": name, "organism_part": "lung", "sample_type": kind}
+        for _, name, kind in channels
+    ]
+    if pooled is not None:
+        samples = [{**sample, "pooled_sample": pooled} for sample in samples]
+    _write_samples(tmp_path, samples)
+    labels = [label for label, _, _ in channels]
+    _write_tmt_features(
+        tmp_path,
+        [
+            ("PEPTIDEK", "run-1", list(zip(labels, (10.0, 20.0, 10.0, 99.0)))),
+            ("SAMPLEK", "run-1", list(zip(labels, (20.0, 80.0, 20.0, 99.0)))),
+        ],
+    )
+
+    result = _aggregate_tmt(
+        tmp_path, {"run-1": [(label, name) for label, name, _ in channels]}
+    )
+
+    values = dict(zip(result["sample_accession"], result["intensity"]))
+    assert values == {"bio-a": 30.0, "bio-b": 100.0, "bio-c": 30.0}
+
+
+def test_pools_are_the_samples_of_a_run_without_other_samples(tmp_path):
+    """Pooled study samples alone in a run are its samples, not its references."""
+    _write_samples(
+        tmp_path,
+        [
+            {
+                "sample_accession": "pool-a",
+                "organism_part": "lung",
+                "pooled_sample": "pooled",
+            },
+            {
+                "sample_accession": "pool-b",
+                "organism_part": "liver",
+                "pooled_sample": "SN=x,y",
+            },
+        ],
+    )
+    _write_tmt_features(
+        tmp_path, [("PEPTIDEK", "run-1", [("TMT126", 10.0), ("TMT127N", 30.0)])]
+    )
+
+    result = _aggregate_tmt(
+        tmp_path, {"run-1": [("TMT126", "pool-a"), ("TMT127N", "pool-b")]}
+    )
+
+    assert dict(zip(result["sample_accession"], result["intensity"])) == {
+        "pool-a": 10.0,
+        "pool-b": 30.0,
+    }
+
+
+def test_declared_channel_roles_pick_the_reference_and_drop_carrier_and_empty(
+    tmp_path,
+):
+    """A run's declared reference divides; declared or typed carrier and empty channels drop."""
+    _write_samples(
+        tmp_path,
+        [
+            {"sample_accession": "bio-a", "organism_part": "lung"},
+            {"sample_accession": "ref", "organism_part": "lung"},
+            {"sample_accession": "boost", "organism_part": "lung"},
+            {
+                "sample_accession": "blank",
+                "organism_part": "lung",
+                "sample_type": "empty",
+            },
+        ],
+    )
+    _write_tmt_features(
+        tmp_path,
+        [
+            (
+                "PEPTIDEK",
+                "run-1",
+                [
+                    ("TMT126", 90.0),
+                    ("TMT127N", 10.0),
+                    ("TMT128N", 40.0),
+                    ("TMT129N", 7.0),
+                ],
+            )
+        ],
+    )
+
+    result = _aggregate_tmt(
+        tmp_path,
+        {
+            "run-1": [
+                ("TMT126", "boost", "carrier"),
+                ("TMT127N", "ref", "reference"),
+                ("TMT128N", "bio-a", "sample"),
+                ("TMT129N", "blank", "sample"),
+            ]
+        },
+    )
+
+    assert dict(zip(result["sample_accession"], result["intensity"])) == {"bio-a": 4.0}
+
+
+def test_runs_without_a_reference_are_left_out_with_a_warning(tmp_path, caplog):
+    """Ratios and raw sums do not mix; samples only in runs without a reference drop."""
+    _write_tmt_samples(tmp_path, references=("gis", "pool"))
+    _write_tmt_features(
+        tmp_path,
+        [
+            ("PEPTIDEK", "run-1", [("TMT126", 20.0), ("TMT131", 10.0)]),
+            ("PEPTIDEK", "run-2", [("TMT126", 30.0), ("TMT127N", 50.0)]),
+        ],
+    )
+
+    # gis is the reference of run-1 and, with only pools in run-2, a sample
+    # there; run-2 has no reference, so gis and pool are lost as samples.
+    result = _aggregate_tmt(
+        tmp_path,
+        {
+            "run-1": [("TMT126", "bio-a"), ("TMT131", "gis")],
+            "run-2": [("TMT126", "gis"), ("TMT127N", "pool")],
+        },
+    )
+
+    assert dict(zip(result["sample_accession"], result["intensity"])) == {"bio-a": 2.0}
+    assert "1 of 2 runs have no reference channel" in caplog.text
+    assert "2 samples are only in them: gis, pool" in caplog.text
+
+
+def test_load_dataset_takes_batches_from_runs_measuring_samples(tmp_path):
+    """A pool beside a declared reference is a sample, batched by its own run."""
+    _write_samples(
+        tmp_path,
+        [
+            {
+                "sample_accession": "pool",
+                "organism_part": "lung",
+                "pooled_sample": "pooled",
+            },
+            {"sample_accession": "bio", "organism_part": "liver"},
+            {"sample_accession": "ref", "organism_part": "not available"},
+        ],
+    )
+    pd.DataFrame(
+        [
+            {
+                "run_file_name": run,
+                "samples": [
+                    {"label": label, "sample_accession": sample, "channel_role": role}
+                    for label, sample, role in channels
+                ],
+            }
+            for run, channels in (
+                ("run-1", [("TMT126", "pool", None), ("TMT127N", "bio", None)]),
+                ("run-2", [("TMT126", "pool", None), ("TMT127N", "ref", "reference")]),
+            )
+        ]
+    ).to_parquet(tmp_path / "qpx_output" / "TEST.run.parquet", index=False)
+    _write_tmt_features(
+        tmp_path,
+        [
+            ("PEPTIDEK", "run-1", [("TMT126", 10.0), ("TMT127N", 20.0)]),
+            ("PEPTIDEK", "run-2", [("TMT126", 30.0), ("TMT127N", 10.0)]),
+        ],
+    )
+
+    matrix, metadata = load_dataset(tmp_path, "TEST")
+
+    assert matrix.loc["P1"].to_dict() == {"bio": 2.0, "pool": 3.0}
+    assert metadata["batch"].to_dict() == {"bio": "run-1", "pool": "run-2"}
+
+
+def test_left_out_channel_does_not_free_its_numeric_label(tmp_path):
+    """A positional alias cannot take the numeric label of a channel left out."""
+    _write_samples(
+        tmp_path,
+        [
+            {"sample_accession": "bio-a", "organism_part": "lung"},
+            {"sample_accession": "boost", "organism_part": "lung"},
+        ],
+    )
+    _write_tmt_features(tmp_path, [("PEPTIDEK", "run-1", [("1", 50.0), ("2", 10.0)])])
+
+    result = _aggregate_tmt(
+        tmp_path, {"run-1": [("2", "bio-a"), ("1", "boost", "carrier")]}
+    )
+
+    assert dict(zip(result["sample_accession"], result["intensity"])) == {"bio-a": 10.0}
+
+
+def test_features_without_a_protein_group_are_skipped(tmp_path):
+    """A feature with no protein group enters neither values nor annotations."""
+    path = tmp_path / "ungrouped.parquet"
+    pq.write_table(
+        pa.Table.from_pylist(
+            [
+                {
+                    "pg_accessions": ["P1"],
+                    "anchor_protein": "P1",
+                    "run_file_name": "run1",
+                    "is_decoy": False,
+                    "intensities": [{"label": "LFQ", "intensity": 10.0}],
+                },
+                {
+                    "pg_accessions": None,
+                    "anchor_protein": None,
+                    "run_file_name": "run1",
+                    "is_decoy": False,
+                    "intensities": [{"label": "LFQ", "intensity": 5.0}],
+                },
+            ]
+        ),
+        path,
+    )
+    result = loader._execute_aggregation(
+        path,
+        pd.DataFrame({"run_file_name": ["run1"], "sample_accession": ["S1"]}),
+        1,
+        loader._LFQ_AGGREGATION_QUERY,
+    )
+
+    assert result["protein"].tolist() == ["P1"]
+    assert result.attrs["anchor_protein"] == {"P1": "P1"}
 
 
 @pytest.mark.parametrize("legacy", [False, True])

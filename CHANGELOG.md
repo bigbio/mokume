@@ -125,6 +125,27 @@ removed (see Removed).
   another stored order form one group, named by the smallest observed order.
   TissueMap uses the group instead of `anchor_protein` and keeps
   `anchor_protein` as an annotation column.
+- TissueMap builds the value of a TMT sample with a reference (GIS) channel
+  from per-feature ratios: each feature's sample intensity is divided by the
+  mean of the same feature's reference channels, and the median log ratio over
+  a peptide's features, then over a protein's peptides, gives the protein
+  value as a ratio to the reference. It summed the ratios over all features
+  of the protein before, so a sample whose plex detected more peptides of a
+  protein got a larger value.
+- TissueMap takes the reference channels of a TMT dataset from the QPX
+  metadata alone: a run's `channel_role`, the sample types `reference` and
+  `bridge`, a source name with the word reference or bridge and an organism
+  part that names a reference, pool or bridge. A sample that `pooled_sample`
+  describes as a pool is a reference in a run that also measures other
+  samples; it was one in any run before, so a dataset of pooled study samples
+  had no sample left. When the metadata named no reference, TissueMap took the
+  TMT126 and TMT131 channels before, which in most such datasets are study
+  samples; it sums the reporter intensities of such a dataset now. Channels
+  declared carrier or empty, and channels not declared a reference whose
+  sample type is carrier or empty, enter neither the ratios nor the sums. When
+  only some runs have a reference, a warning counts the samples measured only
+  in the runs left out and names up to five; these runs were dropped without
+  notice before.
 - `features2proteins` uses the `ratio` and `abd` values as the log2 values they
   are in differential expression and imputation, instead of taking their log2
   again, and keeps zero and negative values as measurements, also in the

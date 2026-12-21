@@ -22,10 +22,21 @@ from mokume.io._qpx import measured_intensity_clause
 
 logger = logging.getLogger(__name__)
 
-# Patterns that identify GIS / reference / pool channels in organism_part
+# Patterns that identify GIS, reference, bridge and pool channels in organism_part
 _GIS_PATTERNS = re.compile(
-    r"global\s*internal\s*standard|reference|pool", re.IGNORECASE
+    r"global\s*internal\s*standard|reference|pool|bridge", re.IGNORECASE
 )
+
+_REFERENCE_SAMPLE_TYPES = frozenset({"reference", "bridge"})
+
+# The word in a source name such as "reference-pool" or "pooled_reference_1";
+# "pool" alone also names pools of study samples.
+_REFERENCE_NAME_PATTERN = re.compile(
+    r"(?<![a-z0-9])(?:reference|bridge)(?![a-z0-9])", re.IGNORECASE
+)
+
+# Channels that hold no tissue sample: neither a reference nor a matrix column.
+_NON_SAMPLE_ROLES = frozenset({"carrier", "empty"})
 
 _NON_REFERENCE_POOLED_VALUES = frozenset(
     {
@@ -179,47 +190,43 @@ def build_run_to_sample_map(ds_dir: Path, ds_id: str) -> pd.DataFrame:
                     "sample_accession": s["sample_accession"],
                     "tmt_label": label,
                     "channel_index": str(channel_index),
+                    "channel_role": s.get("channel_role"),
                     "batch": r["run_file_name"],
                 }
             )
     return pd.DataFrame(rows)
 
 
-def _detect_gis_accessions(
-    ds_dir: Path,
-    ds_id: str,
-) -> set[str]:
-    """Auto-detect GIS / reference sample accessions from sample.parquet.
+def _sample_roles(ds_dir: Path, ds_id: str) -> pd.Series:
+    """Return the role of each sample accession from QPX sample metadata.
 
-    Flags samples whose ``organism_part`` matches a known GIS pattern or whose
-    QPX ``pooled_sample`` metadata describes a real pool.  ``not pooled`` and
-    other SDRF sentinel values are explicitly excluded.
-
-    Returns the set of ``sample_accession`` strings that are GIS channels.
+    ``excluded`` marks a carrier or empty sample type. ``reference`` marks a
+    reference or bridge sample type or source name, or an organism part that
+    names a reference, pool or bridge. ``pooled`` marks a sample that only its
+    ``pooled_sample`` describes as a pool (``not pooled`` and other SDRF
+    sentinel values do not); its run decides whether it is a reference. Other
+    samples are ``sample``.
     """
     smp = pq.read_table(ds_dir / "qpx_output" / f"{ds_id}.sample.parquet").to_pandas()
-    if "sample_accession" not in smp.columns:
-        return set()
 
-    gis_mask = pd.Series(False, index=smp.index)
-    if "organism_part" in smp.columns:
-        organism_part = smp["organism_part"].fillna("").astype(str)
-        gis_mask |= organism_part.str.contains(_GIS_PATTERNS)
+    def text(column: str) -> pd.Series:
+        if column not in smp.columns:
+            return pd.Series("", index=smp.index)
+        return smp[column].fillna("").astype(str).str.strip().str.lower()
 
-    if "pooled_sample" in smp.columns:
-        pooled_sample = (
-            smp["pooled_sample"].fillna("").astype(str).str.strip().str.lower()
-        )
-        gis_mask |= ~pooled_sample.isin(_NON_REFERENCE_POOLED_VALUES)
-
-    gis_accessions = set(smp.loc[gis_mask, "sample_accession"])
-    if gis_accessions:
-        logger.info(
-            "[%s] GIS auto-detect: %d reference accessions found",
-            ds_id,
-            len(gis_accessions),
-        )
-    return gis_accessions
+    sample_type = text("sample_type")
+    reference = (
+        sample_type.isin(_REFERENCE_SAMPLE_TYPES)
+        | smp["sample_accession"].astype(str).str.contains(_REFERENCE_NAME_PATTERN)
+        | text("organism_part").str.contains(_GIS_PATTERNS)
+    )
+    pooled = ~text("pooled_sample").isin(_NON_REFERENCE_POOLED_VALUES)
+    roles = np.select(
+        [sample_type.isin(_NON_SAMPLE_ROLES), reference, pooled],
+        ["excluded", "reference", "pooled"],
+        default="sample",
+    )
+    return pd.Series(roles, index=smp["sample_accession"])
 
 
 def _labels_indicate_tmt(labels: pd.Series) -> bool:
@@ -238,11 +245,11 @@ def _tmt_label_aliases(run_map: pd.DataFrame) -> pd.DataFrame:
     Canonical labels always win when a numeric label already exists, preventing
     positional aliases from duplicating or overriding an explicit QPX mapping.
     """
-    columns = ["run_file_name", "tmt_label", "sample_accession"]
+    columns = ["run_file_name", "tmt_label", "sample_accession", "role"]
     key_columns = ["run_file_name", "tmt_label"]
     canonical = run_map[columns].drop_duplicates().copy()
     positional = (
-        run_map[["run_file_name", "channel_index", "sample_accession"]]
+        run_map[["run_file_name", "channel_index", "sample_accession", "role"]]
         .rename(columns={"channel_index": "tmt_label"})
         .drop_duplicates()
     )
@@ -269,37 +276,51 @@ def _tmt_label_aliases(run_map: pd.DataFrame) -> pd.DataFrame:
     return aliases
 
 
-def _resolve_gis_accessions(
-    ds_dir: Path,
-    ds_id: str,
-    run_map: pd.DataFrame,
-) -> set[str]:
-    """Resolve reference accessions from metadata, with legacy label fallback."""
-    gis_accessions = _detect_gis_accessions(ds_dir, ds_id)
-    if gis_accessions:
-        return gis_accessions
+def _tmt_channel_map(ds_dir: Path, ds_id: str, run_map: pd.DataFrame) -> pd.DataFrame:
+    """Return the run map with each channel's role, keeping runs with a reference.
 
-    # The label fallback is for sample tables that do not say which samples are
-    # pools; one that marks every sample "not pooled" has no reference channel.
-    sample_path = ds_dir / "qpx_output" / f"{ds_id}.sample.parquet"
-    if "pooled_sample" in pq.read_schema(sample_path).names:
-        pooled = pq.read_table(sample_path, columns=["pooled_sample"]).column(0)
-        if all(
-            isinstance(value, str) and value.strip().lower() == "not pooled"
-            for value in pooled.to_pylist()
-        ):
-            return set()
-
-    fallback_labels = {"TMT126", "TMT131"}
-    gis_rows = run_map[run_map["tmt_label"].isin(fallback_labels)]
-    gis_accessions = set(gis_rows["sample_accession"])
-    logger.warning(
-        "[%s] GIS auto-detect found nothing, falling back to labels %s (%d accessions)",
-        ds_id,
-        fallback_labels,
-        len(gis_accessions),
+    A channel the run declares a reference is one, and a declared carrier or
+    empty channel is excluded; other channels take the role of their sample.
+    A pooled sample is the reference of a run that also measures samples; in a
+    run of pools alone, such as pooled study samples, the pools are the samples.
+    When some runs have a reference, the runs without one are left out, as no
+    channel of theirs has a reference to divide by.
+    """
+    declared = run_map["channel_role"].fillna("").astype(str).str.strip().str.lower()
+    sample_role = run_map["sample_accession"].map(_sample_roles(ds_dir, ds_id))
+    run_map = run_map.assign(
+        role=np.select(
+            [declared == "reference", declared.isin(_NON_SAMPLE_ROLES)],
+            ["reference", "excluded"],
+            default=sample_role,
+        )
     )
-    return gis_accessions
+    pooled = run_map["role"] == "pooled"
+    with_samples = run_map["run_file_name"].isin(
+        run_map.loc[run_map["role"] == "sample", "run_file_name"]
+    )
+    run_map.loc[pooled, "role"] = np.where(with_samples[pooled], "reference", "sample")
+    with_reference = run_map["run_file_name"].isin(
+        run_map.loc[run_map["role"] == "reference", "run_file_name"]
+    )
+    if with_reference.any() and not with_reference.all():
+        left_out = run_map[~with_reference]
+        kept = run_map[with_reference]
+        lost = sorted(
+            set(left_out.loc[left_out["role"] == "sample", "sample_accession"])
+            - set(kept.loc[kept["role"] == "sample", "sample_accession"])
+        )
+        logger.warning(
+            "[%s] %d of %d runs have no reference channel and are left out;"
+            " %d samples are only in them: %s",
+            ds_id,
+            left_out["run_file_name"].nunique(),
+            run_map["run_file_name"].nunique(),
+            len(lost),
+            ", ".join(lost[:5]),
+        )
+        run_map = kept
+    return run_map
 
 
 def _execute_aggregation(
@@ -364,25 +385,28 @@ def _aggregate_tmt_with_duckdb(
     parquet_path = ds_dir / "qpx_output" / f"{prefix}.feature.parquet"
     logger.info("[%s] Reading TMT input %s with DuckDB", ds_id, parquet_path.name)
 
-    gis_accessions = _resolve_gis_accessions(ds_dir, ds_id, run_map)
+    # Positional aliases come from the full channel list, so leaving out a
+    # channel afterwards cannot hand its reporter to another sample.
     label_map = _tmt_label_aliases(run_map)
-    label_map["is_gis"] = label_map["sample_accession"].isin(gis_accessions)
+    label_map = label_map[label_map["role"] != "excluded"]
+    label_map = label_map.assign(is_gis=label_map["role"] == "reference")
+    references = label_map.loc[label_map["is_gis"], "sample_accession"].nunique()
 
     workers = max(1, int(n_jobs))
-    if not gis_accessions:
+    if not references:
         logger.warning("[%s] No GIS data found; aggregating raw TMT intensities", ds_id)
     aggregated = _execute_aggregation(
         parquet_path,
         label_map,
         workers,
-        _TMT_GIS_AGGREGATION_QUERY if gis_accessions else _TMT_RAW_AGGREGATION_QUERY,
+        _TMT_GIS_AGGREGATION_QUERY if references else _TMT_RAW_AGGREGATION_QUERY,
     )
 
     if aggregated.empty:
         reason = (
             "no TMT feature has a positive reference (GIS) and sample intensity"
             " in channels of the QPX run/channel metadata"
-            if gis_accessions
+            if references
             else "no TMT intensities matched QPX run/channel metadata"
         )
         raise ValueError(f"{ds_id}: {reason}")
@@ -390,7 +414,7 @@ def _aggregate_tmt_with_duckdb(
         "[%s] TMT aggregation: %d protein/sample values, %d GIS accessions",
         ds_id,
         len(aggregated),
-        len(gis_accessions),
+        references,
     )
     return aggregated
 
@@ -541,19 +565,25 @@ def load_dataset(
         Index = sample_accession, columns = tissue, batch, quant_type.
     """
     run_map = build_run_to_sample_map(ds_dir, ds_id)
-    source = (ds_dir, ds_id, feature_prefix, run_map, options.n_jobs)
     quant_type = "TMT"
-    if is_tmt is True or (
+    tmt = is_tmt is True or (
         is_tmt is None and _labels_indicate_tmt(run_map["tmt_label"])
-    ):
-        merged = _aggregate_tmt_with_duckdb(*source)
-    else:
-        merged = _aggregate_lfq_with_duckdb(*source)
-        if is_tmt is None and _labels_indicate_tmt(merged["tmt_label"]):
-            merged = _aggregate_tmt_with_duckdb(*source)
-        else:
+    )
+    if not tmt:
+        merged = _aggregate_lfq_with_duckdb(
+            ds_dir, ds_id, feature_prefix, run_map, options.n_jobs
+        )
+        tmt = is_tmt is None and _labels_indicate_tmt(merged["tmt_label"])
+        if not tmt:
             quant_type = "LFQ"
             merged = merged.dropna(subset=["sample_accession"])
+    if tmt:
+        run_map = _tmt_channel_map(ds_dir, ds_id, run_map)
+        merged = _aggregate_tmt_with_duckdb(
+            ds_dir, ds_id, feature_prefix, run_map, options.n_jobs
+        )
+        # A sample's batch is a run that measures it as a sample.
+        run_map = run_map[run_map["role"] == "sample"]
 
     mat, tissue_meta = _pivot_and_annotate(merged, ds_dir, ds_id)
     _attach_metadata(tissue_meta, run_map, quant_type, ds_id)

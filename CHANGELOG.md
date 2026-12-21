@@ -69,7 +69,10 @@ removed (see Removed).
   least-squares fit to the median log ratios of the peptide species that each
   sample pair shares. In 0.1.0 `maxlfq` ran DirectLFQ when it was installed and
   otherwise a DirectLFQ-style trace alignment with median aggregation, so results
-  differ between 0.1.0 and 0.2.0 under the same name.
+  differ between 0.1.0 and 0.2.0 under the same name. Each solved group of
+  samples keeps the summed input intensity of its own samples: intensity seen
+  only in a sample left without a valid ratio does not enter a protein's scale,
+  as in MaxQuant output.
 - `features2proteins` defaults the sample normalization of MaxLFQ, `top<N>`,
   `sum` and `median` to `hierarchical`. It keeps `global-median` when
   `--normalization-proteins` is given. The

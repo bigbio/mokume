@@ -39,6 +39,20 @@ _NON_REFERENCE_POOLED_VALUES = frozenset(
     }
 )
 
+# Each feature row keeps its measured, positive reporters.
+_FEATURE_ROWS_VIEW_QUERY = """
+    CREATE TEMP VIEW feature_rows AS
+    SELECT
+        *,
+        array_to_string(list_transform(pg_accessions,
+            lambda x: CASE WHEN len(string_split(x, '|')) = 3
+                THEN string_split(x, '|')[2] ELSE x END), ';') AS protein,
+        list_filter(intensities,
+            lambda reporter: reporter.intensity > 0 AND {measured_clause}) AS reporters
+    FROM feature_input
+    WHERE NOT COALESCE(is_decoy, FALSE)
+"""
+
 # A LATERAL UNNEST materialises the expansion and cannot spill; this form streams.
 _FLAT_VIEW_QUERY = """
     CREATE TEMP VIEW flat_input AS
@@ -48,49 +62,59 @@ _FLAT_VIEW_QUERY = """
         {label_expression} AS tmt_label,
         CAST(reporter.intensity AS DOUBLE) AS intensity
     FROM (
-        SELECT
-            array_to_string(list_transform(pg_accessions,
-                lambda x: CASE WHEN len(string_split(x, '|')) = 3
-                    THEN string_split(x, '|')[2] ELSE x END), ';') AS protein,
-            run_file_name,
-            {imputed_projection}
-            UNNEST(intensities) AS reporter
-        FROM feature_input
-        WHERE NOT COALESCE(is_decoy, FALSE)
+        SELECT protein, run_file_name, UNNEST(reporters) AS reporter
+        FROM feature_rows
     )
-    WHERE reporter.intensity > 0 AND {measured_clause}
 """
 
+# A feature's sample channels are divided by the mean of its own reference
+# channels, so each ratio compares one ion. The median over a peptide's
+# features, then over a protein's peptides, keeps the number of detected
+# peptides out of the protein value.
 _TMT_GIS_AGGREGATION_QUERY = """
-    WITH mapped AS (
-        SELECT
-            flat_input.protein,
-            flat_input.run_file_name,
-            mapping.sample_accession,
-            mapping.is_gis,
-            flat_input.intensity
-        FROM flat_input
-        INNER JOIN sample_map AS mapping
-            USING (run_file_name, tmt_label)
+    WITH gis AS (
+        SELECT run_file_name, list(tmt_label) AS labels
+        FROM sample_map
+        WHERE is_gis
+        GROUP BY run_file_name
     ),
-    gis AS (
+    ratios AS (
         SELECT
             protein,
+            sequence,
             run_file_name,
-            AVG(intensity) AS gis_intensity
-        FROM mapped
-        WHERE is_gis
-        GROUP BY protein, run_file_name
+            reporter.label AS tmt_label,
+            log2(CAST(reporter.intensity AS DOUBLE) / gis_intensity) AS log_ratio
+        FROM (
+            SELECT
+                feature.protein,
+                feature.sequence,
+                feature.run_file_name,
+                list_avg(list_transform(
+                    list_filter(feature.reporters,
+                        lambda r: list_contains(gis.labels, r.label)),
+                    lambda r: CAST(r.intensity AS DOUBLE))) AS gis_intensity,
+                UNNEST(list_filter(feature.reporters,
+                    lambda r: NOT list_contains(gis.labels, r.label))) AS reporter
+            FROM feature_rows AS feature
+            INNER JOIN gis USING (run_file_name)
+        )
+        WHERE gis_intensity > 0
+    ),
+    peptides AS (
+        SELECT
+            ratios.protein,
+            mapping.sample_accession,
+            ratios.sequence,
+            median(ratios.log_ratio) AS log_ratio
+        FROM ratios
+        INNER JOIN sample_map AS mapping
+            USING (run_file_name, tmt_label)
+        GROUP BY ratios.protein, mapping.sample_accession, ratios.sequence
     )
-    SELECT
-        mapped.protein,
-        mapped.sample_accession,
-        SUM(mapped.intensity / gis.gis_intensity) AS intensity
-    FROM mapped
-    INNER JOIN gis USING (protein, run_file_name)
-    WHERE NOT mapped.is_gis
-      AND gis.gis_intensity > 0
-    GROUP BY mapped.protein, mapped.sample_accession
+    SELECT protein, sample_accession, pow(2, median(log_ratio)) AS intensity
+    FROM peptides
+    GROUP BY protein, sample_accession
 """
 
 _TMT_RAW_AGGREGATION_QUERY = """
@@ -285,19 +309,22 @@ def _execute_aggregation(
             pq.read_schema(parquet_path).field("intensities").type.value_type
         )
         con.execute(
+            _FEATURE_ROWS_VIEW_QUERY.format(
+                measured_clause=measured_intensity_clause(columns, "reporter")
+            )
+        )
+        con.execute(
             _FLAT_VIEW_QUERY.format(
                 label_expression="reporter.label"
                 if "label" in intensity_fields.names
-                else "'LFQ'",
-                imputed_projection="imputed_labels,"
-                if "imputed_labels" in columns
-                else "",
-                measured_clause=measured_intensity_clause(columns, "reporter"),
+                else "'LFQ'"
             )
         )
         result = con.execute(query).df()
+        # A feature without a protein group belongs to no matrix row.
         annotations = con.sql(
             "SELECT DISTINCT pg_accessions, anchor_protein FROM feature_input"
+            " WHERE pg_accessions IS NOT NULL"
         ).df()
         annotations["protein"] = protein_group_names(annotations["pg_accessions"])
         result.attrs["anchor_protein"] = (
@@ -318,8 +345,9 @@ def _aggregate_tmt_with_duckdb(
     """Stream TMT reporter intensities into protein/sample aggregates.
 
     DuckDB performs the reporter-channel expansion, run/channel metadata join,
-    per-run GIS normalization, and fraction aggregation without materialising
-    tens of millions of reporter rows in Pandas.
+    per-feature GIS ratios with their peptide and protein medians, and fraction
+    aggregation without materialising tens of millions of reporter rows in
+    Pandas.
     """
     prefix = feature_prefix or ds_id
     parquet_path = ds_dir / "qpx_output" / f"{prefix}.feature.parquet"

@@ -71,7 +71,11 @@ list repeats `--tmt-dataset`.
 The current TissueMap workflow is organized around per-dataset processing:
 
 1. Discover dataset directories from `scan_dir`
-2. Load QPX-derived protein matrices and metadata
+2. Load QPX-derived protein matrices and metadata. In a TMT dataset with a
+   reference (GIS) channel, each feature's sample intensities are divided by
+   the mean of that feature's reference channels; the median log ratio over a
+   peptide's features, then over a protein's peptides, is the protein value, so
+   the number of peptides a plex detects does not change it.
 3. Apply log2 + median normalization
 4. Harmonize tissue labels
 5. Filter proteins with excessive missingness or contaminants

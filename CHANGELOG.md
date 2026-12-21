@@ -122,6 +122,12 @@ removed (see Removed).
   another stored order form one group, named by the smallest observed order.
   TissueMap uses the group instead of `anchor_protein` and keeps
   `anchor_protein` as an annotation column.
+- TissueMap builds the value of a TMT sample with a reference (GIS) channel
+  from per-feature ratios: each feature's sample intensity is divided by the
+  mean of the same feature's reference channels, and the median log ratio over
+  a peptide's features, then over a protein's peptides, gives the protein
+  value. It summed the ratios over all features of the protein before, so a
+  sample whose plex detected more peptides of a protein got a larger value.
 - `features2proteins` uses the `ratio` and `abd` values as the log2 values they
   are in differential expression and imputation, instead of taking their log2
   again, and keeps zero and negative values as measurements, also in the

@@ -23,8 +23,8 @@ pub use msstats::MsstatsReader;
 pub use output_file::PendingOutput;
 pub use output_paths::check_output_paths;
 pub use peptide_parquet::{
-    PeptideParquetRow, PeptideParquetWriter, RawPeptideRow, RawPeptideTable, read_peptide_parquet,
-    read_peptide_parquet_with_species, read_peptide_parquet_with_weights, write_peptide_parquet,
+    PeptideParquetLayout, PeptideParquetRow, PeptideParquetWriter, RawPeptideRowRef,
+    visit_peptide_parquet,
 };
 pub use provenance::reject_isotope_corrected;
 pub use psm::{QpxPsmParquetReader, QpxPsmRecord, flatten_psm_batch};

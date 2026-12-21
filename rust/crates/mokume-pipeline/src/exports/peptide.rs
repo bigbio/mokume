@@ -326,7 +326,7 @@ impl<'a> PeptideExportRow<'a> {
             .map_err(|source| csv_error(path, source))
     }
 
-    fn parquet(&self, value: f64) -> PeptideParquetRow<&'a str> {
+    fn parquet(&self, value: f64) -> PeptideParquetRow<'a> {
         PeptideParquetRow {
             protein_name: self.protein_name,
             peptide_canonical: self.peptide_canonical,

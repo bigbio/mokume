@@ -12,6 +12,7 @@
 //!   * `Run`: `string`,
 //!   * `TechReplicate`: `int64`.
 
+use std::fmt::Write as _;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -47,92 +48,53 @@ const PEPTIDE_WRITE_BATCH_SIZE: usize = 65_536;
 
 /// One row of the peptide intensity matrix to be written to Parquet.
 #[derive(Debug, Clone, PartialEq)]
-pub struct PeptideParquetRow<S = String> {
-    pub protein_name: S,
-    pub peptide_canonical: S,
-    pub sample_id: S,
+pub struct PeptideParquetRow<'a> {
+    pub protein_name: &'a str,
+    pub peptide_canonical: &'a str,
+    pub sample_id: &'a str,
     pub bio_replicate: i32,
-    pub condition: S,
+    pub condition: &'a str,
     /// Run identifier and technical replicate, populated only when the matrix
     /// is aggregated at run level (`aggregation_level == "run"`).
-    pub run: Option<S>,
+    pub run: Option<&'a str>,
     pub tech_replicate: Option<i64>,
     pub norm_intensity: f64,
 }
 
-impl PeptideParquetRow {
-    fn borrowed(&self) -> PeptideParquetRow<&str> {
-        PeptideParquetRow {
-            protein_name: &self.protein_name,
-            peptide_canonical: &self.peptide_canonical,
-            sample_id: &self.sample_id,
-            bio_replicate: self.bio_replicate,
-            condition: &self.condition,
-            run: self.run.as_deref(),
-            tech_replicate: self.tech_replicate,
-            norm_intensity: self.norm_intensity,
-        }
-    }
-}
-
-/// One raw row read from a peptide-matrix parquet, before the `peptides2protein`
-/// intensity filter and condition default are applied. Null cells are `None`.
-/// The caller handles positive intensities and the `"Empty"` condition default
-/// the same way as for CSV input.
-#[derive(Debug, Clone, PartialEq)]
-pub struct RawPeptideRow {
-    pub protein: String,
-    pub sample: String,
-    pub peptide: Option<String>,
-    pub condition: Option<String>,
+/// A parsed row borrowing text from the current Parquet batch.
+pub struct RawPeptideRowRef<'a> {
+    pub protein: &'a str,
+    pub sample: &'a str,
+    pub peptide: Option<&'a str>,
+    pub condition: Option<&'a str>,
     pub intensity: Option<f64>,
-    /// Value of the requested weight column; `None` without one or when null.
     pub weight: Option<f64>,
 }
 
-/// A peptide-matrix parquet parsed into raw rows plus the column-presence flags
-/// the caller needs (whether `Condition` and a peptide-sequence column existed).
-#[derive(Debug, Clone, PartialEq)]
-pub struct RawPeptideTable {
-    pub rows: Vec<RawPeptideRow>,
+/// The optional columns available in a streamed peptide table.
+pub struct PeptideParquetLayout {
     pub has_condition: bool,
     pub has_peptide: bool,
 }
 
-/// Read a peptide-level matrix from a parquet file. Required columns are
-/// `ProteinName`, `SampleID` and `NormIntensity`. The peptide column is
-/// `PeptideCanonical` (preferred) or `PeptideSequence`; `Condition` is optional.
+/// Visit the rows of a peptide-level matrix in file order, retaining only the
+/// current Arrow batch. Required columns are `ProteinName`, `SampleID` and
+/// `NormIntensity`. The peptide column is `PeptideCanonical` (preferred) or
+/// `PeptideSequence`; `Condition` is optional. With `preserve_species`, the
+/// peptide keeps modification and charge when both species columns exist. A
+/// `weight_column`, when given, must exist and is read into the row weight.
 ///
 /// Mokume's writer dictionary-encodes `SampleID` and `Condition`. The reader
 /// accepts `Dictionary(int*, Utf8)` as well as plain `Utf8` and `LargeUtf8`.
 /// Intensities may be `Float32`, `Float64`, `Int32`, `Int64` or numeric strings.
-/// Null cells become `None`.
-pub fn read_peptide_parquet(path: &Path) -> Result<RawPeptideTable> {
-    read_peptide_parquet_impl(path, false, None)
-}
-
-/// Preserve modification and charge when both species columns are available.
-/// Canonical-only matrices retain their supplied peptide identifiers.
-pub fn read_peptide_parquet_with_species(path: &Path) -> Result<RawPeptideTable> {
-    read_peptide_parquet_impl(path, true, None)
-}
-
-/// [`read_peptide_parquet`], or [`read_peptide_parquet_with_species`] when
-/// `preserve_species`, that also reads the numeric `weight_column` (which must
-/// exist) into [`RawPeptideRow::weight`].
-pub fn read_peptide_parquet_with_weights(
+/// Null cells become `None`; the caller filters intensities and defaults the
+/// condition.
+pub fn visit_peptide_parquet(
     path: &Path,
     preserve_species: bool,
     weight_column: Option<&str>,
-) -> Result<RawPeptideTable> {
-    read_peptide_parquet_impl(path, preserve_species, weight_column)
-}
-
-fn read_peptide_parquet_impl(
-    path: &Path,
-    preserve_species: bool,
-    weight_column: Option<&str>,
-) -> Result<RawPeptideTable> {
+    mut visit: impl FnMut(RawPeptideRowRef<'_>) -> Result<()>,
+) -> Result<PeptideParquetLayout> {
     let file = File::open(path).map_err(|source| MokumeError::Io {
         path: path.to_path_buf(),
         source,
@@ -147,13 +109,12 @@ fn read_peptide_parquet_impl(
         .build()
         .map_err(|source| parquet_read_error(path, &source.to_string()))?;
 
-    let mut rows = Vec::new();
+    let mut species_buffer = String::new();
     for batch in reader {
         let batch = batch.map_err(|source| parquet_read_error(path, &source.to_string()))?;
-        columns.append_batch(&batch, &mut rows)?;
+        columns.visit_batch(&batch, &mut species_buffer, &mut visit)?;
     }
-    Ok(RawPeptideTable {
-        rows,
+    Ok(PeptideParquetLayout {
         has_condition: columns.condition.is_some(),
         has_peptide: columns.peptide.is_some(),
     })
@@ -200,17 +161,28 @@ impl<'a> PeptideParquetColumns<'a> {
         })
     }
 
-    fn append_batch(&self, batch: &RecordBatch, rows: &mut Vec<RawPeptideRow>) -> Result<()> {
+    fn visit_batch(
+        &self,
+        batch: &RecordBatch,
+        species_buffer: &mut String,
+        visit: &mut impl FnMut(RawPeptideRowRef<'_>) -> Result<()>,
+    ) -> Result<()> {
         let protein = batch.column(self.protein).as_ref();
         let sample = batch.column(self.sample).as_ref();
         let intensity = batch.column(self.intensity).as_ref();
         let condition = self.condition.map(|index| batch.column(index).as_ref());
 
         for row in 0..batch.num_rows() {
-            rows.push(RawPeptideRow {
+            visit(RawPeptideRowRef {
                 protein: string_value(protein, row, PROTEIN_NAME)?.unwrap_or_default(),
                 sample: string_value(sample, row, SAMPLE_ID)?.unwrap_or_default(),
-                peptide: parquet_peptide_id(batch, row, self.peptide, self.species)?,
+                peptide: parquet_peptide_id(
+                    batch,
+                    row,
+                    self.peptide,
+                    self.species,
+                    species_buffer,
+                )?,
                 condition: match condition {
                     Some(array) => string_value(array, row, CONDITION)?,
                     None => None,
@@ -220,18 +192,19 @@ impl<'a> PeptideParquetColumns<'a> {
                     Some((index, column)) => f64_value(batch.column(index).as_ref(), row, column)?,
                     None => None,
                 },
-            });
+            })?;
         }
         Ok(())
     }
 }
 
-fn parquet_peptide_id(
-    batch: &RecordBatch,
+fn parquet_peptide_id<'a>(
+    batch: &'a RecordBatch,
     row: usize,
     peptide_index: Option<usize>,
     species_indices: Option<(usize, usize)>,
-) -> Result<Option<String>> {
+    buffer: &'a mut String,
+) -> Result<Option<&'a str>> {
     if let Some((sequence, charge)) = species_indices {
         Ok(
             string_value(batch.column(sequence).as_ref(), row, PEPTIDE_SEQUENCE)?
@@ -241,7 +214,11 @@ fn parquet_peptide_id(
                     "PrecursorCharge",
                 )?)
                 .filter(|(_, charge)| charge.is_finite() && *charge > 0.0 && charge.fract() == 0.0)
-                .map(|(sequence, charge)| format!("{sequence}|z{charge}")),
+                .map(|(sequence, charge)| {
+                    buffer.clear();
+                    let _ = write!(buffer, "{sequence}|z{charge}");
+                    buffer.as_str()
+                }),
         )
     } else {
         peptide_index
@@ -270,20 +247,14 @@ fn require_column(schema: &Schema, candidates: &[&str]) -> Result<usize> {
 
 /// Extract a UTF-8 string cell, decoding `Utf8`, `LargeUtf8`, and dictionary
 /// (`Categorical`) encodings. Null cells return `None`.
-fn string_value(array: &dyn Array, row: usize, column: &str) -> Result<Option<String>> {
+fn string_value<'a>(array: &'a dyn Array, row: usize, column: &str) -> Result<Option<&'a str>> {
     if array.is_null(row) {
         return Ok(None);
     }
     match array.data_type() {
-        DataType::Utf8 => Ok(Some(
-            downcast::<StringArray>(array, column)?
-                .value(row)
-                .to_owned(),
-        )),
+        DataType::Utf8 => Ok(Some(downcast::<StringArray>(array, column)?.value(row))),
         DataType::LargeUtf8 => Ok(Some(
-            downcast::<LargeStringArray>(array, column)?
-                .value(row)
-                .to_owned(),
+            downcast::<LargeStringArray>(array, column)?.value(row),
         )),
         DataType::Dictionary(key, value) if value.as_ref() == &DataType::Utf8 => {
             dictionary_string_value(array, row, key.as_ref(), column)
@@ -295,12 +266,12 @@ fn string_value(array: &dyn Array, row: usize, column: &str) -> Result<Option<St
 /// Decode a single value from a `Dictionary(int*, Utf8)` array, dispatching on
 /// the integer key type. This accepts categorical columns written by PyArrow,
 /// which retains the category codes from pandas as dictionary indices.
-fn dictionary_string_value(
-    array: &dyn Array,
+fn dictionary_string_value<'a>(
+    array: &'a dyn Array,
     row: usize,
     key_type: &DataType,
     column: &str,
-) -> Result<Option<String>> {
+) -> Result<Option<&'a str>> {
     match key_type {
         DataType::Int8 => decode_dictionary::<Int8Type>(array, row, column),
         DataType::Int16 => decode_dictionary::<Int16Type>(array, row, column),
@@ -311,7 +282,11 @@ fn dictionary_string_value(
 
 /// Look up `array[row]` in a dictionary array whose keys are `K` and whose values
 /// are a `StringArray`. Returns `None` when the key cell is null.
-fn decode_dictionary<K>(array: &dyn Array, row: usize, column: &str) -> Result<Option<String>>
+fn decode_dictionary<'a, K>(
+    array: &'a dyn Array,
+    row: usize,
+    column: &str,
+) -> Result<Option<&'a str>>
 where
     K: ArrowDictionaryKeyType,
     K::Native: TryInto<usize>,
@@ -331,7 +306,7 @@ where
     let index: usize = key
         .try_into()
         .map_err(|_| invalid_input(format!("dictionary column `{column}` key is out of range")))?;
-    Ok(Some(values.value(index).to_owned()))
+    Ok(Some(values.value(index)))
 }
 
 /// Extract a numeric cell as `f64`, accepting the float/int encodings a peptide
@@ -405,20 +380,6 @@ fn parquet_read_error(path: &Path, message: &str) -> MokumeError {
     invalid_input(format!("failed to read `{}`: {message}", path.display()))
 }
 
-/// Write the peptide intensity matrix to a parquet file. The `run_mode` flag
-/// selects the run-level schema with `Run` and `TechReplicate` columns.
-pub fn write_peptide_parquet(
-    path: &Path,
-    rows: &[PeptideParquetRow],
-    run_mode: bool,
-) -> Result<()> {
-    let mut writer = PeptideParquetWriter::new(path, run_mode)?;
-    for row in rows {
-        writer.push(row.borrowed())?;
-    }
-    writer.finish()
-}
-
 /// Write ordered peptide rows in batches, keeping the previous file until close succeeds.
 pub struct PeptideParquetWriter<'a> {
     writer: ArrowWriter<File>,
@@ -426,7 +387,7 @@ pub struct PeptideParquetWriter<'a> {
     path: PathBuf,
     schema: Arc<Schema>,
     run_mode: bool,
-    rows: Vec<PeptideParquetRow<&'a str>>,
+    rows: Vec<PeptideParquetRow<'a>>,
 }
 
 impl<'a> PeptideParquetWriter<'a> {
@@ -449,7 +410,7 @@ impl<'a> PeptideParquetWriter<'a> {
         })
     }
 
-    pub fn push(&mut self, row: PeptideParquetRow<&'a str>) -> Result<()> {
+    pub fn push(&mut self, row: PeptideParquetRow<'a>) -> Result<()> {
         self.rows.push(row);
         if self.rows.len() == PEPTIDE_WRITE_BATCH_SIZE {
             self.flush_batch()?;
@@ -513,7 +474,7 @@ fn dictionary_array<'a>(values: impl Iterator<Item = &'a str>) -> Result<ArrayRe
 
 fn peptide_batch(
     schema: &Arc<Schema>,
-    rows: &[PeptideParquetRow<&str>],
+    rows: &[PeptideParquetRow<'_>],
     run_mode: bool,
 ) -> Result<RecordBatch> {
     let protein = Arc::new(StringArray::from(
@@ -575,6 +536,55 @@ mod tests {
     type TestError = Box<dyn std::error::Error>;
     type TestResult = std::result::Result<(), TestError>;
 
+    #[derive(Debug, PartialEq)]
+    struct RawPeptideRow {
+        protein: String,
+        sample: String,
+        peptide: Option<String>,
+        condition: Option<String>,
+        intensity: Option<f64>,
+        weight: Option<f64>,
+    }
+
+    #[derive(Debug, PartialEq)]
+    struct RawPeptideTable {
+        rows: Vec<RawPeptideRow>,
+        has_condition: bool,
+        has_peptide: bool,
+    }
+
+    fn read_peptide_parquet_with_weights(
+        path: &Path,
+        preserve_species: bool,
+        weight_column: Option<&str>,
+    ) -> Result<RawPeptideTable> {
+        let mut rows = Vec::new();
+        let layout = visit_peptide_parquet(path, preserve_species, weight_column, |row| {
+            rows.push(RawPeptideRow {
+                protein: row.protein.to_owned(),
+                sample: row.sample.to_owned(),
+                peptide: row.peptide.map(ToOwned::to_owned),
+                condition: row.condition.map(ToOwned::to_owned),
+                intensity: row.intensity,
+                weight: row.weight,
+            });
+            Ok(())
+        })?;
+        Ok(RawPeptideTable {
+            rows,
+            has_condition: layout.has_condition,
+            has_peptide: layout.has_peptide,
+        })
+    }
+
+    fn read_peptide_parquet(path: &Path) -> Result<RawPeptideTable> {
+        read_peptide_parquet_with_weights(path, false, None)
+    }
+
+    fn read_peptide_parquet_with_species(path: &Path) -> Result<RawPeptideTable> {
+        read_peptide_parquet_with_weights(path, true, None)
+    }
+
     fn read_back(path: &Path) -> std::result::Result<RecordBatch, TestError> {
         let file = File::open(path)?;
         let mut reader = ParquetRecordBatchReaderBuilder::try_new(file)?.build()?;
@@ -614,17 +624,18 @@ mod tests {
             .prefix(&format!("mokume_pq_sample_{}_", std::process::id()))
             .tempdir()?;
         let path = dir.path().join("pep.parquet");
-        let rows = vec![PeptideParquetRow {
-            protein_name: "P1".to_owned(),
-            peptide_canonical: "APEPTIDECK".to_owned(),
-            sample_id: "run1".to_owned(),
+        let mut writer = PeptideParquetWriter::new(&path, false)?;
+        writer.push(PeptideParquetRow {
+            protein_name: "P1",
+            peptide_canonical: "APEPTIDECK",
+            sample_id: "run1",
             bio_replicate: 1,
-            condition: "run1".to_owned(),
+            condition: "run1",
             run: None,
             tech_replicate: None,
             norm_intensity: 200.0,
-        }];
-        write_peptide_parquet(&path, &rows, false)?;
+        })?;
+        writer.finish()?;
 
         let batch = read_back(&path)?;
         assert_eq!(
@@ -660,29 +671,28 @@ mod tests {
             .tempdir()?;
         for count in [128_usize, 129, 300] {
             let path = dir.path().join(format!("pep_{count}.parquet"));
-            let rows = (0..count)
-                .map(|index| PeptideParquetRow {
-                    protein_name: "P1".to_owned(),
-                    peptide_canonical: "PEPTIDEK".to_owned(),
-                    sample_id: format!("sample{index}"),
+            let expected_samples = (0..count)
+                .map(|index| format!("sample{index}"))
+                .collect::<Vec<_>>();
+            let expected_conditions = (0..count)
+                .map(|index| format!("condition{index}"))
+                .collect::<Vec<_>>();
+            let mut writer = PeptideParquetWriter::new(&path, false)?;
+            for (sample, condition) in expected_samples.iter().zip(&expected_conditions) {
+                writer.push(PeptideParquetRow {
+                    protein_name: "P1",
+                    peptide_canonical: "PEPTIDEK",
+                    sample_id: sample,
                     bio_replicate: 1,
-                    condition: format!("condition{index}"),
+                    condition,
                     run: None,
                     tech_replicate: None,
                     norm_intensity: 1.0,
-                })
-                .collect::<Vec<_>>();
-            write_peptide_parquet(&path, &rows, false)?;
+                })?;
+            }
+            writer.finish()?;
 
             let batch = read_back(&path)?;
-            let expected_samples = rows
-                .iter()
-                .map(|row| row.sample_id.clone())
-                .collect::<Vec<_>>();
-            let expected_conditions = rows
-                .iter()
-                .map(|row| row.condition.clone())
-                .collect::<Vec<_>>();
             assert_eq!(dictionary_strings(batch.column(2))?, expected_samples);
             assert_eq!(dictionary_strings(batch.column(4))?, expected_conditions);
             assert_eq!(read_peptide_parquet(&path)?.rows.len(), count);
@@ -737,17 +747,18 @@ mod tests {
             .prefix(&format!("mokume_pq_run_{}_", std::process::id()))
             .tempdir()?;
         let path = dir.path().join("pep_run.parquet");
-        let rows = vec![PeptideParquetRow {
-            protein_name: "P1".to_owned(),
-            peptide_canonical: "PEPTIDEAK".to_owned(),
-            sample_id: "run2".to_owned(),
+        let mut writer = PeptideParquetWriter::new(&path, true)?;
+        writer.push(PeptideParquetRow {
+            protein_name: "P1",
+            peptide_canonical: "PEPTIDEAK",
+            sample_id: "run2",
             bio_replicate: 1,
-            condition: "run2".to_owned(),
-            run: Some("run2".to_owned()),
+            condition: "run2",
+            run: Some("run2"),
             tech_replicate: Some(1),
             norm_intensity: 300.0,
-        }];
-        write_peptide_parquet(&path, &rows, true)?;
+        })?;
+        writer.finish()?;
 
         let batch = read_back(&path)?;
         assert_eq!(
@@ -769,35 +780,43 @@ mod tests {
         Ok(())
     }
 
+    fn write_sample_round_trip_fixture(path: &Path) -> TestResult {
+        let mut writer = PeptideParquetWriter::new(path, false)?;
+        for row in [
+            PeptideParquetRow {
+                protein_name: "P1",
+                peptide_canonical: "APEPTIDECK",
+                sample_id: "S1",
+                bio_replicate: 1,
+                condition: "A",
+                run: None,
+                tech_replicate: None,
+                norm_intensity: 200.0,
+            },
+            PeptideParquetRow {
+                protein_name: "P2",
+                peptide_canonical: "ALYAAEK",
+                sample_id: "S2",
+                bio_replicate: 2,
+                condition: "B",
+                run: None,
+                tech_replicate: None,
+                norm_intensity: 50.0,
+            },
+        ] {
+            writer.push(row)?;
+        }
+        writer.finish()?;
+        Ok(())
+    }
+
     #[test]
     fn read_peptide_parquet_round_trips_sample_mode() -> TestResult {
         let dir = tempfile::Builder::new()
             .prefix(&format!("mokume_pq_read_{}_", std::process::id()))
             .tempdir()?;
         let path = dir.path().join("read_sample.parquet");
-        let rows = vec![
-            PeptideParquetRow {
-                protein_name: "P1".to_owned(),
-                peptide_canonical: "APEPTIDECK".to_owned(),
-                sample_id: "S1".to_owned(),
-                bio_replicate: 1,
-                condition: "A".to_owned(),
-                run: None,
-                tech_replicate: None,
-                norm_intensity: 200.0,
-            },
-            PeptideParquetRow {
-                protein_name: "P2".to_owned(),
-                peptide_canonical: "ALYAAEK".to_owned(),
-                sample_id: "S2".to_owned(),
-                bio_replicate: 2,
-                condition: "B".to_owned(),
-                run: None,
-                tech_replicate: None,
-                norm_intensity: 50.0,
-            },
-        ];
-        write_peptide_parquet(&path, &rows, false)?;
+        write_sample_round_trip_fixture(&path)?;
 
         let table = read_peptide_parquet(&path)?;
         assert_eq!(read_peptide_parquet_with_species(&path)?, table);
@@ -833,17 +852,18 @@ mod tests {
             .prefix(&format!("mokume_pq_read_run_{}_", std::process::id()))
             .tempdir()?;
         let path = dir.path().join("read_run.parquet");
-        let rows = vec![PeptideParquetRow {
-            protein_name: "P1".to_owned(),
-            peptide_canonical: "PEPTIDEAK".to_owned(),
-            sample_id: "S1".to_owned(),
+        let mut writer = PeptideParquetWriter::new(&path, true)?;
+        writer.push(PeptideParquetRow {
+            protein_name: "P1",
+            peptide_canonical: "PEPTIDEAK",
+            sample_id: "S1",
             bio_replicate: 1,
-            condition: "A".to_owned(),
-            run: Some("run2".to_owned()),
+            condition: "A",
+            run: Some("run2"),
             tech_replicate: Some(1),
             norm_intensity: 300.0,
-        }];
-        write_peptide_parquet(&path, &rows, true)?;
+        })?;
+        writer.finish()?;
 
         let table = read_peptide_parquet(&path)?;
         assert!(table.has_condition);

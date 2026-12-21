@@ -11,14 +11,14 @@ use crate::{
 
 /// One observed peptide measurement feeding [`run_lfq_from_peptides`]. Unlike the
 /// piBAQ path the protein comes straight from the input table, not a FASTA digest.
-#[derive(Debug, Clone)]
-pub struct LfqPeptideObservation {
+#[derive(Debug, Clone, Copy)]
+pub struct LfqPeptideObservation<'a> {
     /// Protein accession the peptide belongs to.
-    pub protein: String,
+    pub protein: &'a str,
     /// Canonical peptide sequence, used as the DirectLFQ ion id.
-    pub peptide: String,
+    pub peptide: &'a str,
     /// Sample identifier the measurement belongs to.
-    pub sample: String,
+    pub sample: &'a str,
     /// Intensity for this (protein, peptide, sample) measurement.
     pub intensity: f64,
     /// Relative reliability of the measurement in MaxLFQ pair medians
@@ -43,8 +43,8 @@ pub struct LfqProteinIntensity {
 /// `num_samples_quadratic` is DirectLFQ's global-stage knob (the
 /// directlfq default is 50). `None` retains the configured global pool. Only
 /// intensities `> 0` are returned.
-pub fn run_lfq_from_peptides_with_threads(
-    observations: &[LfqPeptideObservation],
+pub fn run_lfq_from_peptides_with_threads<'a>(
+    observations: impl ExactSizeIterator<Item = LfqPeptideObservation<'a>> + Clone + Send,
     min_nonan: usize,
     num_samples_quadratic: usize,
     threads: Option<usize>,
@@ -60,8 +60,8 @@ pub fn run_lfq_from_peptides_with_threads(
 
 /// Run the same DirectLFQ roll-up in the current Rayon worker pool. Call
 /// [`run_lfq_from_peptides_with_threads`] when the pool size must be explicit.
-pub fn run_lfq_from_peptides(
-    observations: &[LfqPeptideObservation],
+pub fn run_lfq_from_peptides<'a>(
+    observations: impl ExactSizeIterator<Item = LfqPeptideObservation<'a>> + Clone,
     min_nonan: usize,
     num_samples_quadratic: usize,
 ) -> Vec<LfqProteinIntensity> {
@@ -71,8 +71,8 @@ pub fn run_lfq_from_peptides(
     // Keep the DirectLFQ matrix layout independent of input row order. Peptide
     // rows receive their separate lexical sequence rank below.
     let protein_names = observations
-        .iter()
-        .map(|observation| observation.protein.as_str())
+        .clone()
+        .map(|observation| observation.protein)
         .collect::<BTreeSet<_>>();
     for protein in protein_names {
         if proteins.get_or_insert(protein).is_none() {
@@ -80,8 +80,8 @@ pub fn run_lfq_from_peptides(
         }
     }
     let sample_names = observations
-        .iter()
-        .map(|observation| observation.sample.as_str())
+        .clone()
+        .map(|observation| observation.sample)
         .collect::<BTreeSet<_>>();
     for sample in sample_names {
         if samples.get_or_insert(sample).is_none() {
@@ -111,8 +111,8 @@ pub fn run_lfq_from_peptides(
     result
 }
 
-fn directlfq_observation_ions(
-    observations: &[LfqPeptideObservation],
+fn directlfq_observation_ions<'a>(
+    observations: impl ExactSizeIterator<Item = LfqPeptideObservation<'a>>,
     proteins: &StringIdRegistry<ProteinId>,
     samples: &StringIdRegistry<SampleId>,
     peptides: &mut StringIdRegistry<PeptideId>,
@@ -120,9 +120,9 @@ fn directlfq_observation_ions(
     let mut ions = Vec::with_capacity(observations.len());
     for observation in observations {
         let (Some(protein), Some(ion), Some(sample)) = (
-            proteins.get(&observation.protein),
-            peptides.get_or_insert(&observation.peptide),
-            samples.get(&observation.sample),
+            proteins.get(observation.protein),
+            peptides.get_or_insert(observation.peptide),
+            samples.get(observation.sample),
         ) else {
             continue;
         };
@@ -211,11 +211,11 @@ pub struct PibaqDigest {
 
 /// One observed peptide measurement feeding [`run_pibaq_from_peptides`].
 #[derive(Debug, Clone)]
-pub struct PeptideObservation {
+pub struct PeptideObservation<'a> {
     /// Canonical peptide sequence (matched against the FASTA digest).
-    pub peptide: String,
+    pub peptide: &'a str,
     /// Sample identifier the measurement belongs to.
-    pub sample: String,
+    pub sample: &'a str,
     /// Normalized intensity for this (peptide, sample) measurement.
     pub intensity: f64,
 }
@@ -247,8 +247,8 @@ pub struct PibaqProteinRow {
 
 /// Compute piBAQ from a peptide table using a complete theoretical-peptide map
 /// produced by the wheel's runtime pyOpenMS catalog.
-pub fn run_pibaq_from_peptides(
-    observations: &[PeptideObservation],
+pub fn run_pibaq_from_peptides<'a>(
+    observations: impl Iterator<Item = PeptideObservation<'a>>,
     params: &PibaqFromPeptidesParams,
     digest: PibaqDigest,
 ) -> Result<Vec<PibaqProteinRow>> {
@@ -261,8 +261,8 @@ pub fn run_pibaq_from_peptides(
     finalize_pibaq_observations(observations, aggregation)
 }
 
-fn finalize_pibaq_observations(
-    observations: &[PeptideObservation],
+fn finalize_pibaq_observations<'a>(
+    observations: impl Iterator<Item = PeptideObservation<'a>>,
     mut aggregation: PibaqAggregation,
 ) -> Result<Vec<PibaqProteinRow>> {
     let mut samples = StringIdRegistry::<SampleId>::new();
@@ -271,9 +271,9 @@ fn finalize_pibaq_observations(
         if !observation.intensity.is_finite() || observation.intensity <= 0.0 {
             continue;
         }
-        let sample = register_id(&mut samples, &observation.sample, "sample")?;
-        let peptide = register_id(&mut peptides, &observation.peptide, "peptide")?;
-        aggregation.push(sample, peptide, &observation.peptide, observation.intensity);
+        let sample = register_id(&mut samples, observation.sample, "sample")?;
+        let peptide = register_id(&mut peptides, observation.peptide, "peptide")?;
+        aggregation.push(sample, peptide, observation.peptide, observation.intensity);
     }
 
     let mut proteins = StringIdRegistry::<ProteinId>::new();

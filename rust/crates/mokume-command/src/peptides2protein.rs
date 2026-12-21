@@ -434,6 +434,13 @@ fn prepare_pibaq_records(
     organism: Option<&pibaq_extras::Organism>,
 ) -> Result<Vec<pibaq_extras::PibaqExtraRow>> {
     let mut records = pibaq_extras::PibaqExtraRow::lift(rows, conditions);
+    // Rows arrive in hash-map order; sort before the sample totals and ruler
+    // sums so they add up in the same order on every run.
+    records.sort_by(|left, right| {
+        left.protein
+            .cmp(&right.protein)
+            .then_with(|| left.sample.cmp(&right.sample))
+    });
     if args.normalize {
         pibaq_extras::normalize_pibaq(&mut records);
     }
@@ -450,11 +457,6 @@ fn prepare_pibaq_records(
             args.cpc.unwrap_or(200.0),
         );
     }
-    records.sort_by(|left, right| {
-        left.protein
-            .cmp(&right.protein)
-            .then_with(|| left.sample.cmp(&right.sample))
-    });
     Ok(records)
 }
 
@@ -1890,6 +1892,45 @@ P3,THIDPECK,S1,A,900.0\n";
 
         let (headers, rows) = read_table(&output)?;
         assert_ruler_oracle(&headers, &rows)?;
+        Ok(())
+    }
+
+    // piBAQ rows arrive in hash-map order. A sample total of 1e16 and three 1.0
+    // values depends on the order of the additions, so the normalized and ruler
+    // columns would change with the row order if it reached the sums.
+    #[test]
+    fn pibaq_post_processing_does_not_depend_on_row_order() -> TestResult<()> {
+        let row = |protein: &str, intensity: f64| PibaqProteinRow {
+            protein: protein.to_owned(),
+            sample: "S1".to_owned(),
+            norm_intensity: intensity,
+            pibaq: intensity,
+            family_id: protein.to_owned(),
+            evidence_level: "high",
+            family_size: 1,
+            molecular_weight: Some(50_000.0),
+            tpa: Some(intensity / 50_000.0),
+        };
+        let rows = vec![
+            row("P1", 1e16),
+            row("P2", 1.0),
+            row("P3", 1.0),
+            row("P4", 1.0),
+        ];
+        let mut args = base_args(Path::new("peptides.csv"), Path::new("out.tsv"));
+        args.normalize = true;
+        args.ruler = true;
+        let organism = pibaq_extras::resolve_organism("human")?;
+        let conditions = HashMap::new();
+
+        let forward = prepare_pibaq_records(rows.clone(), &conditions, &args, Some(&organism))?;
+        let reversed = prepare_pibaq_records(
+            rows.into_iter().rev().collect(),
+            &conditions,
+            &args,
+            Some(&organism),
+        )?;
+        assert_eq!(format!("{forward:?}"), format!("{reversed:?}"));
         Ok(())
     }
 

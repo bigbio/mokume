@@ -199,11 +199,14 @@ removed (see Removed).
   (default 0.75).
   A modification that a PSM lists without candidates (quantms without onsite,
   andes single placements) is placed only when the SDRF modification
-  parameters leave it no other position on the peptide. By default, each
-  sample's precursor log2 ratios are centred by their median within each
-  plex (`--ratio-normalization none` skips centring). A precursor measured in
-  several plexes takes the median of its plex ratios. A site's ratio is the
-  median of its precursor ratios.
+  parameters of the PSM's data file leave it no other position on the peptide,
+  and not when the PSM's run is not a data file of the SDRF. `Protein N-term`
+  and `Protein C-term` rules allow a peptide terminus only where the peptide
+  starts or ends its anchor protein, the N-terminus also after an initiator
+  methionine. By default, each sample's precursor log2 ratios are centred by
+  their median within each plex (`--ratio-normalization none` skips
+  centring). A precursor measured in several plexes takes the median of its
+  plex ratios. A site's ratio is the median of its precursor ratios.
   The reference and plex options are those of `--quant-method ratio`.
 - `features2proteins --quant-method ratio` accepts `--irs-sdrf-column` with
   `--irs-sdrf-value` to choose the reference channel, so a SILAC run can use

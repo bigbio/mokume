@@ -192,6 +192,10 @@ fn print_summary(summary: &SitesSummary) {
         counts.not_localized
     );
     println!(
+        "    of which in a run that is not an SDRF data file: {}",
+        counts.unknown_run
+    );
+    println!(
         "  protein missing from the FASTA: {}",
         counts.protein_missing
     );

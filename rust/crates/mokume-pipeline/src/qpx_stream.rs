@@ -208,7 +208,7 @@ where
     F: FnMut(QpxFeatureRecord) -> Result<()>,
 {
     let Some(score) = score else {
-        return read_qpx_features(reader, memory, None, consume);
+        return read_qpx_features(reader, memory, None, consume).map(|_| ());
     };
     let mut filter = ScoreFilter {
         score,
@@ -217,22 +217,30 @@ where
         missing: 0,
         missing_transferred: 0,
     };
-    read_qpx_features(reader, memory, Some(score.name.as_str()), &mut |feature| {
-        let Some(value) = feature.selected_score else {
-            filter.record_missing(&feature);
-            return Ok(());
-        };
-        if filter.passes(value)? {
-            consume(feature)?;
-        }
-        Ok(())
-    })?;
+    let scored_rows =
+        read_qpx_features(reader, memory, Some(score.name.as_str()), &mut |feature| {
+            let Some(value) = feature.selected_score else {
+                filter.record_missing(&feature);
+                return Ok(());
+            };
+            if filter.passes(value)? {
+                consume(feature)?;
+            }
+            Ok(())
+        })?;
     filter.log_missing();
     if filter.seen == 0 {
-        return Err(invalid_input(format!(
-            "--filter-score found no non-null values for QPX score `{}`",
-            score.name
-        )));
+        return Err(invalid_input(if scored_rows == 0 {
+            format!(
+                "--filter-score found no non-null values for QPX score `{}`",
+                score.name
+            )
+        } else {
+            format!(
+                "--filter-score found {scored_rows} rows with QPX score `{}`, but none of them has a measured intensity to filter",
+                score.name
+            )
+        }));
     }
     Ok(())
 }
@@ -280,12 +288,14 @@ impl ScoreFilter<'_> {
     }
 }
 
+/// Stream the reader's features into `consume`. Returns how many rows carry a
+/// non-null `score_name` value (0 without a score).
 fn read_qpx_features<F>(
     reader: &mut QpxParquetReader,
     memory: &MemoryPlan,
     score_name: Option<&str>,
     consume: &mut F,
-) -> Result<()>
+) -> Result<usize>
 where
     F: FnMut(QpxFeatureRecord) -> Result<()>,
 {
@@ -301,22 +311,30 @@ fn stream_qpx_features_synchronously<F>(
     memory: &MemoryPlan,
     score_name: Option<&str>,
     consume: &mut F,
-) -> Result<()>
+) -> Result<usize>
 where
     F: FnMut(QpxFeatureRecord) -> Result<()>,
 {
+    let mut scored_rows = 0;
     while let Some(batch) = reader.next_raw_batch() {
-        let batch = batch?;
-        let features = match score_name {
-            Some(name) => mokume_io::flatten_qpx_batch_with_score(&batch, name)?,
-            None => mokume_io::flatten_qpx_batch(&batch)?,
-        };
+        let (features, scored) = flatten_qpx_batch(&batch?, score_name)?;
+        scored_rows += scored;
         for feature in features {
             consume(feature)?;
         }
         memory.check("QPX streaming")?;
     }
-    Ok(())
+    Ok(scored_rows)
+}
+
+fn flatten_qpx_batch(
+    batch: &mokume_io::RecordBatch,
+    score_name: Option<&str>,
+) -> Result<(Vec<QpxFeatureRecord>, usize)> {
+    match score_name {
+        Some(name) => mokume_io::flatten_qpx_batch_with_score(batch, name),
+        None => mokume_io::flatten_qpx_batch(batch).map(|records| (records, 0)),
+    }
 }
 
 fn stream_qpx_features_buffered<F>(
@@ -324,7 +342,7 @@ fn stream_qpx_features_buffered<F>(
     memory: &MemoryPlan,
     score_name: Option<&str>,
     consume: &mut F,
-) -> Result<()>
+) -> Result<usize>
 where
     F: FnMut(QpxFeatureRecord) -> Result<()>,
 {
@@ -333,7 +351,7 @@ where
         memory.channel_capacity(),
     );
 
-    std::thread::scope(|scope| -> Result<()> {
+    std::thread::scope(|scope| -> Result<usize> {
         scope.spawn(move || {
             loop {
                 let mut window: Vec<mokume_io::RecordBatch> = Vec::with_capacity(window_size);
@@ -370,26 +388,25 @@ fn consume_qpx_windows<F>(
     memory: &MemoryPlan,
     score_name: Option<&str>,
     consume: &mut F,
-) -> Result<()>
+) -> Result<usize>
 where
     F: FnMut(QpxFeatureRecord) -> Result<()>,
 {
+    let mut scored_rows = 0;
     for message in receiver {
-        let flattened: Result<Vec<Vec<QpxFeatureRecord>>> = message?
+        let flattened: Result<Vec<(Vec<QpxFeatureRecord>, usize)>> = message?
             .into_par_iter()
-            .map(|batch| match score_name {
-                Some(name) => mokume_io::flatten_qpx_batch_with_score(&batch, name),
-                None => mokume_io::flatten_qpx_batch(&batch),
-            })
+            .map(|batch| flatten_qpx_batch(&batch, score_name))
             .collect();
-        for features in flattened? {
+        for (features, scored) in flattened? {
+            scored_rows += scored;
             for feature in features {
                 consume(feature)?;
             }
             memory.check("QPX streaming")?;
         }
     }
-    Ok(())
+    Ok(scored_rows)
 }
 
 /// Stream input features grouped by source row (all reporter channels of one row).

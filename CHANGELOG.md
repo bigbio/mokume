@@ -61,7 +61,10 @@ removed (see Removed).
 - `--filter-score` logs how many feature rows are discarded for lacking the
   requested score, including transferred rows when their origin is available.
   A null field of a struct `additional_scores` counts as lacking the score,
-  as the QPX fixed struct layout writes it, instead of failing the run.
+  as the QPX fixed struct layout writes it, instead of failing the run. The
+  run fails when no row has a value of the requested score, or when no row
+  with a value has a measured intensity; rows that all fall below the cutoff
+  still give an empty result.
 - `--quant-method maxlfq` runs the MaxLFQ solver (Cox et al., 2014, Eq. 3): a
   least-squares fit to the median log ratios of the peptide species that each
   sample pair shares. In 0.1.0 `maxlfq` ran DirectLFQ when it was installed and
@@ -78,8 +81,8 @@ removed (see Removed).
   with a positive intensity in the sample and in its plex reference; it counted
   every peptide of the protein before. The DEqMS peptide counts of `ratio`
   count the same peptides.
-- `mokume plot de`, `mokume plot pca` and `mokume interactive-report` take
-  `--log2` for a protein matrix that already holds log2 values, as `ratio` and
+- `mokume plot de`, `mokume plot pca`, `mokume plot profile` and
+  `mokume interactive-report` take `--log2` for a protein matrix that already holds log2 values, as `ratio` and
   `abd` write it; they took the log2 of such a matrix again.
 - `mokume tissuemap` exits with status 1 instead of 0 when it finds no dataset
   or a dataset fails, and logs which datasets failed. It still processes the
@@ -171,9 +174,32 @@ removed (see Removed).
   the protein mean, and `mokume tissuemap --impute-method` accepts every kernel
   imputation method. When the kernel cannot run the method on a dataset, as
   `impseq` and `seqknn` cannot without complete proteins, every missing cell
-  takes the protein mean instead of the sample median.
+  takes the protein mean instead of the sample median; other kernel errors
+  fail. The embedding and marker AnnData record the requested and applied
+  methods and how many cells each filled (`uns["embedding_metrics"]
+  ["imputation"]`, `uns["marker_imputation"]`).
 - The `plugin` extra requires `mcp` 2.3 or a later 2.x release, and the plugin
   MCP server runs on the `mcp` 2 API.
+- The `quantify` commands and `correct-batches` write each output file beside
+  its target and move it into place once it is complete, so a failed run
+  leaves an earlier output intact. Before reading the feature data, the
+  `quantify` commands refuse an output path that names an input file or
+  another output, through hard and symbolic links too, and two contrasts whose
+  result files would share a name.
+- Normalization references, the Ratio reference mean, Run-QC run totals and
+  the sample correlation filter add their terms in a fixed order, so repeated
+  runs on the same input give identical output.
+- The peptide Parquet export stores `SampleID` and `Condition` with 32-bit
+  dictionary indices; it failed with more than 128 samples or conditions.
+- Python commands and the Python API read the identifier column of CSV inputs
+  as text, so identifiers such as `001` and `NA` are kept.
+- `mokume plot tsne` reads its input files in name order, projects on
+  min(30, samples - 1, proteins that vary) principal components and embeds
+  with a perplexity of min(30, (samples - 1) / 3) and a fixed seed. It fails
+  with fewer than three samples or two proteins that vary across them.
+- The MCP `inspect_dataset` tool reports how many matrix proteins the peptide
+  count table matches and how many take the default count of one.
+- The `tissuemap` extra requires PyYAML and scikit-learn.
 
 ### Added
 
@@ -188,11 +214,14 @@ removed (see Removed).
   (default 0.75).
   A modification that a PSM lists without candidates (quantms without onsite,
   andes single placements) is placed only when the SDRF modification
-  parameters leave it no other position on the peptide. By default, each
-  sample's precursor log2 ratios are centred by their median within each
-  plex (`--ratio-normalization none` skips centring). A precursor measured in
-  several plexes takes the median of its plex ratios. A site's ratio is the
-  median of its precursor ratios.
+  parameters of the PSM's data file leave it no other position on the peptide,
+  and not when the PSM's run is not a data file of the SDRF. `Protein N-term`
+  and `Protein C-term` rules allow a peptide terminus only where the peptide
+  starts or ends its anchor protein, the N-terminus also after an initiator
+  methionine. By default, each sample's precursor log2 ratios are centred by
+  their median within each plex (`--ratio-normalization none` skips
+  centring). A precursor measured in several plexes takes the median of its
+  plex ratios. A site's ratio is the median of its precursor ratios.
   The reference and plex options are those of `--quant-method ratio`.
 - `features2proteins --quant-method ratio` accepts `--irs-sdrf-column` with
   `--irs-sdrf-value` to choose the reference channel, so a SILAC run can use

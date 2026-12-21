@@ -26,6 +26,7 @@ use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 
 use mokume_core::{MokumeError, Result};
+use mokume_io::PendingOutput;
 use mokume_stats::batch::{ComBatParams, combat_parametric};
 
 use crate::CorrectBatchesArgs;
@@ -307,7 +308,8 @@ fn write_output(
     corrected_column: &str,
     lookup: impl Fn(&LongRow) -> Result<Option<f64>>,
 ) -> Result<()> {
-    let file = File::create(output).map_err(|source| MokumeError::Io {
+    let pending = PendingOutput::new(output)?;
+    let file = File::create(pending.path()).map_err(|source| MokumeError::Io {
         path: output.to_path_buf(),
         source,
     })?;
@@ -337,7 +339,8 @@ fn write_output(
         path: output.to_path_buf(),
         source,
     })?;
-    Ok(())
+    drop(writer);
+    pending.commit()
 }
 
 /// Derive integer batch labels from sample names: the prefix before the first

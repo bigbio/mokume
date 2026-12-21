@@ -22,6 +22,7 @@ use crate::{
 
 pub fn run_features_to_peptides(config: &FeatureToPeptidesConfig) -> Result<()> {
     validate_features_to_peptides_config(config)?;
+    crate::output_paths::check_peptide_paths(config)?;
     let filter_pipeline = active_filter_pipeline(config);
     let named_score = filter_pipeline.and_then(|pipeline| pipeline.peptide.score.as_ref());
 

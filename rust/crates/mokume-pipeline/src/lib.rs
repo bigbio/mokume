@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::fs::{File, create_dir_all, read_to_string};
+use std::fs::{File, read_to_string};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, sync_channel};
@@ -55,6 +55,7 @@ mod from_peptides;
 mod intensity_filters;
 mod irs;
 mod normalization_factors;
+mod output_paths;
 mod peptide_normalization;
 mod pibaq;
 mod plex;
@@ -106,19 +107,6 @@ fn format_float(value: f64) -> String {
     } else {
         String::new()
     }
-}
-
-fn create_parent_dir(path: &Path) -> Result<()> {
-    let Some(parent) = path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-    else {
-        return Ok(());
-    };
-    create_dir_all(parent).map_err(|source| MokumeError::Io {
-        path: parent.to_path_buf(),
-        source,
-    })
 }
 
 fn csv_error(path: &Path, source: csv::Error) -> MokumeError {

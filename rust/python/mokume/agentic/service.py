@@ -46,6 +46,7 @@ from ._service_io import (
     load_peptide_counts as _load_peptide_counts,
     output_path as _output_path,
     parse_contrast as _parse_contrast,
+    peptide_count_matching,
     read_matrix as _read_matrix,
     require_file as _require_file,
     scope_contrast as _scope_contrast,
@@ -186,18 +187,14 @@ class RecommendationService:
             _read_matrix(request.protein_matrix), request.input_scale
         )
         counts = _load_peptide_counts(request.peptide_counts, frame)
-        profile, _, context, _ = self._profile(
-            ProfileInputs(
-                frame,
-                request.sdrf,
-                _parse_dataset_metadata(request.metadata),
-                request.input_scale,
-                counts,
-            ),
-            contrast,
+        metadata = _parse_dataset_metadata(request.metadata)
+        inputs = ProfileInputs(
+            frame, request.sdrf, metadata, request.input_scale, counts
         )
+        profile, _, context, _ = self._profile(inputs, contrast)
         return {
             "profile": profile.to_dict(),
+            "peptide_count_matching": peptide_count_matching(frame, counts),
             "context": context.to_dict(),
             "policy_recommendation": _policy_recommendation(profile, context),
             "ranking_contract": "unranked_without_ground_truth",

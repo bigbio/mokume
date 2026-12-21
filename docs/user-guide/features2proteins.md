@@ -792,11 +792,14 @@ mokume quantify features2proteins \
 
 | Imputation Option | Default | Description |
 |-------------------|---------|-------------|
-| `--impute-method` | none | Select a method and enable imputation; use `zero` for zero filling |
+| `--impute-method` | none | Select an imputation method |
 | `--impute-quantile` | 0.01 | Quantile for MinProb/MinDet |
 | `--impute-tune-sigma` | 1.0 | MinProb/QRILC multiplier of the fitted SD |
 | `--impute-seed` | 42 | Seed of the MinProb/QRILC draws |
 | `--impute-n-neighbors` | 5 | Neighbours for KNN/SeqKNN |
+
+The `zero` method fills missing cells with 0 on the log2 scale. The fill is 1 in
+a linear output matrix and 0 in a matrix already on the log2 scale.
 
 Imputation tuning options are method-scoped: quantile applies to MinDet/MinProb,
 tune sigma and seed to MinProb/QRILC, and neighbour count to KNN/SeqKNN.

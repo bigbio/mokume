@@ -2,6 +2,8 @@ pub mod feature_mapping;
 mod group_specificity;
 pub mod localization;
 pub mod msstats;
+mod output_file;
+mod output_paths;
 pub mod peptide_parquet;
 mod provenance;
 pub mod psm;
@@ -18,6 +20,8 @@ pub use localization::{
     LocalizationCounts, LocalizedSite, ModificationTargets, read_localized_sites,
 };
 pub use msstats::MsstatsReader;
+pub use output_file::PendingOutput;
+pub use output_paths::check_output_paths;
 pub use peptide_parquet::{
     PeptideParquetRow, RawPeptideRow, RawPeptideTable, read_peptide_parquet,
     read_peptide_parquet_with_species, read_peptide_parquet_with_weights, write_peptide_parquet,

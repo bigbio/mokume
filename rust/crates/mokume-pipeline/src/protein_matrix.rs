@@ -197,7 +197,6 @@ impl ProteinMatrix {
                     *current = value;
                 } else {
                     values.push((sample, value));
-                    values.sort_by_key(|(sample, _)| sample.get());
                 }
             }
         }

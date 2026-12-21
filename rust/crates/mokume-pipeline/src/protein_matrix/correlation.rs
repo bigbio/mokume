@@ -1,7 +1,8 @@
 use crate::plex::{condition_by_sample, is_reference_condition};
-use crate::protein_matrix::ProteinMatrix;
+use crate::protein_matrix::{ProteinMatrix, ProteinValues, is_observed};
 use crate::{
-    HashMap, MIN_SAMPLE_CORRELATION_OVERLAP, Result, SampleId, SdrfTable, info, invalid_input,
+    HashMap, MIN_SAMPLE_CORRELATION_OVERLAP, ProteinId, Result, SampleId, SdrfTable, info,
+    invalid_input,
 };
 
 fn pearson_correlation(pairs: &[(f64, f64)]) -> Option<f64> {
@@ -31,6 +32,22 @@ fn pearson_correlation(pairs: &[(f64, f64)]) -> Option<f64> {
         .then(|| (covariance / denominator).clamp(-1.0, 1.0))
         .filter(|correlation| correlation.is_finite())
 }
+
+fn pairwise_correlation(
+    left: &[f64],
+    right: &[f64],
+    pairs: &mut Vec<(f64, f64)>,
+) -> (Option<f64>, usize) {
+    pairs.clear();
+    pairs.extend(
+        left.iter()
+            .copied()
+            .zip(right.iter().copied())
+            .filter(|(x, y)| x.is_finite() && y.is_finite()),
+    );
+    (pearson_correlation(pairs), pairs.len())
+}
+
 impl ProteinMatrix {
     pub(crate) fn sample_columns(&self, drop_empty_samples: bool) -> Vec<(SampleId, &str)> {
         let value_samples = drop_empty_samples.then(|| self.values.sample_ids());
@@ -48,29 +65,73 @@ impl ProteinMatrix {
         samples
     }
 
+    fn correlation_proteins(&self) -> Vec<ProteinId> {
+        // Pearson sums depend on the order of their terms.
+        let mut proteins = self.allowed_proteins.iter().copied().collect::<Vec<_>>();
+        proteins.sort_unstable();
+        proteins
+    }
+
+    fn correlation_columns(
+        &self,
+        proteins: &[ProteinId],
+        samples: &[SampleId],
+        values_are_log2: bool,
+    ) -> Vec<Vec<f64>> {
+        let log2_or_missing = |value: f64| {
+            if !is_observed(value, values_are_log2) {
+                f64::NAN
+            } else if values_are_log2 {
+                value
+            } else {
+                value.log2()
+            }
+        };
+        match &self.values {
+            ProteinValues::Cells(_) => samples
+                .iter()
+                .map(|&sample| {
+                    proteins
+                        .iter()
+                        .map(|&protein| {
+                            self.value(protein, sample)
+                                .map_or(f64::NAN, log2_or_missing)
+                        })
+                        .collect()
+                })
+                .collect(),
+            ProteinValues::Rows(rows) => {
+                let mut columns = vec![vec![f64::NAN; proteins.len()]; samples.len()];
+                let sample_index = samples
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &id)| (id, i))
+                    .collect::<HashMap<_, _>>();
+                for (i, protein) in proteins.iter().enumerate() {
+                    if let Some(row) = rows.get(protein) {
+                        // Match value()'s first entry if a row contains a duplicate sample.
+                        for (sample, value) in row.iter().rev() {
+                            if let Some(&column) = sample_index.get(sample) {
+                                columns[column][i] = log2_or_missing(*value);
+                            }
+                        }
+                    }
+                }
+                columns
+            }
+        }
+    }
+
+    #[cfg(test)]
     pub(crate) fn pairwise_sample_correlation(
         &self,
         left: SampleId,
         right: SampleId,
         values_are_log2: bool,
     ) -> (Option<f64>, usize) {
-        // Pearson sums depend on term order; walk the proteins in id order
-        // rather than HashSet order so every process gets the same value.
-        let mut proteins = self.allowed_proteins.iter().copied().collect::<Vec<_>>();
-        proteins.sort_unstable();
-        let pairs = proteins
-            .into_iter()
-            .filter_map(|protein| {
-                let left = self.value(protein, left)?;
-                let right = self.value(protein, right)?;
-                if values_are_log2 {
-                    return (left.is_finite() && right.is_finite()).then_some((left, right));
-                }
-                (left.is_finite() && left > 0.0 && right.is_finite() && right > 0.0)
-                    .then_some((left.log2(), right.log2()))
-            })
-            .collect::<Vec<_>>();
-        (pearson_correlation(&pairs), pairs.len())
+        let proteins = self.correlation_proteins();
+        let columns = self.correlation_columns(&proteins, &[left, right], values_are_log2);
+        pairwise_correlation(&columns[0], &columns[1], &mut Vec::new())
     }
 
     fn biological_samples_by_condition(
@@ -107,31 +168,6 @@ impl ProteinMatrix {
         Ok(grouped)
     }
 
-    fn mean_sample_correlation(
-        &self,
-        sample: SampleId,
-        name: &str,
-        condition: &str,
-        condition_samples: &[(SampleId, String)],
-        values_are_log2: bool,
-    ) -> Result<f64> {
-        let mut correlations = Vec::with_capacity(condition_samples.len() - 1);
-        for (peer, peer_name) in condition_samples {
-            if sample == *peer {
-                continue;
-            }
-            let (correlation, overlap) =
-                self.pairwise_sample_correlation(sample, *peer, values_are_log2);
-            let correlation = correlation.ok_or_else(|| {
-                invalid_input(format!(
-                    "sample correlation between `{name}` and `{peer_name}` in condition `{condition}` is undefined: {overlap} pairwise-complete usable proteins (minimum {MIN_SAMPLE_CORRELATION_OVERLAP})"
-                ))
-            })?;
-            correlations.push(correlation);
-        }
-        Ok(correlations.iter().sum::<f64>() / correlations.len() as f64)
-    }
-
     pub(crate) fn apply_sample_correlation_filter(
         &mut self,
         sdrf: Option<&SdrfTable>,
@@ -143,44 +179,76 @@ impl ProteinMatrix {
             .ok_or_else(|| invalid_input("sample correlation filtering requires --sdrf option"))?;
         let samples_by_condition =
             self.biological_samples_by_condition(sdrf, drop_empty_samples)?;
-
+        let conditions = samples_by_condition.iter().collect::<Vec<_>>();
+        let samples = conditions
+            .iter()
+            .flat_map(|(_, samples)| samples.iter().map(|(id, _)| *id))
+            .collect::<Vec<_>>();
+        let columns =
+            self.correlation_columns(&self.correlation_proteins(), &samples, values_are_log2);
+        let mut remaining_columns = columns.as_slice();
         let mut excluded = Vec::new();
-        for (condition, condition_samples) in &samples_by_condition {
+        for (condition, condition_samples) in conditions {
             if condition_samples.len() < 2 {
                 return Err(invalid_input(format!(
                     "sample correlation filtering requires at least two samples in condition `{condition}`"
                 )));
             }
-            for (sample, name) in condition_samples {
-                let mean_correlation = self.mean_sample_correlation(
-                    *sample,
-                    name,
-                    condition,
-                    condition_samples,
-                    values_are_log2,
-                )?;
-                info!(
-                    sample = name,
-                    condition,
-                    mean_correlation,
-                    peers = condition_samples.len() - 1,
-                    threshold,
-                    "sample correlation QC"
-                );
-                if mean_correlation < threshold {
-                    excluded.push((*sample, name.clone(), mean_correlation));
-                }
-            }
-        }
-        for (sample, _, _) in &excluded {
-            self.excluded_samples.insert(*sample);
+            let (columns, remaining) = remaining_columns.split_at(condition_samples.len());
+            remaining_columns = remaining;
+            exclude_by_correlation(
+                columns,
+                condition_samples,
+                condition,
+                threshold,
+                &mut excluded,
+            )?;
         }
         info!(
-            evaluated_samples = samples_by_condition.values().map(Vec::len).sum::<usize>(),
+            evaluated_samples = samples.len(),
             excluded_samples = excluded.len(),
             threshold,
             "sample correlation filtering complete"
         );
+        self.excluded_samples.extend(excluded);
         Ok(())
     }
+}
+
+fn exclude_by_correlation(
+    columns: &[Vec<f64>],
+    samples: &[(SampleId, String)],
+    condition: &str,
+    threshold: f64,
+    excluded: &mut Vec<SampleId>,
+) -> Result<()> {
+    let mut pairs = Vec::with_capacity(columns[0].len());
+    let mut sums = vec![-0.0; samples.len()];
+    // Visiting only the upper triangle adds each sample's peers in their original order.
+    for (left, (sample, name)) in samples.iter().enumerate() {
+        for (right, (_, peer_name)) in samples.iter().enumerate().skip(left + 1) {
+            let (correlation, overlap) =
+                pairwise_correlation(&columns[left], &columns[right], &mut pairs);
+            let correlation = correlation.ok_or_else(|| {
+                invalid_input(format!(
+                    "sample correlation between `{name}` and `{peer_name}` in condition `{condition}` is undefined: {overlap} pairwise-complete usable proteins (minimum {MIN_SAMPLE_CORRELATION_OVERLAP})"
+                ))
+            })?;
+            sums[left] += correlation;
+            sums[right] += correlation;
+        }
+        let mean_correlation = sums[left] / (samples.len() - 1) as f64;
+        info!(
+            sample = name,
+            condition,
+            mean_correlation,
+            peers = samples.len() - 1,
+            threshold,
+            "sample correlation QC"
+        );
+        if mean_correlation < threshold {
+            excluded.push(*sample);
+        }
+    }
+    Ok(())
 }

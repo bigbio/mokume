@@ -200,6 +200,10 @@ removed (see Removed).
 - The MCP `inspect_dataset` tool reports how many matrix proteins the peptide
   count table matches and how many take the default count of one.
 - The `tissuemap` extra requires PyYAML and scikit-learn.
+- Repeated piBAQ runs on the same input give identical output, with
+  `--normalize` and the proteomic ruler as well. The peptide intensities of a
+  protein family and the protein values of a sample were summed in hash-map
+  order before, so the results could differ in the last digits.
 
 ### Added
 

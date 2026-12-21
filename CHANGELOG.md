@@ -191,6 +191,9 @@ removed (see Removed).
   runs on the same input give identical output.
 - The peptide Parquet export stores `SampleID` and `Condition` with 32-bit
   dictionary indices; it failed with more than 128 samples or conditions.
+- `peptides2protein --quant-method maxlfq` skips Parquet rows with an empty
+  `PeptideSequence`, as it does for CSV input. Such a row formed a peptide
+  species of its own before.
 - Python commands and the Python API read the identifier column of CSV inputs
   as text, so identifiers such as `001` and `NA` are kept.
 - `mokume plot tsne` reads its input files in name order, projects on

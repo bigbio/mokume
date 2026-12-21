@@ -213,7 +213,12 @@ fn parquet_peptide_id<'a>(
                     row,
                     "PrecursorCharge",
                 )?)
-                .filter(|(_, charge)| charge.is_finite() && *charge > 0.0 && charge.fract() == 0.0)
+                .filter(|(sequence, charge)| {
+                    !sequence.is_empty()
+                        && charge.is_finite()
+                        && *charge > 0.0
+                        && charge.fract() == 0.0
+                })
                 .map(|(sequence, charge)| {
                     buffer.clear();
                     let _ = write!(buffer, "{sequence}|z{charge}");
@@ -897,16 +902,19 @@ mod tests {
         let batch = RecordBatch::try_new(
             Arc::clone(&schema),
             vec![
-                Arc::new(StringArray::from(vec!["P", "P", "P"])) as ArrayRef,
-                Arc::new(StringArray::from(vec!["S1", "S1", "S2"])),
-                Arc::new(Float64Array::from(vec![1.0, 2.0, 3.0])),
-                Arc::new(StringArray::from(vec!["PEPTIDEK", "PEPTIDEK", "PEPTIDEK"])),
+                Arc::new(StringArray::from(vec!["P", "P", "P", "P"])) as ArrayRef,
+                Arc::new(StringArray::from(vec!["S1", "S1", "S2", "S2"])),
+                Arc::new(Float64Array::from(vec![1.0, 2.0, 3.0, 4.0])),
+                Arc::new(StringArray::from(vec![
+                    "PEPTIDEK", "PEPTIDEK", "PEPTIDEK", "PEPTIDEK",
+                ])),
                 Arc::new(StringArray::from(vec![
                     "PEPTIDEK",
                     "PEP[UNIMOD:35]TIDEK",
                     "PEPTIDEK",
+                    "",
                 ])),
-                Arc::new(Int16Array::from(vec![Some(2), Some(3), None])),
+                Arc::new(Int16Array::from(vec![Some(2), Some(3), None, Some(2)])),
             ],
         )?;
         let mut writer = ArrowWriter::try_new(File::create(&path)?, schema, None)?;
@@ -919,6 +927,8 @@ mod tests {
             Some("PEP[UNIMOD:35]TIDEK|z3")
         );
         assert_eq!(species.rows[2].peptide, None);
+        // An empty sequence has no species, as in CSV input.
+        assert_eq!(species.rows[3].peptide, None);
         assert_eq!(
             read_peptide_parquet(&path)?.rows[1].peptide.as_deref(),
             Some("PEPTIDEK")

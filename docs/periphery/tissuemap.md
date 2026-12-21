@@ -73,9 +73,15 @@ The current TissueMap workflow is organized around per-dataset processing:
 1. Discover dataset directories from `scan_dir`
 2. Load QPX-derived protein matrices and metadata. In a TMT dataset with a
    reference (GIS) channel, each feature's sample intensities are divided by
-   the mean of that feature's reference channels; the median log ratio over a
-   peptide's features, then over a protein's peptides, is the protein value, so
-   the number of peptides a plex detects does not change it.
+   the mean of that feature's reference channels. The median log2 ratio over a
+   peptide's features, then over a protein's peptides, gives the protein value,
+   returned as a ratio to the reference for the next step. Unlike a sum, it does
+   not grow with the number of peptides a plex detects.
+   Reference samples are those whose `pooled_sample` describes a pool or whose
+   organism part names a reference or pool. A sample table without that
+   information falls back to the TMT126 and TMT131 channels; one that marks
+   every sample `not pooled` has no reference, and the reporter intensities are
+   summed.
 3. Apply log2 + median normalization
 4. Harmonize tissue labels
 5. Filter proteins with excessive missingness or contaminants

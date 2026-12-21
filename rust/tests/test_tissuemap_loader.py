@@ -249,8 +249,74 @@ def test_gis_value_does_not_grow_with_detected_peptides(tmp_path):
     assert result.loc["bio-b", "intensity"] == 2.0
 
 
+def test_gis_value_is_the_median_over_peptides_of_peptide_medians(tmp_path):
+    """Features are summarised per peptide before the median over peptides."""
+    _write_tmt_samples(tmp_path)
+    # PEPTIDEK has three features at ratio 1 and ANOTHERK one at ratio 16. The
+    # peptide log2 medians 0 and 4 give 2**2; a median over the four features
+    # would give 2**0.
+    runs = ("run-1", "run-2", "run-3")
+    _write_tmt_features(
+        tmp_path,
+        [
+            *(("PEPTIDEK", run, [("TMT126", 10.0), ("TMT131", 10.0)]) for run in runs),
+            ("ANOTHERK", "run-1", [("TMT126", 160.0), ("TMT131", 10.0)]),
+        ],
+    )
+    run_map = _tmt_run_map(
+        {run: [("TMT126", "bio-a"), ("TMT131", "gis")] for run in runs}
+    )
+
+    result = aggregate_tmt_with_duckdb(
+        tmp_path, "TEST", None, run_map, n_jobs=1
+    ).set_index("sample_accession")
+
+    assert result.loc["bio-a", "intensity"] == 4.0
+
+
+@pytest.mark.parametrize(
+    ("pooled", "expected"),
+    [
+        ("not pooled", {"bio-a": 30.0, "bio-b": 100.0, "bio-c": 30.0}),
+        (None, {"bio-b": 2**1.5}),
+    ],
+)
+def test_label_fallback_needs_missing_pool_metadata(tmp_path, pooled, expected):
+    """TMT126 and TMT131 stand in for references only without pool metadata."""
+    samples = [
+        {"sample_accession": name, "organism_part": "lung"}
+        for name in ("bio-a", "bio-b", "bio-c")
+    ]
+    if pooled is not None:
+        samples = [{**sample, "pooled_sample": pooled} for sample in samples]
+    _write_samples(tmp_path, samples)
+    _write_tmt_features(
+        tmp_path,
+        [
+            (
+                "PEPTIDEK",
+                "run-1",
+                [("TMT126", 10.0), ("TMT127N", 20.0), ("TMT131", 10.0)],
+            ),
+            (
+                "SAMPLEK",
+                "run-1",
+                [("TMT126", 20.0), ("TMT127N", 80.0), ("TMT131", 20.0)],
+            ),
+        ],
+    )
+    run_map = _tmt_run_map(
+        {"run-1": [("TMT126", "bio-a"), ("TMT127N", "bio-b"), ("TMT131", "bio-c")]}
+    )
+
+    result = aggregate_tmt_with_duckdb(tmp_path, "TEST", None, run_map, n_jobs=1)
+
+    values = dict(zip(result["sample_accession"], result["intensity"]))
+    assert values == pytest.approx(expected)
+
+
 def test_features_without_a_protein_group_are_skipped(tmp_path):
-    """A feature with no protein group does not enter the group annotations."""
+    """A feature with no protein group enters neither values nor annotations."""
     path = tmp_path / "ungrouped.parquet"
     pq.write_table(
         pa.Table.from_pylist(
@@ -280,6 +346,7 @@ def test_features_without_a_protein_group_are_skipped(tmp_path):
         loader._LFQ_AGGREGATION_QUERY,
     )
 
+    assert result["protein"].tolist() == ["P1"]
     assert result.attrs["anchor_protein"] == {"P1": "P1"}
 
 

@@ -39,7 +39,8 @@ _NON_REFERENCE_POOLED_VALUES = frozenset(
     }
 )
 
-# Each feature row keeps its measured, positive reporters.
+# Each feature row keeps its measured, positive reporters. A feature without a
+# protein group belongs to no matrix row, so no aggregation path reads it.
 _FEATURE_ROWS_VIEW_QUERY = """
     CREATE TEMP VIEW feature_rows AS
     SELECT
@@ -50,7 +51,7 @@ _FEATURE_ROWS_VIEW_QUERY = """
         list_filter(intensities,
             lambda reporter: reporter.intensity > 0 AND {measured_clause}) AS reporters
     FROM feature_input
-    WHERE NOT COALESCE(is_decoy, FALSE)
+    WHERE NOT COALESCE(is_decoy, FALSE) AND pg_accessions IS NOT NULL
 """
 
 # A LATERAL UNNEST materialises the expansion and cannot spill; this form streams.
@@ -278,6 +279,17 @@ def _resolve_gis_accessions(
     if gis_accessions:
         return gis_accessions
 
+    # The label fallback is for sample tables that do not say which samples are
+    # pools; one that marks every sample "not pooled" has no reference channel.
+    sample_path = ds_dir / "qpx_output" / f"{ds_id}.sample.parquet"
+    if "pooled_sample" in pq.read_schema(sample_path).names:
+        pooled = pq.read_table(sample_path, columns=["pooled_sample"]).column(0)
+        if all(
+            isinstance(value, str) and value.strip().lower() == "not pooled"
+            for value in pooled.to_pylist()
+        ):
+            return set()
+
     fallback_labels = {"TMT126", "TMT131"}
     gis_rows = run_map[run_map["tmt_label"].isin(fallback_labels)]
     gis_accessions = set(gis_rows["sample_accession"])
@@ -321,7 +333,6 @@ def _execute_aggregation(
             )
         )
         result = con.execute(query).df()
-        # A feature without a protein group belongs to no matrix row.
         annotations = con.sql(
             "SELECT DISTINCT pg_accessions, anchor_protein FROM feature_input"
             " WHERE pg_accessions IS NOT NULL"
@@ -368,9 +379,13 @@ def _aggregate_tmt_with_duckdb(
     )
 
     if aggregated.empty:
-        raise ValueError(
-            f"{ds_id}: no TMT intensities matched QPX run/channel metadata"
+        reason = (
+            "no TMT feature has a positive reference (GIS) and sample intensity"
+            " in channels of the QPX run/channel metadata"
+            if gis_accessions
+            else "no TMT intensities matched QPX run/channel metadata"
         )
+        raise ValueError(f"{ds_id}: {reason}")
     logger.info(
         "[%s] TMT aggregation: %d protein/sample values, %d GIS accessions",
         ds_id,

@@ -126,8 +126,13 @@ removed (see Removed).
   from per-feature ratios: each feature's sample intensity is divided by the
   mean of the same feature's reference channels, and the median log ratio over
   a peptide's features, then over a protein's peptides, gives the protein
-  value. It summed the ratios over all features of the protein before, so a
-  sample whose plex detected more peptides of a protein got a larger value.
+  value as a ratio to the reference. It summed the ratios over all features
+  of the protein before, so a sample whose plex detected more peptides of a
+  protein got a larger value.
+- TissueMap sums the reporter intensities of a TMT dataset whose sample table
+  marks every sample `not pooled`, as for other datasets without a reference
+  channel. It took the TMT126 and TMT131 channels as references before, which
+  it still does when the sample table does not say which samples are pools.
 - `features2proteins` uses the `ratio` and `abd` values as the log2 values they
   are in differential expression and imputation, instead of taking their log2
   again, and keeps zero and negative values as measurements, also in the

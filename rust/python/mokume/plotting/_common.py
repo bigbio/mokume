@@ -6,6 +6,8 @@ from textwrap import fill
 import numpy as np
 import pandas as pd
 
+from mokume.io._csv import read_identified_csv
+
 from mokume.plotting.style import (
     category_order,
     MATPLOTLIB_FONTS,
@@ -416,9 +418,11 @@ def panel_label(ax, letter):
     )
 
 
-def read_frame(source, sep=","):
+def read_frame(source, sep=",", *, id_columns=(0,)):
     """Accept an in-memory table or a table path."""
-    return source if isinstance(source, pd.DataFrame) else pd.read_csv(source, sep=sep)
+    if isinstance(source, pd.DataFrame):
+        return source
+    return read_identified_csv(source, id_columns, sep=sep)
 
 
 def log2_matrix(frame, is_log2=False):

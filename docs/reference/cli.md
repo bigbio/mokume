@@ -245,11 +245,14 @@ are errors rather than successful uncorrected outputs.
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `--impute-method` | none | Select a method and enable imputation; use `zero` for zero filling |
+| `--impute-method` | none | Select an imputation method |
 | `--impute-quantile` | 0.01 | Quantile for MinProb/MinDet |
 | `--impute-tune-sigma` | 1.0 | MinProb/QRILC multiplier of the fitted standard deviation |
 | `--impute-seed` | 42 | Seed of the MinProb/QRILC draws |
 | `--impute-n-neighbors` | 5 | Number of neighbours for KNN/SeqKNN |
+
+The `zero` method fills missing cells with 0 on the log2 scale. The fill is 1 in
+a linear output matrix and 0 in a matrix already on the log2 scale.
 
 Imputation runs in log2 space (linear intensities are transformed before imputation and back to linear afterwards; `abd` values are already log2, and `ratio` quantification rejects imputation) so that censored-aware methods like MinProb/MinDet/QRILC behave correctly. The imputation step is applied after coverage filtering and before batch correction in the pipeline.
 
@@ -352,7 +355,9 @@ mokume plot profile -p proteins.csv --peptides peptides.csv \
 ```
 
 `plot profile` writes one PNG per protein, with peptide trajectories in gray and
-the protein summary in the main color. `interactive-report --peptides FILE`
+the protein summary in the main color. Use `--log2` when the protein matrix is
+already log2. Peptide intensities are still log2-transformed.
+`interactive-report --peptides FILE`
 adds the same profile to its selected-protein view. Conditions come from SDRF,
 including for four-column peptide exports.
 

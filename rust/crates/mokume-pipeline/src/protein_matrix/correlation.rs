@@ -54,12 +54,15 @@ impl ProteinMatrix {
         right: SampleId,
         values_are_log2: bool,
     ) -> (Option<f64>, usize) {
-        let pairs = self
-            .allowed_proteins
-            .iter()
+        // Pearson sums depend on term order; walk the proteins in id order
+        // rather than HashSet order so every process gets the same value.
+        let mut proteins = self.allowed_proteins.iter().copied().collect::<Vec<_>>();
+        proteins.sort_unstable();
+        let pairs = proteins
+            .into_iter()
             .filter_map(|protein| {
-                let left = self.value(*protein, left)?;
-                let right = self.value(*protein, right)?;
+                let left = self.value(protein, left)?;
+                let right = self.value(protein, right)?;
                 if values_are_log2 {
                     return (left.is_finite() && right.is_finite()).then_some((left, right));
                 }

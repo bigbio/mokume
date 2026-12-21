@@ -139,6 +139,68 @@ jobs:
       - name: Run the Python test suite
         run: pytest rust/tests -q
 
+      - name: Smoke-test the extras in isolated environments
+        shell: bash
+        env:
+          MPLBACKEND: Agg
+          OMP_NUM_THREADS: "2"
+          OPENBLAS_NUM_THREADS: "2"
+        run: |
+          wheel=$(ls dist/*.whl)
+          for extra in analysis tissuemap plugin; do
+            python -m venv "smoke-$extra"
+            "smoke-$extra/bin/python" -m pip install "$wheel[$extra]"
+          done
+
+          smoke-analysis/bin/python - <<'PYCODE'
+          from pathlib import Path
+
+          from mokume import qc_report
+
+          matrix = Path("analysis-smoke.csv")
+          matrix.write_text(
+              "ProteinName,A1,A2,B1,B2\n001,10,12,20,19\n002,8,10,5,7\n003,3,4,6,8\n",
+              encoding="utf-8",
+          )
+          sdrf = Path("analysis-smoke.sdrf.tsv")
+          sdrf.write_text(
+              "source name\tfactor value[condition]\nA1\tA\nA2\tA\nB1\tB\nB2\tB\n",
+              encoding="utf-8",
+          )
+          output = qc_report(matrix, sdrf=sdrf)
+          assert Path(output).stat().st_size > 0
+          PYCODE
+
+          smoke-tissuemap/bin/mokume tissuemap --generate-config tissuemap-smoke.yaml
+          smoke-tissuemap/bin/python - <<'PYCODE'
+          from pathlib import Path
+
+          import anndata as ad
+          import numpy as np
+
+          from mokume.tissuemap.config import load_config
+          from mokume.tissuemap.embedding import embed
+
+          config = load_config(Path("tissuemap-smoke.yaml"))
+          values = np.random.default_rng(0).normal(10, 1, size=(6, 12))
+          values[0, 0] = np.nan
+          adata = ad.AnnData(values, layers={"log2_corrected": values})
+          result = embed(adata, config.embedding, n_jobs=2)
+          assert result.obsm["X_tsne"].shape == (6, 2)
+          assert result.uns["embedding_metrics"]["imputation"]["native_filled"] == 1
+          PYCODE
+
+          smoke-plugin/bin/python - <<'PYCODE'
+          import asyncio
+
+          from mokume.agentic.mcp_server import create_server
+
+          result = asyncio.run(
+              create_server().call_tool("search_knowledge", {"query": "LFQ"})
+          )
+          assert not result.is_error and result.content
+          PYCODE
+
   sdist:
     name: sdist
     runs-on: ubuntu-latest

@@ -126,7 +126,11 @@ fn summarize_run_qc_runs(
     min_unique: usize,
 ) -> HashMap<RunQcKey, RunQcRunStats> {
     let mut runs: HashMap<RunQcKey, RunQcRunStats> = HashMap::new();
-    for ((sample, _protein), protein) in proteins {
+    // Add proteins in key order: HashMap order differs per process, and the
+    // run total is a float sum compared against a threshold.
+    let mut ordered = proteins.iter().collect::<Vec<_>>();
+    ordered.sort_unstable_by(|left, right| left.0.cmp(right.0));
+    for ((sample, _protein), protein) in ordered {
         if protein.canonicals.len() < min_unique {
             continue;
         }

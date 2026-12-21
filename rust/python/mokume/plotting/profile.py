@@ -23,9 +23,17 @@ MAX_CONNECTED_SAMPLES = 40
 MAX_CONDITION_GUIDES = 12
 
 
+def read_peptide_export(source):
+    """Read the identifiers in a peptide export as text."""
+    return read_frame(
+        source,
+        id_columns=("ProteinName", "PeptideCanonical", "SampleID"),
+    )
+
+
 def peptide_matrix(source, sample_to_condition):
     """Read four- or six-column exports; conditions always come from SDRF."""
-    frame = read_frame(source)
+    frame = read_peptide_export(source)
     frame = frame[frame["SampleID"].isin(sample_to_condition)].copy()
     frame["Condition"] = frame["SampleID"].map(sample_to_condition)
     values = frame.pivot_table(
@@ -106,10 +114,21 @@ def _draw_profile_lines(ax, profile, protein_values):
 
 
 @static_style()
-def plot_profile(protein_df, peptides, sample_to_condition, protein, output_file):
-    """Plot gray peptide trajectories behind the protein summary."""
+def plot_profile(protein_df, peptides, sample_to_condition, outputs, *, is_log2=False):
+    """Plot gray peptide trajectories behind the protein summary.
+
+    ``outputs`` lists ``(protein, output_file)`` pairs, one figure each.
+    """
     values = peptide_matrix(peptides, sample_to_condition)
-    proteins = log2_matrix(protein_df)
+    proteins = log2_matrix(protein_df, is_log2)
+    for protein, output_file in outputs:
+        fig = _profile_figure(values, proteins, sample_to_condition, protein, is_log2)
+        fig.savefig(output_file, bbox_inches="tight")
+        plt.close(fig)
+
+
+def _profile_figure(values, proteins, sample_to_condition, protein, is_log2):
+    """Draw one protein's profile from the peptide and log2 protein matrices."""
     samples = ordered_samples(
         [sample for sample in proteins if sample in sample_to_condition],
         sample_to_condition,
@@ -128,16 +147,27 @@ def plot_profile(protein_df, peptides, sample_to_condition, protein, output_file
         for boundary in boundaries:
             ax.axvline(boundary, color=PEPTIDE_COLOR, linewidth=0.6)
     ax.set_xticks(range(len(samples)), samples, rotation=60, ha="right")
-    ax.set(xlabel="Sample", ylabel="log2 intensity", title=protein)
+    ax.set(
+        xlabel="Sample",
+        ylabel="log2 value" if is_log2 else "log2 intensity",
+        title=protein,
+    )
+    if is_log2 and has_peptides:
+        fig.text(
+            0.5,
+            0.01,
+            "For protein log2 ratios, compare trends only. Peptide values are log2 intensities.",
+            ha="center",
+            fontsize=8,
+        )
     conditions = ax.secondary_xaxis("top")
     conditions.set_xticks(*zip(*labels))
     conditions.tick_params(length=0, colors=TEXT_COLOR)
     conditions.spines["top"].set_visible(False)
     style_axes(ax)
-    fig.tight_layout()
+    fig.tight_layout(rect=(0, 0.06, 1, 1) if is_log2 and has_peptides else None)
     _hide_crowded_labels(fig, ax, conditions, boundaries, len(samples))
-    fig.savefig(output_file, bbox_inches="tight")
-    plt.close(fig)
+    return fig
 
 
 def _hide_crowded_labels(fig, ax, conditions, boundaries, count):

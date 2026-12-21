@@ -79,3 +79,23 @@ def test_workflow_comparison_writes_html(tmp_path):
         output=str(out),
     )
     assert os.path.getsize(path) > 0
+
+
+@pytest.mark.parametrize("identifiers", [("001", "002"), ("001", "NA")])
+def test_impute_csv_preserves_literal_protein_ids(tmp_path, identifiers):
+    source = tmp_path / "proteins.csv"
+    first, second = identifiers
+    source.write_text(
+        f"ProteinName,S1,S2\n{first},4,16\n{second},NA,64\n", encoding="utf-8"
+    )
+    result = mokume.impute(source, method="mean")
+    assert result.index.tolist() == list(identifiers)
+    assert result.loc[second, "S1"] == 4.0
+
+
+def test_zero_imputation_fills_linear_cells_with_one():
+    frame = pd.DataFrame({"S1": [4.0, float("nan")], "S2": [16.0, 64.0]})
+    pd.testing.assert_frame_equal(
+        mokume.impute(frame, method="zero"),
+        pd.DataFrame({"S1": [4.0, 1.0], "S2": [16.0, 64.0]}),
+    )

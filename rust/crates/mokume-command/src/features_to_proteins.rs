@@ -375,7 +375,7 @@ equals the median of all sample medians; unavailable for count methods"
         "gms",
         "bpca",
         "impseqrob",
-    ], ignore_case = true)]
+    ], ignore_case = true, help = "Select a method and enable imputation. Every method fills log2 values; `zero` fills log2 0, which is 1 in a linear matrix and 0 in a log2 matrix")]
     impute_method: Option<String>,
 
     #[arg(

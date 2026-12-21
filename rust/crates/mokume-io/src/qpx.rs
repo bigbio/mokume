@@ -357,30 +357,34 @@ impl Iterator for QpxParquetReader {
 }
 
 pub fn flatten_qpx_batch(batch: &RecordBatch) -> Result<Vec<QpxFeatureRecord>> {
-    flatten_qpx_batch_inner(batch, None)
+    flatten_qpx_batch_inner(batch, None).map(|(records, _)| records)
 }
 
 /// Flatten a QPX batch while selecting one exact `additional_scores.score_name`.
 /// Rows without that score retain `selected_score = None`; the pipeline decides
 /// whether missing values are filtered or constitute an unavailable score.
+/// Also returns how many rows carry a non-null score, counted before rows
+/// without a usable intensity are dropped.
 pub fn flatten_qpx_batch_with_score(
     batch: &RecordBatch,
     score_name: &str,
-) -> Result<Vec<QpxFeatureRecord>> {
+) -> Result<(Vec<QpxFeatureRecord>, usize)> {
     flatten_qpx_batch_inner(batch, Some(score_name))
 }
 
 fn flatten_qpx_batch_inner(
     batch: &RecordBatch,
     score_name: Option<&str>,
-) -> Result<Vec<QpxFeatureRecord>> {
+) -> Result<(Vec<QpxFeatureRecord>, usize)> {
     let columns = QpxBatchColumns::from_batch(batch, score_name)?;
     let mut run_keys = RunKeys::default();
     let mut records = Vec::new();
+    let mut scored_rows = 0;
     for row in 0..batch.num_rows() {
-        flatten_qpx_row(&columns, score_name, row, &mut run_keys, &mut records)?;
+        let scored = flatten_qpx_row(&columns, score_name, row, &mut run_keys, &mut records)?;
+        scored_rows += usize::from(scored);
     }
-    Ok(records)
+    Ok((records, scored_rows))
 }
 
 /// Normalized run keys for one batch. Rows repeat a handful of run names and
@@ -533,8 +537,9 @@ fn flatten_qpx_row(
     row: usize,
     run_keys: &mut RunKeys,
     records: &mut Vec<QpxFeatureRecord>,
-) -> Result<()> {
+) -> Result<bool> {
     let metadata = QpxRowMetadata::from_columns(columns, score_name, row)?;
+    let scored = metadata.selected_score.is_some();
     let mut entries = intensity_entries(columns.intensities, row)?;
     let labels_are_runs = intensity_labels_are_runs(&entries, &metadata.run_file_name, run_keys);
     let transferred =
@@ -549,7 +554,7 @@ fn flatten_qpx_row(
                 qpx_feature_record(&metadata, entry, labels_are_runs, transferred, index == 0)
             }),
     );
-    Ok(())
+    Ok(scored)
 }
 
 /// Prefer an explicit identification type. Null or absent types use the legacy
@@ -1458,7 +1463,7 @@ mod tests {
                     .num_columns(),
                 1
             );
-            let value = super::flatten_qpx_batch_with_score(&batch, name)?[0]
+            let value = super::flatten_qpx_batch_with_score(&batch, name)?.0[0]
                 .selected_score
                 .ok_or("missing score")?;
             assert_eq!(
@@ -1483,10 +1488,33 @@ mod tests {
         let mut reader = QpxParquetReader::open(&path, 8, Some("quality"), false, false)?;
         let batch = reader.next_raw_batch().ok_or("missing batch")??;
         assert!(
-            super::flatten_qpx_batch_with_score(&batch, "quality")?[0]
+            super::flatten_qpx_batch_with_score(&batch, "quality")?.0[0]
                 .selected_score
                 .is_none()
         );
+        Ok(())
+    }
+
+    #[test]
+    fn scored_rows_include_rows_whose_only_intensity_is_imputed()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut labels = ListBuilder::new(StringBuilder::new());
+        labels.values().append_value("LFQ");
+        labels.append(true);
+        let batch = with_column(
+            score_batch(Some(0.9))?,
+            "imputed_labels",
+            Arc::new(labels.finish()),
+        )?;
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("imputed_scores.parquet");
+        write_scores(&path, &[batch], true)?;
+        let mut reader = QpxParquetReader::open(&path, 8, Some("quality"), false, false)?;
+        let batch = reader.next_raw_batch().ok_or("missing batch")??;
+
+        let (records, scored_rows) = super::flatten_qpx_batch_with_score(&batch, "quality")?;
+        assert!(records.is_empty());
+        assert_eq!(scored_rows, 1);
         Ok(())
     }
 
@@ -1527,7 +1555,7 @@ mod tests {
                 .collect();
             let batch = RecordBatch::try_new(schema, columns)?;
             assert!(
-                super::flatten_qpx_batch_with_score(&batch, "quality")?[0]
+                super::flatten_qpx_batch_with_score(&batch, "quality")?.0[0]
                     .selected_score
                     .is_none()
             );
@@ -1557,7 +1585,7 @@ mod tests {
             let batch = reader.next_raw_batch().ok_or("missing batch")??;
             assert!(batch.column_by_name(name).is_some());
             assert!(batch.column_by_name("additional_scores").is_none());
-            let records = super::flatten_qpx_batch_with_score(&batch, name)?;
+            let (records, _) = super::flatten_qpx_batch_with_score(&batch, name)?;
             assert_eq!(
                 records[0].selected_score.ok_or("missing score")?.value,
                 0.01
@@ -1624,7 +1652,7 @@ mod tests {
                 batch.column_by_name("additional_scores").is_none(),
                 "{name}"
             );
-            let score = super::flatten_qpx_batch_with_score(&batch, name)?[0]
+            let score = super::flatten_qpx_batch_with_score(&batch, name)?.0[0]
                 .selected_score
                 .ok_or("missing score")?;
             assert_eq!(
@@ -1652,7 +1680,7 @@ mod tests {
                 "precursor_qvalue",
                 Arc::new(Float64Array::from(vec![Some(0.01)])),
             )?;
-            let score = super::flatten_qpx_batch_with_score(&batch, "qvalue")?[0].selected_score;
+            let score = super::flatten_qpx_batch_with_score(&batch, "qvalue")?.0[0].selected_score;
             assert_eq!(score.map(|score| score.value), expected);
         }
         Ok(())

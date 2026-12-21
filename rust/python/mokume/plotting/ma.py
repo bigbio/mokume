@@ -3,6 +3,8 @@
 import pandas as pd
 from matplotlib import pyplot as plt
 
+from mokume.io._csv import read_identified_csv
+
 from mokume.plotting._common import log2_matrix, static_style, style_axes
 from mokume.plotting.style import (
     category_colors,
@@ -19,7 +21,9 @@ UNASSIGNED = "Unassigned"
 
 def read_protein_groups(path):
     """Read the explicit protein-to-group mapping used for spike-in MA plots."""
-    groups = pd.read_csv(path, sep="\t").set_index("ProteinName")["group"]
+    groups = read_identified_csv(path, sep="\t", id_columns=("ProteinName",)).set_index(
+        "ProteinName"
+    )["group"]
     if groups.index.has_duplicates:
         raise ValueError("Protein groups must contain unique ProteinName values")
     return groups

@@ -28,6 +28,8 @@ use mokume_core::{MokumeError, Result};
 use parquet::arrow::ArrowWriter;
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 
+use crate::PendingOutput;
+
 /// Column header for the protein identifier.
 const PROTEIN_NAME: &str = "ProteinName";
 /// Preferred peptide-sequence column.
@@ -394,20 +396,11 @@ pub fn write_peptide_parquet(
     rows: &[PeptideParquetRow],
     run_mode: bool,
 ) -> Result<()> {
-    if let Some(parent) = path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-    {
-        std::fs::create_dir_all(parent).map_err(|source| MokumeError::Io {
-            path: parent.to_path_buf(),
-            source,
-        })?;
-    }
-
     let schema = Arc::new(peptide_schema(run_mode));
     let batch = peptide_batch(&schema, rows, run_mode)?;
 
-    let file = File::create(path).map_err(|source| MokumeError::Io {
+    let pending = PendingOutput::new(path)?;
+    let file = File::create(pending.path()).map_err(|source| MokumeError::Io {
         path: path.to_path_buf(),
         source,
     })?;
@@ -419,13 +412,13 @@ pub fn write_peptide_parquet(
     writer
         .close()
         .map_err(|source| parquet_error(path, &source.to_string()))?;
-    Ok(())
+    pending.commit()
 }
 
 fn dictionary_field(name: &str) -> Field {
     Field::new(
         name,
-        DataType::Dictionary(Box::new(DataType::Int8), Box::new(DataType::Utf8)),
+        DataType::Dictionary(Box::new(DataType::Int32), Box::new(DataType::Utf8)),
         false,
     )
 }
@@ -447,7 +440,7 @@ fn peptide_schema(run_mode: bool) -> Schema {
 }
 
 fn dictionary_array(values: impl Iterator<Item = String>) -> Result<ArrayRef> {
-    let mut builder = StringDictionaryBuilder::<Int8Type>::new();
+    let mut builder = StringDictionaryBuilder::<Int32Type>::new();
     for value in values {
         builder
             .append(value)
@@ -540,7 +533,7 @@ mod tests {
     fn dictionary_strings(array: &dyn Array) -> std::result::Result<Vec<String>, TestError> {
         let dict = array
             .as_any()
-            .downcast_ref::<DictionaryArray<Int8Type>>()
+            .downcast_ref::<DictionaryArray<Int32Type>>()
             .expect("expected dictionary array");
         let values = dict
             .values()
@@ -597,6 +590,43 @@ mod tests {
             .downcast_ref::<Float32Array>()
             .expect("NormIntensity is not float32");
         assert_eq!(intensity.value(0), 200.0_f32);
+        Ok(())
+    }
+
+    #[test]
+    fn sample_and_condition_dictionaries_hold_more_than_128_values() -> TestResult {
+        let dir = tempfile::Builder::new()
+            .prefix(&format!("mokume_pq_wide_{}_", std::process::id()))
+            .tempdir()?;
+        for count in [128_usize, 129, 300] {
+            let path = dir.path().join(format!("pep_{count}.parquet"));
+            let rows = (0..count)
+                .map(|index| PeptideParquetRow {
+                    protein_name: "P1".to_owned(),
+                    peptide_canonical: "PEPTIDEK".to_owned(),
+                    sample_id: format!("sample{index}"),
+                    bio_replicate: 1,
+                    condition: format!("condition{index}"),
+                    run: None,
+                    tech_replicate: None,
+                    norm_intensity: 1.0,
+                })
+                .collect::<Vec<_>>();
+            write_peptide_parquet(&path, &rows, false)?;
+
+            let batch = read_back(&path)?;
+            let expected_samples = rows
+                .iter()
+                .map(|row| row.sample_id.clone())
+                .collect::<Vec<_>>();
+            let expected_conditions = rows
+                .iter()
+                .map(|row| row.condition.clone())
+                .collect::<Vec<_>>();
+            assert_eq!(dictionary_strings(batch.column(2))?, expected_samples);
+            assert_eq!(dictionary_strings(batch.column(4))?, expected_conditions);
+            assert_eq!(read_peptide_parquet(&path)?.rows.len(), count);
+        }
         Ok(())
     }
 

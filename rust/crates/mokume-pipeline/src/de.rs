@@ -48,7 +48,7 @@ use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 
 use mokume_core::{DifferentialExpressionConfig, MokumeError, Result, SampleId};
-use mokume_io::{SdrfRawTable, SdrfTable, normalize_file_key};
+use mokume_io::{PendingOutput, SdrfRawTable, SdrfTable, normalize_file_key};
 use mokume_stats::de::{
     AdaptiveFdrMethod, AppliedFdrMethod, DeResult, EffectSizeGateMethod, EnsembleResult,
     PrecisionRows, Significance, adaptive_adjust, combine_de_results, deqms_two_group,
@@ -56,7 +56,7 @@ use mokume_stats::de::{
     limrots_two_group, proda_two_group, rots_two_group,
 };
 
-use crate::{ProteinMatrix, create_parent_dir, invalid_input};
+use crate::{ProteinMatrix, invalid_input};
 
 mod design;
 
@@ -967,6 +967,35 @@ fn split_contrast(text: &str) -> Option<(&str, &str)> {
     text.split_once('-')
 }
 
+/// Every file `--de-output` names for the configured contrasts. Two contrasts
+/// whose keys join to one file name are an error rather than one result
+/// silently replacing the other.
+pub(crate) fn de_output_paths(config: &DifferentialExpressionConfig) -> Result<Vec<PathBuf>> {
+    if !config.enabled {
+        return Ok(Vec::new());
+    }
+    let contrasts = parse_contrasts(config)?;
+    let mut paths = Vec::new();
+    let mut written = HashMap::<PathBuf, &Contrast>::new();
+    for contrast in &contrasts {
+        let Some(path) = de_output_path(config, contrast, contrasts.len()) else {
+            continue;
+        };
+        if let Some(previous) = written.insert(path.clone(), contrast) {
+            return Err(invalid_input(format!(
+                "contrasts `{} vs {}` and `{} vs {}` would both write `{}`; run them separately or rename a condition",
+                previous.cond_a,
+                previous.cond_b,
+                contrast.cond_a,
+                contrast.cond_b,
+                path.display()
+            )));
+        }
+        paths.push(path);
+    }
+    Ok(paths)
+}
+
 /// The output path for one contrast, or `None` when no `--de-output` is set.
 /// One contrast writes to `--de-output` directly; multiple contrasts append
 /// the contrast key (`base_<key>.ext`).
@@ -1079,8 +1108,8 @@ fn write_de_csv(
     method: MemberMethod,
     prepared: &Prepared,
 ) -> Result<()> {
-    create_parent_dir(path)?;
-    let file = File::create(path).map_err(|source| MokumeError::Io {
+    let pending = PendingOutput::new(path)?;
+    let file = File::create(pending.path()).map_err(|source| MokumeError::Io {
         path: path.to_path_buf(),
         source,
     })?;
@@ -1166,7 +1195,9 @@ fn write_de_csv(
     writer.flush().map_err(|source| MokumeError::Io {
         path: path.to_path_buf(),
         source,
-    })
+    })?;
+    drop(writer);
+    pending.commit()
 }
 
 /// Write the ensemble DE table in this column order:
@@ -1177,8 +1208,8 @@ fn write_de_csv(
 /// via [`csv_quote`]. An empty cell means no member called the protein UP
 /// or DOWN.
 fn write_ensemble_csv(path: &Path, results: &[EnsembleResult], contrast: &Contrast) -> Result<()> {
-    create_parent_dir(path)?;
-    let file = File::create(path).map_err(|source| MokumeError::Io {
+    let pending = PendingOutput::new(path)?;
+    let file = File::create(pending.path()).map_err(|source| MokumeError::Io {
         path: path.to_path_buf(),
         source,
     })?;
@@ -1210,7 +1241,9 @@ fn write_ensemble_csv(path: &Path, results: &[EnsembleResult], contrast: &Contra
     writer.flush().map_err(|source| MokumeError::Io {
         path: path.to_path_buf(),
         source,
-    })
+    })?;
+    drop(writer);
+    pending.commit()
 }
 
 fn write_line(writer: &mut impl Write, path: &Path, line: &str) -> Result<()> {

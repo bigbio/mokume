@@ -15,6 +15,8 @@ from typing import Any, TYPE_CHECKING
 import numpy as np
 import pandas as pd
 
+from mokume.io._csv import read_identified_csv
+
 if TYPE_CHECKING:
     from .context import BoundContext, GeneratedRecommendationBlock
     from .knowledge import KnowledgeGraph
@@ -58,7 +60,7 @@ def read_matrix(path: str) -> pd.DataFrame:
         raise ValueError("Protein matrix column names must be non-empty")
     if len(columns) != len(set(columns)):
         raise ValueError("Protein matrix column names must be unique")
-    frame = pd.read_csv(matrix_path, sep=separator)
+    frame = read_identified_csv(matrix_path, sep=separator)
     if frame.shape[1] < 3:
         raise ValueError(
             "Protein matrix requires an identifier and at least two samples"
@@ -113,7 +115,7 @@ def load_peptide_counts(
         raise ValueError(
             "Peptide-count sidecar columns must be protein and peptide_count"
         )
-    frame = pd.read_csv(count_path, sep=separator)
+    frame = read_identified_csv(count_path, sep=separator)
     if frame.empty:
         raise ValueError("Peptide-count sidecar contains no proteins")
     proteins = frame["protein"]
@@ -135,6 +137,28 @@ def load_peptide_counts(
             "Peptide-count sidecar has no protein identifiers in the matrix"
         )
     return series
+
+
+def peptide_count_matching(
+    protein_df: pd.DataFrame, counts: pd.Series | None
+) -> dict | None:
+    """Summarize sidecar coverage before unmatched proteins receive a count of one."""
+    if counts is None:
+        return None
+
+    proteins = protein_df.iloc[:, 0]
+    unmatched = counts.reindex(proteins).isna().to_numpy()
+    defaulted = int(unmatched.sum())
+    matched = len(proteins) - defaulted
+    return {
+        "matrix_proteins": len(proteins),
+        "count_entries": len(counts),
+        "matched_proteins": matched,
+        "matched_fraction": matched / len(proteins),
+        "defaulted_proteins": defaulted,
+        "unused_count_entries": len(counts) - matched,
+        "unmatched_examples": proteins[unmatched].head(5).tolist(),
+    }
 
 
 def require_file(path: str, name: str) -> None:

@@ -2,13 +2,14 @@ pub(crate) mod batch;
 mod correlation;
 pub(crate) mod covariates;
 mod irs;
+use mokume_io::PendingOutput;
+
 use crate::plex::{condition_by_sample, is_reference_condition};
 use crate::state::CellKey;
 use crate::{
     File, HashMap, HashSet, ImputationConfig, MokumeError, OutputFormat, Path, ProteinId, Result,
-    SampleId, SdrfTable, StringIdRegistry, WriterBuilder, coverage_filtered_proteins,
-    create_parent_dir, csv_error, format_float, imputed_values, invalid_input, matrix,
-    median_finite,
+    SampleId, SdrfTable, StringIdRegistry, WriterBuilder, coverage_filtered_proteins, csv_error,
+    format_float, imputed_values, invalid_input, matrix, median_finite,
 };
 
 #[derive(Debug)]
@@ -353,8 +354,8 @@ impl ProteinMatrix {
         missing_fill: Option<f64>,
         values_are_log2: bool,
     ) -> Result<()> {
-        create_parent_dir(path)?;
-        let file = File::create(path).map_err(|source| MokumeError::Io {
+        let pending = PendingOutput::new(path)?;
+        let file = File::create(pending.path()).map_err(|source| MokumeError::Io {
             path: path.to_path_buf(),
             source,
         })?;
@@ -379,7 +380,8 @@ impl ProteinMatrix {
             path: path.to_path_buf(),
             source,
         })?;
-        Ok(())
+        drop(writer);
+        pending.commit()
     }
 
     fn missing_column_values(

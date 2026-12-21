@@ -15,6 +15,7 @@
 //!
 //! End-to-end reproducibility also depends on the member methods.
 
+use std::collections::HashMap;
 use std::f64::consts::PI;
 
 use super::correct::bh_adjust;
@@ -60,10 +61,11 @@ pub fn combine_de_results(
     proteins.sort_unstable();
     proteins.dedup();
 
+    let members = index_members(members);
     // Per-protein accumulation, in the sorted protein order.
     let mut combined: Vec<Combined> = Vec::with_capacity(proteins.len());
     for protein in proteins {
-        combined.push(accumulate_protein(protein, members));
+        combined.push(accumulate_protein(protein, &members));
     }
 
     // Adjust only finite combined p-values. Non-finite entries stay NaN.
@@ -98,6 +100,22 @@ pub fn combine_de_results(
     results
 }
 
+type MemberIndex<'a> = (&'a str, HashMap<&'a str, &'a DeResult>);
+
+fn index_members(members: &[(String, Vec<DeResult>)]) -> Vec<MemberIndex<'_>> {
+    members
+        .iter()
+        .map(|(method, rows)| {
+            let mut index = HashMap::with_capacity(rows.len());
+            for row in rows {
+                // Preserve the first row for this protein in each member result.
+                index.entry(row.protein.as_str()).or_insert(row);
+            }
+            (method.as_str(), index)
+        })
+        .collect()
+}
+
 /// Per-protein accumulation across members, before BH adjustment.
 struct Combined {
     protein: String,
@@ -110,7 +128,7 @@ struct Combined {
 
 /// Collect one protein's fold changes, p-values, direction counts, and combine
 /// the p-values.
-fn accumulate_protein(protein: &str, members: &[(String, Vec<DeResult>)]) -> Combined {
+fn accumulate_protein(protein: &str, members: &[MemberIndex<'_>]) -> Combined {
     let mut fc_values: Vec<f64> = Vec::new();
     let mut p_values: Vec<f64> = Vec::new();
     let mut n_up = 0usize;
@@ -118,8 +136,7 @@ fn accumulate_protein(protein: &str, members: &[(String, Vec<DeResult>)]) -> Com
     let mut contributing: Vec<String> = Vec::new();
 
     for (method, rows) in members {
-        // Use the first row for this protein in each member result.
-        let Some(row) = rows.iter().find(|row| row.protein == protein) else {
+        let Some(row) = rows.get(protein) else {
             continue;
         };
         if row.significance == Significance::NotTested || !row.log2_fold_change.is_finite() {
@@ -133,11 +150,11 @@ fn accumulate_protein(protein: &str, members: &[(String, Vec<DeResult>)]) -> Com
         match row.significance {
             Significance::Up => {
                 n_up += 1;
-                contributing.push(method.clone());
+                contributing.push((*method).to_owned());
             }
             Significance::Down => {
                 n_down += 1;
-                contributing.push(method.clone());
+                contributing.push((*method).to_owned());
             }
             Significance::Unchanged | Significance::NotTested => {}
         }
@@ -304,6 +321,23 @@ mod tests {
         assert!(result[0].log2_fold_change.is_nan());
         assert!(result[0].p_value.is_nan());
         assert_eq!(result[0].significance, Significance::NotTested);
+    }
+
+    #[test]
+    fn ensemble_uses_the_first_row_per_protein_and_method() {
+        let members = vec![(
+            "limma".to_owned(),
+            vec![
+                de_row("P1", 2.0, 0.001, Significance::Up),
+                de_row("P1", -3.0, 0.5, Significance::Down),
+            ],
+        )];
+        let result = combine_de_results(&members, 1, 0.5, 0.05);
+
+        assert_eq!(result.len(), 1);
+        assert_eq!(result[0].log2_fold_change, 2.0);
+        assert_eq!(result[0].p_value, 0.001);
+        assert_eq!(result[0].significance, Significance::Up);
     }
 
     // CELL-EXACT golden test for the deterministic combine_de_results core.

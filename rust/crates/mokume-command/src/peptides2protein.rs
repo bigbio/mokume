@@ -40,17 +40,21 @@
 //! (pandas `Categorical`), as written by `quantify features2peptides --save-parquet`.
 
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::fs::File;
 use std::io::{BufWriter, ErrorKind, Read, Write};
 use std::path::Path;
 
 use mokume_core::quant::parse_topn_from_method_name;
-use mokume_core::{DirectLfqConfig, MaxLfqConfig, MokumeError, PibaqConfig, Result};
-use mokume_io::{PendingOutput, read_peptide_parquet_with_weights};
+use mokume_core::{
+    DirectLfqConfig, MaxLfqConfig, MokumeError, PeptideId, PibaqConfig, ProteinId, Result,
+    SampleId, StringIdRegistry,
+};
+use mokume_io::{PendingOutput, visit_peptide_parquet};
 use mokume_pipeline::{
-    LfqPeptideObservation, PeptideObservation, PibaqDigest, PibaqFromPeptidesParams,
-    PibaqProteinRow, run_lfq_from_peptides_with_threads, run_maxlfq_from_peptides_with_threads,
-    run_pibaq_from_peptides,
+    LfqPeptideObservation, LfqProteinIntensity, PeptideObservation, PibaqDigest,
+    PibaqFromPeptidesParams, PibaqProteinRow, run_lfq_from_peptides_with_threads,
+    run_maxlfq_from_peptides_with_threads, run_pibaq_from_peptides,
 };
 
 use crate::Peptides2ProteinArgs;
@@ -68,26 +72,94 @@ const PEPTIDE_CANONICAL: &str = "PeptideCanonical";
 /// Fallback peptide-sequence column.
 const PEPTIDE_SEQUENCE: &str = "PeptideSequence";
 
-/// A parsed peptide-level input table, retaining the per-row values needed by
-/// every supported method.
+/// Peptide rows in input order, referencing interned text.
+#[derive(Default)]
 struct PeptideTable {
-    /// `(protein, sample, peptide, condition, intensity)` per accepted row.
     rows: Vec<PeptideRow>,
-    /// Whether the input carried a `Condition` column.
+    proteins: StringIdRegistry<ProteinId>,
+    samples: StringIdRegistry<SampleId>,
+    peptides: StringIdRegistry<PeptideId>,
+    conditions: StringIdRegistry<u32>,
+    sample_conditions: Vec<u32>,
     has_condition: bool,
-    /// Whether the input carried a peptide-sequence column.
     has_peptide: bool,
 }
 
-#[derive(Debug, Clone, PartialEq)]
 struct PeptideRow {
-    protein: String,
-    sample: String,
-    peptide: String,
-    condition: String,
+    protein: ProteinId,
+    sample: SampleId,
+    peptide: PeptideId,
     intensity: f64,
-    /// `--weight-column` value, 1 without one.
     weight: f64,
+}
+
+struct PeptideInputRow<'a> {
+    protein: &'a str,
+    sample: &'a str,
+    peptide: &'a str,
+    condition: &'a str,
+    intensity: f64,
+    weight: f64,
+}
+
+impl PeptideTable {
+    fn push(&mut self, row: PeptideInputRow<'_>) -> Result<()> {
+        let sample = intern(&mut self.samples, row.sample)?;
+        if sample.get() as usize == self.sample_conditions.len() {
+            self.sample_conditions
+                .push(intern(&mut self.conditions, row.condition)?);
+        }
+        self.rows.push(PeptideRow {
+            protein: intern(&mut self.proteins, row.protein)?,
+            sample,
+            peptide: intern(&mut self.peptides, row.peptide)?,
+            intensity: row.intensity,
+            weight: row.weight,
+        });
+        Ok(())
+    }
+
+    fn conditions_by_sample(&self) -> HashMap<&str, &str> {
+        self.samples
+            .iter()
+            .zip(&self.sample_conditions)
+            .map(|((_, sample), &condition)| {
+                let condition = if self.has_condition {
+                    resolve(&self.conditions, condition)
+                } else {
+                    "Empty"
+                };
+                (sample, condition)
+            })
+            .collect()
+    }
+
+    fn lfq_observations(&self) -> impl ExactSizeIterator<Item = LfqPeptideObservation<'_>> + Clone {
+        self.rows.iter().map(|row| LfqPeptideObservation {
+            protein: resolve(&self.proteins, row.protein),
+            peptide: resolve(&self.peptides, row.peptide),
+            sample: resolve(&self.samples, row.sample),
+            intensity: row.intensity,
+            weight: row.weight,
+        })
+    }
+}
+
+fn intern<I: Copy + From<u32> + Into<u32>>(
+    registry: &mut StringIdRegistry<I>,
+    value: &str,
+) -> Result<I> {
+    registry
+        .get_or_insert(value)
+        .ok_or_else(|| MokumeError::InvalidInput {
+            message: "too many distinct peptide table identifiers".to_owned(),
+        })
+}
+
+fn resolve<I: Copy + From<u32> + Into<u32>>(registry: &StringIdRegistry<I>, id: I) -> &str {
+    registry
+        .resolve(id)
+        .unwrap_or_else(|| unreachable!("peptide table IDs are interned"))
 }
 
 pub fn run_peptides_to_protein_with_digest(
@@ -232,40 +304,8 @@ fn run_lfq(args: &Peptides2ProteinArgs, method: &str, output: &Path) -> Result<(
         });
     }
 
-    let mut condition_by_sample: HashMap<String, String> = HashMap::new();
-    let mut observations = Vec::with_capacity(table.rows.len());
-    for row in &table.rows {
-        condition_by_sample
-            .entry(row.sample.clone())
-            .or_insert_with(|| row.condition.clone());
-        observations.push(LfqPeptideObservation {
-            protein: row.protein.clone(),
-            peptide: row.peptide.clone(),
-            sample: row.sample.clone(),
-            intensity: row.intensity,
-            weight: row.weight,
-        });
-    }
-
-    let quantified = if method == "maxlfq" {
-        run_maxlfq_from_peptides_with_threads(
-            &observations,
-            args.maxlfq_min_ratio_count
-                .unwrap_or(MaxLfqConfig::default().min_ratio_count),
-            args.stabilize,
-            args.threads,
-        )?
-    } else {
-        // peptides2protein does not expose num_samples_quadratic, so the
-        // DirectLFQ default (directlfq's own default of 50) is fixed here.
-        let defaults = DirectLfqConfig::default();
-        run_lfq_from_peptides_with_threads(
-            &observations,
-            args.directlfq_min_nonan.unwrap_or(defaults.min_nonan),
-            defaults.num_samples_quadratic,
-            args.threads,
-        )?
-    };
+    let condition_by_sample = table.conditions_by_sample();
+    let quantified = quantify_lfq(args, method, table.lfq_observations())?;
     let mut results: Vec<GenericRow> = quantified
         .into_iter()
         .map(|row| GenericRow {
@@ -298,6 +338,32 @@ fn run_lfq(args: &Peptides2ProteinArgs, method: &str, output: &Path) -> Result<(
         table.has_condition,
         norm.as_ref(),
     )
+}
+
+fn quantify_lfq<'a>(
+    args: &Peptides2ProteinArgs,
+    method: &str,
+    observations: impl ExactSizeIterator<Item = LfqPeptideObservation<'a>> + Clone + Send,
+) -> Result<Vec<LfqProteinIntensity>> {
+    if method == "maxlfq" {
+        run_maxlfq_from_peptides_with_threads(
+            observations,
+            args.maxlfq_min_ratio_count
+                .unwrap_or(MaxLfqConfig::default().min_ratio_count),
+            args.stabilize,
+            args.threads,
+        )
+    } else {
+        // peptides2protein does not expose num_samples_quadratic, so the
+        // DirectLFQ default (directlfq's own default of 50) is fixed here.
+        let defaults = DirectLfqConfig::default();
+        run_lfq_from_peptides_with_threads(
+            observations,
+            args.directlfq_min_nonan.unwrap_or(defaults.min_nonan),
+            defaults.num_samples_quadratic,
+            args.threads,
+        )
+    }
 }
 
 /// Emit the piBAQ long-format table
@@ -336,23 +402,12 @@ fn pibaq_fasta(args: &Peptides2ProteinArgs) -> Result<&Path> {
     Ok(fasta)
 }
 
-fn pibaq_observations(table: &PeptideTable) -> (HashMap<String, String>, Vec<PeptideObservation>) {
-    let mut conditions = HashMap::new();
-    let observations = table
-        .rows
-        .iter()
-        .map(|row| {
-            conditions
-                .entry(row.sample.clone())
-                .or_insert_with(|| row.condition.clone());
-            PeptideObservation {
-                peptide: row.peptide.clone(),
-                sample: row.sample.clone(),
-                intensity: row.intensity,
-            }
-        })
-        .collect();
-    (conditions, observations)
+fn pibaq_observations(table: &PeptideTable) -> impl Iterator<Item = PeptideObservation<'_>> {
+    table.rows.iter().map(|row| PeptideObservation {
+        peptide: resolve(&table.peptides, row.peptide),
+        sample: resolve(&table.samples, row.sample),
+        intensity: row.intensity,
+    })
 }
 
 fn pibaq_params(args: &Peptides2ProteinArgs, fasta: &Path) -> PibaqFromPeptidesParams {
@@ -374,7 +429,7 @@ fn pibaq_params(args: &Peptides2ProteinArgs, fasta: &Path) -> PibaqFromPeptidesP
 
 fn prepare_pibaq_records(
     rows: Vec<PibaqProteinRow>,
-    conditions: &HashMap<String, String>,
+    conditions: &HashMap<&str, &str>,
     args: &Peptides2ProteinArgs,
     organism: Option<&pibaq_extras::Organism>,
 ) -> Result<Vec<pibaq_extras::PibaqExtraRow>> {
@@ -421,12 +476,12 @@ fn run_pibaq(
         });
     }
 
-    let (condition_by_sample, observations) = pibaq_observations(&table);
+    let condition_by_sample = table.conditions_by_sample();
     let params = pibaq_params(args, fasta);
     let digest = pibaq_digest.ok_or_else(|| MokumeError::InvalidInput {
         message: "piBAQ requires the Python wheel's runtime pyOpenMS FASTA digest".to_owned(),
     })?;
-    let rows = run_pibaq_from_peptides(&observations, &params, digest)?;
+    let rows = run_pibaq_from_peptides(pibaq_observations(&table), &params, digest)?;
 
     let records = prepare_pibaq_records(rows, &condition_by_sample, args, organism.as_ref())?;
     write_pibaq_output(
@@ -458,32 +513,9 @@ fn run_generic(args: &Peptides2ProteinArgs, method: &str, output: &Path) -> Resu
         },
     };
 
-    let table = load_peptide_table_with(&args.peptides, false, args.weight_column.as_deref())?;
-
-    // Group raw rows by (protein, sample), retaining charges and peptidoforms.
-    let mut groups: HashMap<(String, String), Vec<(f64, f64)>> = HashMap::new();
-    let mut condition_by_sample: HashMap<String, String> = HashMap::new();
-    for row in &table.rows {
-        condition_by_sample
-            .entry(row.sample.clone())
-            .or_insert_with(|| row.condition.clone());
-        groups
-            .entry((row.protein.clone(), row.sample.clone()))
-            .or_default()
-            .push((row.weight, row.intensity));
-    }
-
-    let mut results: Vec<GenericRow> = groups
-        .into_iter()
-        .map(|((protein, sample), intensities)| {
-            let intensity = aggregate(intensities, topn);
-            GenericRow {
-                protein,
-                sample,
-                intensity,
-            }
-        })
-        .collect();
+    let mut table = load_peptide_table_with(&args.peptides, false, args.weight_column.as_deref())?;
+    let mut results = generic_observations(&mut table, topn);
+    let condition_by_sample = table.conditions_by_sample();
     results.sort_by(|left, right| {
         left.protein
             .cmp(&right.protein)
@@ -508,6 +540,25 @@ fn run_generic(args: &Peptides2ProteinArgs, method: &str, output: &Path) -> Resu
         table.has_condition,
         norm.as_ref(),
     )
+}
+
+fn generic_observations(table: &mut PeptideTable, topn: Option<usize>) -> Vec<GenericRow> {
+    let mut groups: HashMap<(ProteinId, SampleId), Vec<(f64, f64)>> = HashMap::new();
+    for row in std::mem::take(&mut table.rows) {
+        groups
+            .entry((row.protein, row.sample))
+            .or_default()
+            .push((row.weight, row.intensity));
+    }
+
+    groups
+        .into_iter()
+        .map(|((protein, sample), intensities)| GenericRow {
+            protein: resolve(&table.proteins, protein).to_owned(),
+            sample: resolve(&table.samples, sample).to_owned(),
+            intensity: aggregate(intensities, topn),
+        })
+        .collect()
 }
 
 /// Aggregate one (protein, sample) group of `(weight, intensity)` rows: sum
@@ -588,39 +639,31 @@ fn load_peptide_table_parquet(
     preserve_species: bool,
     weight_column: Option<&str>,
 ) -> Result<PeptideTable> {
-    let raw = read_peptide_parquet_with_weights(path, preserve_species, weight_column)?;
-    let mut rows = Vec::with_capacity(raw.rows.len());
-    for row in raw.rows {
-        if preserve_species && row.peptide.as_deref().is_none_or(str::is_empty) {
-            continue;
+    let mut table = PeptideTable::default();
+    let layout = visit_peptide_parquet(path, preserve_species, weight_column, |row| {
+        let peptide = row.peptide.unwrap_or_default();
+        if preserve_species && peptide.is_empty() {
+            return Ok(());
         }
-        let Some(intensity) = row.intensity else {
-            continue;
-        };
-        if !intensity.is_finite() || intensity <= 0.0 {
-            continue;
-        }
-        let condition = if raw.has_condition {
-            row.condition.unwrap_or_default()
-        } else {
-            "Empty".to_owned()
+        let Some(intensity) = row
+            .intensity
+            .filter(|value| value.is_finite() && *value > 0.0)
+        else {
+            return Ok(());
         };
         let weight = weight_column.map_or(Ok(1.0), |column| row_weight(row.weight, column))?;
-        rows.push(PeptideRow {
+        table.push(PeptideInputRow {
             protein: row.protein,
             sample: row.sample,
-            peptide: row.peptide.unwrap_or_default(),
-            condition,
+            peptide,
+            condition: row.condition.unwrap_or_default(),
             intensity,
             weight,
-        });
-    }
-
-    Ok(PeptideTable {
-        rows,
-        has_condition: raw.has_condition,
-        has_peptide: raw.has_peptide,
-    })
+        })
+    })?;
+    table.has_condition = layout.has_condition;
+    table.has_peptide = layout.has_peptide;
+    Ok(table)
 }
 
 /// Read a peptide-level table from CSV (comma) or `.tsv` (tab). Rows with a
@@ -653,19 +696,22 @@ fn load_peptide_table_csv(
         .collect::<Vec<_>>();
 
     let columns = PeptideCsvColumns::new(&headers, preserve_species, weight_column)?;
-    let mut rows = Vec::new();
-    for record in reader.records() {
-        let record = record.map_err(|source| csv_error(path, source))?;
-        if let Some(row) = columns.read_row(&record, path, preserve_species)? {
-            rows.push(row);
-        }
-    }
-
-    Ok(PeptideTable {
-        rows,
+    let mut table = PeptideTable {
         has_condition: columns.condition.is_some(),
         has_peptide: columns.peptide.is_some(),
-    })
+        ..PeptideTable::default()
+    };
+    let mut species_buffer = String::new();
+    let mut record = csv::StringRecord::new();
+    while reader
+        .read_record(&mut record)
+        .map_err(|source| csv_error(path, source))?
+    {
+        if let Some(row) = columns.read_row(&record, path, preserve_species, &mut species_buffer)? {
+            table.push(row)?;
+        }
+    }
+    Ok(table)
 }
 
 struct PeptideCsvColumns<'a> {
@@ -710,12 +756,13 @@ impl<'a> PeptideCsvColumns<'a> {
         })
     }
 
-    fn read_row(
+    fn read_row<'b>(
         &self,
-        record: &csv::StringRecord,
+        record: &'b csv::StringRecord,
         path: &Path,
         preserve_species: bool,
-    ) -> Result<Option<PeptideRow>> {
+        species_buffer: &'b mut String,
+    ) -> Result<Option<PeptideInputRow<'b>>> {
         let Some(intensity) = positive_csv_intensity(record, self.intensity, path)? else {
             return Ok(None);
         };
@@ -723,15 +770,15 @@ impl<'a> PeptideCsvColumns<'a> {
             .condition
             .map(|index| field(record, index, path))
             .transpose()?
-            .map_or_else(|| "Empty".to_owned(), ToOwned::to_owned);
-        let peptide = csv_peptide_id(record, path, self.peptide, self.species)?;
+            .unwrap_or_default();
+        let peptide = csv_peptide_id(record, path, self.peptide, self.species, species_buffer)?;
         if preserve_species && peptide.is_empty() {
             return Ok(None);
         }
         let weight = csv_weight(record, self.weight, path)?;
-        Ok(Some(PeptideRow {
-            protein: field(record, self.protein, path)?.to_owned(),
-            sample: field(record, self.sample, path)?.to_owned(),
+        Ok(Some(PeptideInputRow {
+            protein: field(record, self.protein, path)?,
+            sample: field(record, self.sample, path)?,
             peptide,
             condition,
             intensity,
@@ -779,17 +826,18 @@ fn positive_csv_intensity(
     Ok((intensity.is_finite() && intensity > 0.0).then_some(intensity))
 }
 
-fn csv_peptide_id(
-    record: &csv::StringRecord,
+fn csv_peptide_id<'a>(
+    record: &'a csv::StringRecord,
     path: &Path,
     peptide_index: Option<usize>,
     species_indices: Option<(usize, usize)>,
-) -> Result<String> {
+    buffer: &'a mut String,
+) -> Result<&'a str> {
     if let Some((sequence, charge)) = species_indices {
         let sequence = field(record, sequence, path)?;
         let charge = field(record, charge, path)?;
         if sequence.is_empty() || charge.is_empty() {
-            return Ok(String::new());
+            return Ok("");
         }
         let charge = charge
             .parse::<f64>()
@@ -797,15 +845,16 @@ fn csv_peptide_id(
                 message: "PrecursorCharge must be numeric".to_owned(),
             })?;
         if !charge.is_finite() || charge <= 0.0 || charge.fract() != 0.0 {
-            return Ok(String::new());
+            return Ok("");
         }
-        Ok(format!("{sequence}|z{charge}"))
+        buffer.clear();
+        let _ = write!(buffer, "{sequence}|z{charge}");
+        Ok(buffer)
     } else {
         Ok(peptide_index
             .map(|index| field(record, index, path))
             .transpose()?
-            .unwrap_or("")
-            .to_owned())
+            .unwrap_or(""))
     }
 }
 
@@ -918,7 +967,7 @@ fn pibaq_output_fields(
 fn write_generic_output(
     output: &Path,
     rows: &[GenericRow],
-    condition_by_sample: &HashMap<String, String>,
+    condition_by_sample: &HashMap<&str, &str>,
     has_condition: bool,
     norm: Option<&HashMap<&str, f64>>,
 ) -> Result<()> {
@@ -942,9 +991,10 @@ fn write_generic_output(
         if has_condition {
             fields.push(
                 condition_by_sample
-                    .get(&row.sample)
-                    .cloned()
-                    .unwrap_or_else(|| "Empty".to_owned()),
+                    .get(row.sample.as_str())
+                    .copied()
+                    .unwrap_or("Empty")
+                    .to_owned(),
             );
         }
         if let Some(totals) = norm {
@@ -1100,14 +1150,15 @@ mod pibaq_extras {
         /// sample's condition (defaulting to `Empty`).
         pub(super) fn lift(
             rows: Vec<mokume_pipeline::PibaqProteinRow>,
-            condition_by_sample: &HashMap<String, String>,
+            condition_by_sample: &HashMap<&str, &str>,
         ) -> Vec<Self> {
             rows.into_iter()
                 .map(|row| {
                     let condition = condition_by_sample
-                        .get(&row.sample)
-                        .cloned()
-                        .unwrap_or_else(|| "Empty".to_owned());
+                        .get(row.sample.as_str())
+                        .copied()
+                        .unwrap_or("Empty")
+                        .to_owned();
                     Self {
                         protein: row.protein,
                         sample: row.sample,
@@ -1528,37 +1579,28 @@ P3,THIDPECK,S1,A,900.0\n";
         Ok(())
     }
 
-    /// Build the parquet form of [`PEPTIDES_CSV`] via the shared
-    /// `write_peptide_parquet` schema (dictionary-encoded `SampleID`/`Condition`,
-    /// float32 `NormIntensity`), so the parity test exercises the real reader.
-    fn peptide_parquet_rows_from_csv(csv: &str) -> TestResult<Vec<mokume_io::PeptideParquetRow>> {
+    fn write_peptide_fixture(path: &Path) -> TestResult<()> {
         let mut reader = csv::ReaderBuilder::new()
             .delimiter(b',')
-            .from_reader(csv.as_bytes());
-        let mut rows = Vec::new();
-        for record in reader.records() {
-            let record = record?;
-            let get = |index: usize| -> TestResult<String> {
-                record
-                    .get(index)
-                    .map(ToOwned::to_owned)
-                    .ok_or_else(|| -> Box<dyn Error> { format!("missing field {index}").into() })
-            };
-            let intensity = get(4)?
-                .parse::<f64>()
-                .map_err(|_| -> Box<dyn Error> { "non-numeric intensity".into() })?;
-            rows.push(mokume_io::PeptideParquetRow {
-                protein_name: get(0)?,
-                peptide_canonical: get(1)?,
-                sample_id: get(2)?,
+            .from_reader(PEPTIDES_CSV.as_bytes());
+        let records = reader
+            .records()
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        let mut writer = mokume_io::PeptideParquetWriter::new(path, false)?;
+        for record in &records {
+            writer.push(mokume_io::PeptideParquetRow {
+                protein_name: &record[0],
+                peptide_canonical: &record[1],
+                sample_id: &record[2],
                 bio_replicate: 1,
-                condition: get(3)?,
+                condition: &record[3],
                 run: None,
                 tech_replicate: None,
-                norm_intensity: intensity,
-            });
+                norm_intensity: record[4].parse()?,
+            })?;
         }
-        Ok(rows)
+        writer.finish()?;
+        Ok(())
     }
 
     // The parquet and CSV loaders must produce byte-identical protein output for
@@ -1569,8 +1611,7 @@ P3,THIDPECK,S1,A,900.0\n";
         let csv_path = dir.join("peptides.csv");
         let parquet_path = dir.join("peptides.parquet");
         write_file(&csv_path, PEPTIDES_CSV)?;
-        let parquet_rows = peptide_parquet_rows_from_csv(PEPTIDES_CSV)?;
-        mokume_io::write_peptide_parquet(&parquet_path, &parquet_rows, false)?;
+        write_peptide_fixture(&parquet_path)?;
 
         let csv_out = dir.join("from_csv.tsv");
         let parquet_out = dir.join("from_parquet.tsv");

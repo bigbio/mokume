@@ -22,6 +22,7 @@ B1\tB1.raw\tB\nB2\tB2.raw\tB\n"
             .map(|(_, name)| name)
             .collect::<Vec<_>>();
         assert_eq!(kept, vec!["A1", "A2", "B1", "B2"]);
+        assert_eq!(matrix.excluded_samples, HashSet::from([sample_ids[2]]));
         assert_eq!(matrix.value(protein_ids[0], sample_ids[0]), Some(1.0));
         Ok(())
     }
@@ -142,23 +143,24 @@ B1\tB1.raw\tB\nB2\tB2.raw\tB\n"
             .collect::<Result<Vec<_>, _>>()?;
         let columns = [
             [1.0, 2.0, 4.0, 8.0],
-            [2.0, 4.0, 8.0, 16.0],
+            [2.0, 4.0, 8.0, f64::NAN],
             [8.0, 4.0, 2.0, 1.0],
             [3.0, 6.0, 12.0, 24.0],
             [6.0, 12.0, 24.0, 48.0],
         ];
-        let mut cells = HashMap::new();
-        for (sample, values) in sample_ids.iter().zip(columns) {
-            for (protein, value) in protein_ids.iter().zip(values) {
-                cells.insert(
-                    CellKey {
-                        protein: *protein,
-                        sample: *sample,
-                    },
-                    value,
-                );
-            }
-        }
+        let rows = protein_ids
+            .iter()
+            .enumerate()
+            .map(|(index, &protein)| {
+                let row = sample_ids
+                    .iter()
+                    .zip(&columns)
+                    .rev()
+                    .map(|(&sample, column)| (sample, column[index]))
+                    .collect();
+                (protein, row)
+            })
+            .collect();
         let matrix = ProteinMatrix {
             proteins,
             samples,
@@ -166,7 +168,7 @@ B1\tB1.raw\tB\nB2\tB2.raw\tB\n"
             excluded_samples: HashSet::new(),
             peptide_counts: HashMap::new(),
             precision: HashMap::new(),
-            values: ProteinValues::Cells(cells),
+            values: ProteinValues::Rows(rows),
             values_are_log2: false,
         };
         Ok((matrix, protein_ids, sample_ids))

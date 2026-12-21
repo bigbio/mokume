@@ -1,4 +1,4 @@
-use mokume_io::PendingOutput;
+use mokume_io::{PendingOutput, PeptideParquetRow, PeptideParquetWriter};
 
 use crate::accessions::register_id;
 use crate::aggregation::tech_replicate_of;
@@ -10,8 +10,8 @@ use crate::exports::{
 use crate::state::CellKey;
 use crate::technical_replicates::TechnicalReplicate;
 use crate::{
-    File, HashMap, HashSet, MokumeError, Path, PeptideId, PeptideParquetRow, ProteinId, Result,
-    SampleId, WriterBuilder, csv_error, format_float, invalid_input, write_peptide_parquet,
+    File, HashMap, HashSet, MokumeError, Path, PeptideId, ProteinId, Result, SampleId,
+    WriterBuilder, csv_error, format_float, invalid_input,
 };
 
 impl PeptideExport {
@@ -268,7 +268,9 @@ impl PeptideExport {
         writer
             .write_record(self.csv_header(omit_replicate_condition))
             .map_err(|source| csv_error(path, source))?;
-        let mut parquet_rows = Vec::new();
+        let mut parquet = save_parquet
+            .then(|| PeptideParquetWriter::new(&parquet_sibling(path), self.run_mode))
+            .transpose()?;
         for (row, value) in rows {
             row.write_csv(
                 &mut writer,
@@ -277,8 +279,8 @@ impl PeptideExport {
                 omit_replicate_condition,
                 self.run_mode,
             )?;
-            if save_parquet {
-                parquet_rows.push(row.parquet(value));
+            if let Some(parquet) = &mut parquet {
+                parquet.push(row.parquet(value))?;
             }
         }
         writer.flush().map_err(|source| MokumeError::Io {
@@ -287,14 +289,14 @@ impl PeptideExport {
         })?;
         drop(writer);
         pending.commit()?;
-        if save_parquet {
-            write_peptide_parquet(&parquet_sibling(path), &parquet_rows, self.run_mode)?;
+        if let Some(parquet) = parquet {
+            parquet.finish()?;
         }
         Ok(())
     }
 }
 
-impl PeptideExportRow<'_> {
+impl<'a> PeptideExportRow<'a> {
     fn write_csv(
         &self,
         writer: &mut csv::Writer<File>,
@@ -324,14 +326,14 @@ impl PeptideExportRow<'_> {
             .map_err(|source| csv_error(path, source))
     }
 
-    fn parquet(&self, value: f64) -> PeptideParquetRow {
+    fn parquet(&self, value: f64) -> PeptideParquetRow<'a> {
         PeptideParquetRow {
-            protein_name: self.protein_name.to_owned(),
-            peptide_canonical: self.peptide_canonical.to_owned(),
-            sample_id: self.sample_name.to_owned(),
+            protein_name: self.protein_name,
+            peptide_canonical: self.peptide_canonical,
+            sample_id: self.sample_name,
             bio_replicate: self.bio_replicate.parse::<i32>().unwrap_or(1),
-            condition: self.condition.to_owned(),
-            run: self.run.map(str::to_owned),
+            condition: self.condition,
+            run: self.run,
             tech_replicate: self.run.map(|_| self.tech_replicate),
             norm_intensity: value,
         }

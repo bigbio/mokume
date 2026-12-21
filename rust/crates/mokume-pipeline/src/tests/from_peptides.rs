@@ -5,6 +5,56 @@ mod cases {
     use super::*;
 
     #[test]
+    fn run_pibaq_from_peptides_sums_in_a_fixed_order() {
+        // 1e16 absorbs a single 1.0 but not 2.0, so the sum depends on the order.
+        let peptides = ["PEPTIDEAK", "APEPTIDECK", "ASHAEDPEPK", "LYAAEPEPK"];
+        let digest = crate::PibaqDigest {
+            accession_peptides: HashMap::from([(
+                "P1".to_owned(),
+                peptides.map(str::to_owned).into_iter().collect(),
+            )]),
+            provenance: crate::PibaqDigestProvenance {
+                pyopenms_version: "test".to_owned(),
+                enzyme: "Trypsin".to_owned(),
+                catalog_hash: "test".to_owned(),
+                min_aa: 7,
+                max_aa: 30,
+                missed_cleavages: 0,
+            },
+        };
+        let params = crate::PibaqFromPeptidesParams {
+            fasta: std::path::PathBuf::new(),
+            min_aa: 7,
+            max_aa: 30,
+            min_shared: 1,
+            min_anchors: 1,
+            high_anchor_threshold: 2,
+            families_yaml: None,
+            enzyme: "Trypsin".to_owned(),
+            tpa: false,
+        };
+        let observations = peptides
+            .iter()
+            .zip([1e16, 1.0, 1.0, 1.0])
+            .map(|(peptide, intensity)| crate::PeptideObservation {
+                peptide: (*peptide).to_owned(),
+                sample: "S1".to_owned(),
+                intensity,
+            })
+            .collect::<Vec<_>>();
+
+        let values = (0..32)
+            .map(|_| {
+                crate::run_pibaq_from_peptides(&observations, &params, digest.clone())
+                    .map(|rows| rows[0].norm_intensity.to_bits())
+            })
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .expect("piBAQ runs");
+
+        assert!(values.iter().all(|value| *value == values[0]));
+    }
+
+    #[test]
     fn run_lfq_from_peptides_estimates_and_filters_zeros() {
         let make = |protein: &str, peptide: &str, sample: &str, intensity: f64| {
             super::LfqPeptideObservation {

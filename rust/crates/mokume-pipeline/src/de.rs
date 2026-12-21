@@ -1003,12 +1003,19 @@ fn split_contrast(text: &str) -> Option<(&str, &str)> {
 
 /// Every file `--de-output` names for the configured contrasts. Two contrasts
 /// whose keys join to one file name are an error rather than one result
-/// silently replacing the other.
-pub(crate) fn de_output_paths(config: &DifferentialExpressionConfig) -> Result<Vec<PathBuf>> {
+/// silently replacing the other. The conditions take their labels in `sdrf`,
+/// as differential expression names its files.
+pub(crate) fn de_output_paths(
+    config: &DifferentialExpressionConfig,
+    sdrf: Option<&SdrfTable>,
+) -> Result<Vec<PathBuf>> {
     if !config.enabled {
         return Ok(Vec::new());
     }
-    let contrasts = parse_contrasts(config)?;
+    let mut contrasts = parse_contrasts(config)?;
+    if let Some(sdrf) = sdrf {
+        contrasts = resolve_contrast_conditions(contrasts, sdrf)?;
+    }
     let mut paths = Vec::new();
     let mut written = HashMap::<PathBuf, &Contrast>::new();
     for contrast in &contrasts {
@@ -1401,7 +1408,7 @@ mod tests {
     use super::{
         Contrast, MatrixDeInputs, MatrixDifferentialExpressionResults, MemberMethod, Prepared,
         available_conditions, build_count_vector, classify_significance, condition_by_sample,
-        de_output_path, differential_expression_matrix, finalize_ensemble_results,
+        de_output_path, de_output_paths, differential_expression_matrix, finalize_ensemble_results,
         finalize_member_results, resolve_contrast_conditions, run_differential_expression,
         sample_condition, shorten_factor_label, split_contrast, validated_ensemble_member_names,
         write_de_csv,
@@ -2199,6 +2206,30 @@ mod tests {
         assert!(error.contains("could be any of"), "{error}");
         assert!(
             error.contains("CN=UPS1'") && error.contains("CN=UPS2'"),
+            "{error}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn contrasts_naming_a_condition_by_value_and_label_write_one_file()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let config = DifferentialExpressionConfig {
+            enabled: true,
+            contrasts: Some(vec![
+                "CT=mixture;QY=50 amol;CN=UPS1 vs CT=mixture;QY=12500 amol;CN=UPS2".to_owned(),
+                "50 amol vs CT=mixture;QY=12500 amol;CN=UPS2".to_owned(),
+            ]),
+            output: Some(std::path::PathBuf::from("out/de.csv")),
+            ..DifferentialExpressionConfig::default()
+        };
+        let Some(error) = de_output_paths(&config, Some(&shared_short_label_sdrf()?)).err() else {
+            return Err("two contrasts writing one file were accepted".into());
+        };
+        let error = error.to_string();
+        assert!(error.contains("would both write"), "{error}");
+        assert!(
+            error.contains("de_50 amol-CT=mixture;QY=12500 amol;CN=UPS2.csv"),
             "{error}"
         );
         Ok(())

@@ -234,16 +234,27 @@ For each protein, the solver:
    Optional `--stabilize` applies the paper's large-ratio stabilization (Eq. 5)
    to these pairwise ratios before solving the protein profile.
 3. Solves the sample-ratio graph without a reference peptide, ridge penalty or
-   median-aggregation fallback, then rescales the supported protein profile to
-   the total input peptide intensity over all samples.
+   median-aggregation fallback, then scales the solved profile to the total
+   input peptide intensity of the solved samples. Intensity observed only in
+   samples left without a valid ratio does not enter the scale.
 
 Samples without a valid ratio remain unquantified (zero in the Rust solver;
 absent from positive long-format output and missing in the protein matrix).
 Disconnected nontrivial sample components are solved separately and reported
-with a warning. Their relative scales use each component's observed total,
-followed by global total rescaling; this is an explicit convention because
-shared-peptide ratios cannot identify offsets between disconnected components.
+with a warning. Each component keeps the observed total of its own samples; this
+is an explicit convention because shared-peptide ratios cannot identify offsets
+between disconnected components.
 The Rust `solve_max_lfq` result exposes component membership.
+
+Cox et al. (2014) preserve a protein's summed intensity over samples but do not
+say whether unquantified samples count toward that sum. MaxQuant output follows
+the solved samples. In `proteinGroups.txt` tables from MaxQuant 1.5.5.1
+(PXD016836), 1.6.2.10 (PXD024939) and 1.6.5.0 (PXD035780), per-sample
+LFQ-to-raw factors were fitted on protein groups whose detected samples all
+carry an LFQ value. For groups with an unquantified sample, the LFQ total
+predicted from the quantified samples has a median absolute log2 error of 0.04,
+0.008 and 0.03, against 0.88, 0.94 and 0.25 when all samples count, and is the
+closer prediction for 90%, 93% and over 99% of those groups.
 
 Normalization remains an **explicit upstream step**. Fraction-aware delayed
 normalization (the paper's Eq. 1–2) is not implemented. This core is not a complete reproduction of the MaxQuant

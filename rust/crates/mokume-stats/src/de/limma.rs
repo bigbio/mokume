@@ -7,7 +7,7 @@
 //! Steps mirror the reference operation-by-operation: cell-means least squares
 //! (`lmFit`), the `[1, -1]` contrast (`contrasts.fit`), empirical-Bayes
 //! variance moderation (`squeezeVar` via the legacy equal-df `fitFDist`), and
-//! the moderated t / two-sided p-value (`eBayes`). `AveExpr` is the per-protein
+//! the moderated t / two-sided p-value and the B statistic (`eBayes`). `AveExpr` is the per-protein
 //! row mean of the pre-contrast expression over finite cells (limma's
 //! `Amean = rowMeans(y)`).
 //!
@@ -25,7 +25,16 @@
 //! `minimize_scalar(method="bounded")`.
 
 use super::special::{tetragamma, trigamma};
-use super::student_t::student_t_sf;
+use super::student_t::{student_t_log_isf, student_t_log_sf, student_t_sf};
+
+/// limma's `proportion`: the prior probability that a protein is
+/// differentially expressed, behind the B statistic.
+const LODS_PROPORTION: f64 = 0.01;
+/// limma's `stdev.coef.lim`: limits of the prior standard deviation of a
+/// non-zero log fold change.
+const STDEV_COEF_LIM: [f64; 2] = [0.1, 4.0];
+/// Prior df above which limma takes the limiting form of the B statistic.
+const INFINITE_DF_PRIOR: f64 = 1e6;
 
 /// Per-protein moderated statistics from [`run_limma`].
 #[derive(Debug, Clone)]
@@ -34,6 +43,7 @@ pub(crate) struct LimmaStats {
     pub ave_expr: f64,
     pub t_statistic: f64,
     pub p_value: f64,
+    pub log_odds: f64,
     pub mean_a: f64,
     pub mean_b: f64,
     pub n_a: usize,
@@ -58,6 +68,8 @@ pub(crate) struct LimmaModeration {
     pub stdev_unscaled: f64,
     pub t_statistic: f64,
     pub p_value: f64,
+    /// limma's B statistic, see [`set_log_odds`].
+    pub log_odds: f64,
 }
 
 /// Run the cell-means fit, `squeezeVar`, and standard eBayes moderation, keeping
@@ -112,10 +124,10 @@ fn moderate(fits: Vec<(usize, GroupFit)>) -> (Vec<(usize, LimmaModeration)>, f64
         .iter()
         .map(|(_, fit)| fit.df_residual)
         .collect::<Vec<_>>();
-    let (var_post, _s2_prior, df_prior) = squeeze_var(&variances, &df_residual);
+    let (var_post, s2_prior, df_prior) = squeeze_var(&variances, &df_residual);
 
     let df_pooled: f64 = df_residual.iter().sum();
-    let moderations = fits
+    let mut moderations = fits
         .iter()
         .zip(var_post)
         .map(|((index, fit), var_post)| {
@@ -137,11 +149,96 @@ fn moderate(fits: Vec<(usize, GroupFit)>) -> (Vec<(usize, LimmaModeration)>, f64
                     stdev_unscaled: fit.stdev_unscaled,
                     t_statistic,
                     p_value,
+                    log_odds: f64::NAN,
                 },
             )
         })
-        .collect();
+        .collect::<Vec<_>>();
+    set_log_odds(&mut moderations, s2_prior, df_prior, df_pooled);
     (moderations, df_prior)
+}
+
+/// limma's B statistic (`eBayes`): the log posterior odds that each protein's
+/// coefficient is non-zero, given the prior probability [`LODS_PROPORTION`]
+/// and the prior variance of a non-zero coefficient from [`tmixture`].
+pub(super) fn set_log_odds(
+    moderations: &mut [(usize, LimmaModeration)],
+    s2_prior: f64,
+    df_prior: f64,
+    df_pooled: f64,
+) {
+    let fits = moderations
+        .iter()
+        .map(|(_, fit)| {
+            let df_total = (fit.df_residual + df_prior).min(df_pooled);
+            (fit.t_statistic, fit.stdev_unscaled, df_total)
+        })
+        .collect::<Vec<_>>();
+    let limits = STDEV_COEF_LIM.map(|sd| sd * sd / s2_prior);
+    let var_prior = tmixture(&fits, limits).unwrap_or(1.0 / s2_prior);
+    let prior_log_odds = (LODS_PROPORTION / (1.0 - LODS_PROPORTION)).ln();
+    for ((_, fit), (t, stdev_unscaled, df_total)) in moderations.iter_mut().zip(fits) {
+        let v1 = stdev_unscaled * stdev_unscaled;
+        let r = (v1 + var_prior) / v1;
+        let t2 = t * t;
+        let kernel = if df_prior > INFINITE_DF_PRIOR {
+            t2 * (1.0 - 1.0 / r) / 2.0
+        } else {
+            (1.0 + df_total) / 2.0 * ((t2 + df_total) / (t2 / r + df_total)).ln()
+        };
+        fit.log_odds = prior_log_odds - r.ln() / 2.0 + kernel;
+    }
+}
+
+/// limma's `tmixture.vector`: the prior variance of a non-zero coefficient,
+/// from the largest `LODS_PROPORTION / 2` of the moderated |t| (each first
+/// moved onto the largest total df by its tail probability), within `limits`.
+/// `None` without a t-statistic.
+fn tmixture(fits: &[(f64, f64, f64)], limits: [f64; 2]) -> Option<f64> {
+    let fits = fits
+        .iter()
+        .filter(|(t, _, _)| !t.is_nan())
+        .collect::<Vec<_>>();
+    let n_genes = fits.len() as f64;
+    let n_target = (LODS_PROPORTION / 2.0 * n_genes).ceil() as usize;
+    if n_target == 0 {
+        return None;
+    }
+    let p = (n_target as f64 / n_genes).max(LODS_PROPORTION);
+    let max_df = fits
+        .iter()
+        .map(|(_, _, df)| *df)
+        .fold(f64::NEG_INFINITY, f64::max);
+    let mut top = fits
+        .iter()
+        .map(|&&(t, stdev_unscaled, df)| {
+            let t = if df < max_df {
+                student_t_log_isf(student_t_log_sf(t.abs(), df), max_df)
+            } else {
+                t.abs()
+            };
+            (t, stdev_unscaled * stdev_unscaled)
+        })
+        .collect::<Vec<_>>();
+    // A stable sort keeps tied statistics in input order, as R's order().
+    top.sort_by(|left, right| right.0.total_cmp(&left.0));
+    let total = top
+        .iter()
+        .take(n_target)
+        .enumerate()
+        .map(|(rank, &(t, v1))| {
+            let p0 = 2.0 * student_t_sf(t, max_df);
+            let target = ((rank as f64 + 0.5) / n_genes - (1.0 - p) * p0) / p;
+            let v0 = if target > p0 {
+                let quantile = student_t_log_isf((target / 2.0).ln(), max_df);
+                v1 * ((t / quantile).powi(2) - 1.0)
+            } else {
+                0.0
+            };
+            v0.max(limits[0]).min(limits[1])
+        })
+        .sum::<f64>();
+    Some(total / n_target as f64)
 }
 
 /// Run the limma moderated t-test. `rows` holds one log2 intensity row per
@@ -161,6 +258,7 @@ pub(crate) fn run_limma(rows: &[&[f64]], n_a: usize, n_b: usize) -> Vec<(usize, 
                     ave_expr: moderation.ave_expr,
                     t_statistic: moderation.t_statistic,
                     p_value: moderation.p_value,
+                    log_odds: moderation.log_odds,
                     mean_a: moderation.mean_a,
                     mean_b: moderation.mean_b,
                     n_a: moderation.count_a,

@@ -632,6 +632,14 @@ Contrasts must be explicitly specified via repeated `--de-contrast GROUP_A GROUP
 options or `--de-contrast-file` (TSV). Both can be combined, and any DE option
 enables differential expression without a separate switch.
 
+Conditions come from the first `factor value[*]` column of the SDRF. A
+key-value factor value such as `CT=mixture;QY=12500 amol;CN=UPS1` is labelled
+by its amount (`QY`), else its compound (`CN`), else its name (`NT`), unless
+another factor value of the SDRF shortens to the same label; then each keeps
+its full value. A contrast may name a condition by its label or its full value.
+A shortened label that several factor values share is rejected with the full
+values to choose from.
+
 === "Inline contrasts"
 
     ```bash

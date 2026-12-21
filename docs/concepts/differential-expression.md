@@ -275,6 +275,12 @@ the moderated t-test that LimROTS builds on, in place of LimROTS. A member
 list given with `--de-ensemble-method` is used as given, so a `limrots` member
 then needs a complete (for example, imputed) matrix.
 
+A DEqMS member that falls back to limma eBayes for the contrast (see
+[DEqMS](#deqms)) votes as `limma`. When limma is also a member, the two give
+the same test and it counts once, so neither the vote counts nor the Cauchy
+combination weigh it twice. A warning is logged when fewer distinct members
+gave results than `--de-ensemble-min-k`, since no protein can then be called.
+
 The member p-values are combined with the Cauchy combination test (Liu & Xie
 2020). The members test the same contrast on the same matrix, so their
 p-values are strongly dependent. Fisher's method, which assumes independent

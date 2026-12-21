@@ -22,6 +22,28 @@ use super::{DeResult, classify};
 
 pub use weighted::{PrecisionRows, deqms_two_group_weighted};
 
+/// Why DEqMS reported the plain limma eBayes statistics for a whole contrast
+/// instead of the count-moderated ones.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeqmsFallback {
+    /// Fewer than four proteins have a finite variance, count and df.
+    TooFewProteins,
+    /// The counts do not vary.
+    EqualCounts,
+    /// The LOESS count trend is not finite.
+    TrendNotFinite,
+}
+
+impl std::fmt::Display for DeqmsFallback {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::TooFewProteins => "fewer than four proteins have a usable count and variance",
+            Self::EqualCounts => "the peptide counts do not vary",
+            Self::TrendNotFinite => "the count-variance trend could not be fitted",
+        })
+    }
+}
+
 /// Minimum number of valid (finite `log_var`, `x`, `df`) proteins required for
 /// the quadratic count path (floor(.75*n) must contain at least three points).
 const MIN_VALID_POINTS: usize = 4;
@@ -37,8 +59,9 @@ const MIN_COUNT_SPREAD: f64 = 1e-10;
 /// first `n_a` columns in condition A and the next `n_b` in condition B.
 /// `counts[i]` is the peptide or spectrum count for `rows[i]`. Equal counts
 /// trigger the plain eBayes fallback. Returns one [`DeResult`] per testable
-/// protein, sorted by ascending BH-adjusted p-value. The count-moderated results
-/// carry `sca_t`, `sca_pvalue` and its BH adjustment.
+/// protein, sorted by ascending BH-adjusted p-value, and the reason the whole
+/// contrast fell back to the limma statistics, if it did. The count-moderated
+/// results carry `sca_t`, `sca_pvalue` and its BH adjustment.
 pub fn deqms_two_group(
     proteins: &[String],
     rows: &[&[f64]],
@@ -47,29 +70,31 @@ pub fn deqms_two_group(
     counts: &[f64],
     fdr_threshold: f64,
     log2fc_threshold: f64,
-) -> Vec<DeResult> {
+) -> (Vec<DeResult>, Option<DeqmsFallback>) {
     let (moderations, df_prior) = run_limma_moderation(rows, n_a, n_b);
     if moderations.is_empty() {
-        return Vec::new();
+        return (Vec::new(), None);
     }
 
     // Align counts to the kept proteins by original row index (defaulting to 1,
     // matching `_build_count_vector`'s default fill).
     let kept_counts = aligned_counts(&moderations, counts);
-    let stats = spectra_count_ebayes(&moderations, &kept_counts, df_prior);
-    deqms_results(
+    let (stats, fallback) = spectra_count_ebayes(&moderations, &kept_counts, df_prior);
+    let results = deqms_results(
         proteins,
         moderations.into_iter().zip(stats),
         fdr_threshold,
         log2fc_threshold,
-    )
+    );
+    (results, fallback)
 }
 
 /// DEqMS for one contrast of a fixed-effects design (see [`limma_design`]).
 ///
 /// `counts[i]` is aligned to `rows[i]`. As in DEqMS, the count-variance trend
 /// and the prior df use the proteins with positive residual df; the reported
-/// proteins follow [`limma_design`].
+/// proteins follow [`limma_design`]. Also returns the fallback reason, as
+/// [`deqms_two_group`] does.
 ///
 /// [`limma_design`]: super::limma_design
 pub fn deqms_design(
@@ -79,15 +104,15 @@ pub fn deqms_design(
     counts: &[f64],
     fdr_threshold: f64,
     log2fc_threshold: f64,
-) -> Result<Vec<DeResult>> {
+) -> Result<(Vec<DeResult>, Option<DeqmsFallback>)> {
     let (moderations, df_prior) = run_design_moderation(rows, spec)?;
     let fitted = moderations
         .into_iter()
         .filter(|(_, fit)| fit.df_residual > 0.0)
         .collect::<Vec<_>>();
     let kept_counts = aligned_counts(&fitted, counts);
-    let stats = spectra_count_ebayes(&fitted, &kept_counts, df_prior);
-    Ok(deqms_results(
+    let (stats, fallback) = spectra_count_ebayes(&fitted, &kept_counts, df_prior);
+    let results = deqms_results(
         proteins,
         fitted
             .into_iter()
@@ -95,7 +120,8 @@ pub fn deqms_design(
             .filter(|((_, fit), stat)| reportable(fit) && stat.sca_pvalue.is_finite()),
         fdr_threshold,
         log2fc_threshold,
-    ))
+    );
+    Ok((results, fallback))
 }
 
 fn aligned_counts(moderations: &[(usize, LimmaModeration)], counts: &[f64]) -> Vec<f64> {
@@ -172,24 +198,26 @@ struct SpectraInputs {
 }
 
 /// Apply spectra-count empirical-Bayes moderation to the retained limma fits.
-/// Use the standard eBayes statistics when the count trend cannot be fitted.
+/// Use the standard eBayes statistics, and say why, when the count trend cannot
+/// be fitted.
 fn spectra_count_ebayes(
     moderations: &[(usize, LimmaModeration)],
     counts: &[f64],
     df_prior: f64,
-) -> Vec<ScaStat> {
+) -> (Vec<ScaStat>, Option<DeqmsFallback>) {
+    let fall_back = |reason| (fallback(moderations, df_prior), Some(reason));
     let n_genes = moderations.len();
     let inputs = spectra_inputs(moderations, counts);
     let valid_count = inputs.valid.iter().filter(|flag| **flag).count();
     if valid_count < MIN_VALID_POINTS {
-        return fallback(moderations, df_prior);
+        return fall_back(DeqmsFallback::TooFewProteins);
     }
     let x_valid = (0..n_genes)
         .filter(|i| inputs.valid[*i])
         .map(|i| inputs.x[i])
         .collect::<Vec<_>>();
     if ptp(&x_valid) < MIN_COUNT_SPREAD {
-        return fallback(moderations, df_prior);
+        return fall_back(DeqmsFallback::EqualCounts);
     }
 
     let y_pred = loess::predict(&inputs.log_var, &inputs.x, &inputs.valid);
@@ -199,10 +227,10 @@ fn spectra_count_ebayes(
         .zip(&y_pred)
         .any(|(valid, prediction)| *valid && !prediction.is_finite())
     {
-        return fallback(moderations, df_prior);
+        return fall_back(DeqmsFallback::TrendNotFinite);
     }
     let (egpred, d0) = count_prior(&inputs, &y_pred);
-    moderated_sca_stats(moderations, &inputs, &egpred, d0)
+    (moderated_sca_stats(moderations, &inputs, &egpred, d0), None)
 }
 
 fn spectra_inputs(moderations: &[(usize, LimmaModeration)], counts: &[f64]) -> SpectraInputs {
@@ -377,7 +405,7 @@ fn grid_search_d0(mean_myfct: f64, n_genes: usize) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use super::deqms_two_group;
+    use super::{DeqmsFallback, deqms_two_group};
     use crate::de::{
         DEFAULT_FDR_THRESHOLD, DEFAULT_LOG2FC_THRESHOLD, Significance, limma_two_group,
     };
@@ -422,7 +450,8 @@ mod tests {
         let counts = (0..rows.len())
             .map(|i| if i < 13 { 1.0 } else { i as f64 })
             .collect::<Vec<_>>();
-        let result = deqms_two_group(&proteins, &refs, 3, 3, &counts, 0.05, 0.5);
+        let (result, fallback) = deqms_two_group(&proteins, &refs, 3, 3, &counts, 0.05, 0.5);
+        assert_eq!(fallback, Some(DeqmsFallback::TrendNotFinite));
         let plain = limma_two_group(&proteins, &refs, 3, 3, 0.05, 0.5);
         assert_eq!(result.len(), rows.len());
         for row in result {
@@ -445,7 +474,7 @@ mod tests {
         let proteins = fixture_proteins();
         let counts = fixture_counts();
 
-        let deqms = deqms_two_group(
+        let (deqms, fallback) = deqms_two_group(
             &proteins,
             &refs,
             3,
@@ -454,6 +483,7 @@ mod tests {
             DEFAULT_FDR_THRESHOLD,
             DEFAULT_LOG2FC_THRESHOLD,
         );
+        assert_eq!(fallback, None);
         let limma = limma_two_group(
             &proteins,
             &refs,
@@ -487,7 +517,7 @@ mod tests {
         let proteins = fixture_proteins();
         let counts = vec![1.0; rows.len()];
 
-        let deqms = deqms_two_group(
+        let (deqms, fallback) = deqms_two_group(
             &proteins,
             &refs,
             3,
@@ -496,6 +526,7 @@ mod tests {
             DEFAULT_FDR_THRESHOLD,
             DEFAULT_LOG2FC_THRESHOLD,
         );
+        assert_eq!(fallback, Some(DeqmsFallback::EqualCounts));
         let limma = limma_two_group(
             &proteins,
             &refs,

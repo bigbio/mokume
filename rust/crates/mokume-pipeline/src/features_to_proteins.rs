@@ -76,9 +76,9 @@ fn run_features_to_proteins_inner(
     };
 
     validate_protein_request(config)?;
-    crate::output_paths::check_protein_paths(config)?;
-    let memory = initialize_memory_plan(&config.runtime)?;
     let sdrf = input_sample_table(&config.input)?;
+    crate::output_paths::check_protein_paths(config, sdrf.as_ref())?;
+    let memory = initialize_memory_plan(&config.runtime)?;
     let raw_sdrf = config
         .input
         .sdrf

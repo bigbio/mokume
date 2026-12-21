@@ -20,7 +20,7 @@
 use mokume_core::{MokumeError, Result};
 
 use super::correct::bh_adjust;
-use super::limma::{LimmaModeration, MIN_PER_GROUP, squeeze_var};
+use super::limma::{LimmaModeration, MIN_PER_GROUP, set_log_odds, squeeze_var};
 use super::student_t::student_t_sf;
 use super::{DeResult, classify};
 
@@ -98,7 +98,7 @@ pub fn limma_design(
                 adj_p_value,
                 t_statistic: fit.t_statistic,
                 ave_expr: fit.ave_expr,
-                b: 0.0,
+                b: fit.log_odds,
                 mean_a: fit.mean_a,
                 mean_b: fit.mean_b,
                 n_a: fit.count_a,
@@ -151,7 +151,7 @@ pub(super) fn run_design_moderation(
     let mut posterior = var_post.into_iter();
     let df_pooled: f64 = dfs.iter().sum();
 
-    let moderations = fits
+    let mut moderations = fits
         .into_iter()
         .map(|(index, row, fit)| {
             let var_post = if fit.df_residual > 0.0 {
@@ -163,7 +163,8 @@ pub(super) fn run_design_moderation(
             let moderation = moderate(row, &fit, var_post, df_total, spec, &correlation);
             (index, moderation)
         })
-        .collect();
+        .collect::<Vec<_>>();
+    set_log_odds(&mut moderations, s2_prior, df_prior, df_pooled);
     Ok((moderations, df_prior))
 }
 
@@ -213,6 +214,7 @@ fn moderate(
         stdev_unscaled,
         t_statistic,
         p_value: 2.0 * student_t_sf(t_statistic.abs(), df_total),
+        log_odds: f64::NAN,
     }
 }
 

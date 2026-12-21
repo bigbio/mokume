@@ -2,7 +2,8 @@
 //!
 //! Runs limma, deqms, rots, limrots, proDA, and ensemble. The flow per contrast:
 //!   1. derive a sample -> condition map from the SDRF `factor value[*]`
-//!      column, shortened by `shorten_factor_label`;
+//!      column, labelled by `condition_labels` (the short form unless another
+//!      factor value shares it);
 //!   2. split the protein matrix sample columns into the two contrast groups;
 //!   3. reject infinite intensities, then log2-transform positive finite cells;
 //!      zero, non-positive, and missing values become NaN;
@@ -42,7 +43,7 @@
 //! fewer than 10 valid points) it falls back to plain eBayes (== limma), exactly
 //! as mokume does.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
@@ -50,10 +51,10 @@ use std::path::{Path, PathBuf};
 use mokume_core::{DifferentialExpressionConfig, MokumeError, Result, SampleId};
 use mokume_io::{PendingOutput, SdrfRawTable, SdrfTable, normalize_file_key};
 use mokume_stats::de::{
-    AdaptiveFdrMethod, AppliedFdrMethod, DeResult, EffectSizeGateMethod, EnsembleResult,
-    PrecisionRows, Significance, adaptive_adjust, combine_de_results, deqms_two_group,
-    deqms_two_group_weighted, estimate_effect_size_gate, ihw_correction, limma_two_group,
-    limrots_two_group, proda_two_group, rots_two_group,
+    AdaptiveFdrMethod, AppliedFdrMethod, DeResult, DeqmsFallback, EffectSizeGateMethod,
+    EnsembleResult, PrecisionRows, Significance, adaptive_adjust, combine_de_results,
+    deqms_two_group, deqms_two_group_weighted, estimate_effect_size_gate, ihw_correction,
+    limma_two_group, limrots_two_group, proda_two_group, rots_two_group,
 };
 
 use crate::{ProteinMatrix, invalid_input};
@@ -67,9 +68,10 @@ struct Contrast {
 }
 
 impl Contrast {
-    /// Filename key for multi-contrast output, `<condition-a>-<condition-b>`.
+    /// Filename key for multi-contrast output, `<condition-a>-<condition-b>`,
+    /// with the path separators of a condition (as in `mg/kg`) written as `_`.
     fn key(&self) -> String {
-        format!("{}-{}", self.cond_a, self.cond_b)
+        format!("{}-{}", self.cond_a, self.cond_b).replace(['/', '\\'], "_")
     }
 }
 
@@ -95,6 +97,7 @@ pub(crate) fn run_differential_expression(
 
     let method = de_method(config)?;
     let condition_by_sample = condition_by_sample(sdrf);
+    let contrasts = resolve_contrast_conditions(contrasts, sdrf)?;
     let samples = matrix.sample_columns(drop_empty_samples);
     if !config.covariates.is_empty() || config.block.is_some() {
         return design::run_contrasts(
@@ -187,7 +190,7 @@ pub fn differential_expression_matrix(
                 &prepared, config,
             )?)),
             DeMethod::Member(method) => Ok(MatrixDifferentialExpressionResults::Standard(
-                run_member(method, &prepared, config)?,
+                run_member(method, &prepared, config)?.0,
             )),
         }
     })
@@ -361,7 +364,7 @@ fn run_one_contrast(
             output.map_or(Ok(()), |path| write_ensemble_csv(path, &rows, contrast))
         }
         DeMethod::Member(method) => {
-            let rows = run_member(method, &prepared, config)?;
+            let (rows, _) = run_member(method, &prepared, config)?;
             output.map_or(Ok(()), |path| {
                 write_de_csv(path, &rows, contrast, method, &prepared)
             })
@@ -399,13 +402,22 @@ struct Prepared<'a> {
 
 /// Run one concrete single-method DE test on the prepared contrast data,
 /// returning its configured-FDR-adjusted, classified, sorted `Vec<DeResult>`.
+/// Run one member test and finalize its results. Also returns why a DEqMS
+/// member reported the limma statistics for the whole contrast, if it did.
 fn run_member(
     method: MemberMethod,
     prepared: &Prepared<'_>,
     config: &DifferentialExpressionConfig,
-) -> Result<Vec<DeResult>> {
-    let results = run_method_bh(method, prepared, config)?;
-    finalize_member_results(method, results, config)
+) -> Result<(Vec<DeResult>, Option<DeqmsFallback>)> {
+    let (results, fallback) = run_method_bh(method, prepared, config)?;
+    log_deqms_fallback(fallback);
+    Ok((finalize_member_results(method, results, config)?, fallback))
+}
+
+pub(super) fn log_deqms_fallback(fallback: Option<DeqmsFallback>) {
+    if let Some(reason) = fallback {
+        tracing::warn!(%reason, "DEqMS reports the limma statistics for this contrast");
+    }
 }
 
 fn finalize_member_results(
@@ -435,10 +447,10 @@ fn run_method_bh(
     method: MemberMethod,
     prepared: &Prepared<'_>,
     config: &DifferentialExpressionConfig,
-) -> Result<Vec<DeResult>> {
+) -> Result<(Vec<DeResult>, Option<DeqmsFallback>)> {
     let (proteins, rows, n_a, n_b) = (prepared.proteins, prepared.rows, prepared.n_a, prepared.n_b);
     let (fdr, log2fc) = (config.fdr_threshold, config.log2fc_threshold);
-    Ok(match method {
+    let results = match method {
         MemberMethod::Rots => rots_two_group(proteins, rows, n_a, n_b, fdr, log2fc),
         MemberMethod::Limrots => limrots_two_group(proteins, rows, n_a, n_b, fdr, log2fc)?,
         MemberMethod::Proda => proda_two_group(proteins, rows, n_a, n_b, fdr, log2fc),
@@ -448,7 +460,7 @@ fn run_method_bh(
             // moderation runs; an all-equal vector still trips the
             // `ptp(log2 counts) < 1e-10` guard and falls back to plain eBayes
             // (== limma), so behaviour degrades gracefully.
-            match prepared.precision {
+            return Ok(match prepared.precision {
                 Some(precision) => {
                     let precision = precision.iter().map(Vec::as_slice).collect::<Vec<_>>();
                     let data = PrecisionRows {
@@ -468,10 +480,11 @@ fn run_method_bh(
                     fdr,
                     log2fc,
                 ),
-            }
+            });
         }
         MemberMethod::Limma => limma_two_group(proteins, rows, n_a, n_b, fdr, log2fc),
-    })
+    };
+    Ok((results, None))
 }
 
 /// Use the official IHW automatic bin-count rule (one bin below 3000 tests).
@@ -609,10 +622,31 @@ fn run_ensemble(
     let mut members: Vec<(String, Vec<DeResult>)> = Vec::new();
     for name in ensemble_member_names(prepared, config)? {
         let method = parse_ensemble_method(&name)?;
-        let result = run_member(method, prepared, config)?;
+        let (result, fallback) = run_member(method, prepared, config)?;
+        // A DEqMS member that fell back gave the limma statistics: it votes as
+        // limma, and limma votes once.
+        let name = if fallback.is_some() {
+            "limma".to_owned()
+        } else {
+            name
+        };
+        if members.iter().any(|(member, _)| *member == name) {
+            tracing::warn!(
+                member = name,
+                "ensemble member duplicates another; counted once"
+            );
+            continue;
+        }
         if !result.is_empty() {
             members.push((name, result));
         }
+    }
+    if members.len() < config.ensemble_min_k {
+        tracing::warn!(
+            members = members.len(),
+            min_k = config.ensemble_min_k,
+            "fewer distinct ensemble members gave results than the ensemble min-k; no protein is called"
+        );
     }
     // `run_ensemble` returns an empty frame when no member produced results;
     // `combine_de_results` over an empty member set returns no rows.
@@ -969,12 +1003,19 @@ fn split_contrast(text: &str) -> Option<(&str, &str)> {
 
 /// Every file `--de-output` names for the configured contrasts. Two contrasts
 /// whose keys join to one file name are an error rather than one result
-/// silently replacing the other.
-pub(crate) fn de_output_paths(config: &DifferentialExpressionConfig) -> Result<Vec<PathBuf>> {
+/// silently replacing the other. The conditions take their labels in `sdrf`,
+/// as differential expression names its files.
+pub(crate) fn de_output_paths(
+    config: &DifferentialExpressionConfig,
+    sdrf: Option<&SdrfTable>,
+) -> Result<Vec<PathBuf>> {
     if !config.enabled {
         return Ok(Vec::new());
     }
-    let contrasts = parse_contrasts(config)?;
+    let mut contrasts = parse_contrasts(config)?;
+    if let Some(sdrf) = sdrf {
+        contrasts = resolve_contrast_conditions(contrasts, sdrf)?;
+    }
     let mut paths = Vec::new();
     let mut written = HashMap::<PathBuf, &Contrast>::new();
     for contrast in &contrasts {
@@ -1025,13 +1066,14 @@ fn de_output_path(
     })
 }
 
-/// Derive a sample -> condition map from the SDRF, reproducing
-/// `mokume.normalization.irs.detect_condition_from_sdrf`: the first
-/// `factor value[*]` column, reduced by `_shorten_factor_label`, keyed by both
+/// Derive a sample -> condition map from the SDRF, as
+/// `mokume.normalization.irs.detect_condition_from_sdrf` does: the first
+/// `factor value[*]` column, labelled by [`condition_labels`], keyed by both
 /// the `source name` and the `comment[data file]` name. The data-file keys let
 /// run-level protein matrices (whose columns are run-file stems, not source
 /// names) resolve their conditions through `sample_condition`.
 fn condition_by_sample(sdrf: &SdrfTable) -> HashMap<String, String> {
+    let labels = condition_labels(sdrf);
     let mut map = HashMap::new();
     // Map source names first. For a duplicate name, keep its first condition.
     for record in sdrf.records() {
@@ -1039,7 +1081,7 @@ fn condition_by_sample(sdrf: &SdrfTable) -> HashMap<String, String> {
             continue;
         };
         map.entry(record.sample_accession.clone())
-            .or_insert_with(|| shorten_factor_label(condition));
+            .or_insert_with(|| labels[condition].clone());
     }
     // Pass 2: the data file keyed like mokume-io's SDRF lookup (basename,
     // lowercase, run extension stripped, also inside `.d.zip` or `.raw.gz`),
@@ -1054,11 +1096,77 @@ fn condition_by_sample(sdrf: &SdrfTable) -> HashMap<String, String> {
         }
         let key = normalize_file_key(raw);
         if !key.is_empty() {
-            map.entry(key)
-                .or_insert_with(|| shorten_factor_label(condition));
+            map.entry(key).or_insert_with(|| labels[condition].clone());
         }
     }
     map
+}
+
+/// The label of each factor value of the SDRF: its `shorten_factor_label`
+/// form when no other factor value shortens to the same text, else the full
+/// value, so two conditions never share a label.
+fn condition_labels(sdrf: &SdrfTable) -> HashMap<&str, String> {
+    let values = sdrf
+        .records()
+        .iter()
+        .filter_map(|record| record.condition.as_deref())
+        .collect::<BTreeSet<_>>();
+    let mut shared = HashMap::<String, usize>::new();
+    for value in &values {
+        *shared.entry(shorten_factor_label(value)).or_default() += 1;
+    }
+    values
+        .into_iter()
+        .map(|value| {
+            let short = shorten_factor_label(value);
+            let label = if shared[&short] == 1 {
+                short
+            } else {
+                value.to_owned()
+            };
+            (value, label)
+        })
+        .collect()
+}
+
+/// Name each contrast side by its condition label. A full factor value is
+/// replaced by its label; a short form that several factor values share is an
+/// error naming them, since it could mean any of them.
+fn resolve_contrast_conditions(
+    contrasts: Vec<Contrast>,
+    sdrf: &SdrfTable,
+) -> Result<Vec<Contrast>> {
+    let labels = condition_labels(sdrf);
+    let resolve = |name: String| -> Result<String> {
+        if labels.values().any(|label| *label == name) {
+            return Ok(name);
+        }
+        if let Some(label) = labels.get(name.as_str()) {
+            return Ok(label.clone());
+        }
+        let mut sharing = labels
+            .keys()
+            .filter(|value| shorten_factor_label(value) == name)
+            .map(|value| format!("'{value}'"))
+            .collect::<Vec<_>>();
+        if sharing.len() > 1 {
+            sharing.sort();
+            return Err(invalid_input(format!(
+                "condition '{name}' could be any of {}; give the full factor value",
+                sharing.join(", ")
+            )));
+        }
+        Ok(name)
+    };
+    contrasts
+        .into_iter()
+        .map(|contrast| {
+            Ok(Contrast {
+                cond_a: resolve(contrast.cond_a)?,
+                cond_b: resolve(contrast.cond_b)?,
+            })
+        })
+        .collect()
 }
 
 /// Port of `mokume.normalization.irs._shorten_factor_label`. Verbose
@@ -1298,9 +1406,10 @@ mod tests {
     use mokume_stats::de::{DeResult, EnsembleResult, Significance};
 
     use super::{
-        Contrast, MatrixDeInputs, MemberMethod, Prepared, available_conditions, build_count_vector,
-        classify_significance, condition_by_sample, differential_expression_matrix,
-        finalize_ensemble_results, finalize_member_results, run_differential_expression,
+        Contrast, MatrixDeInputs, MatrixDifferentialExpressionResults, MemberMethod, Prepared,
+        available_conditions, build_count_vector, classify_significance, condition_by_sample,
+        de_output_path, de_output_paths, differential_expression_matrix, finalize_ensemble_results,
+        finalize_member_results, resolve_contrast_conditions, run_differential_expression,
         sample_condition, shorten_factor_label, split_contrast, validated_ensemble_member_names,
         write_de_csv,
     };
@@ -1391,6 +1500,16 @@ mod tests {
         ("P4", 20.5),
         ("P5", 5.499981214541417),
         ("P6", 8.954019282642177),
+    ];
+
+    // limma 3.66.0 `eBayes(...)$lods` for the same matrix and contrast.
+    const EXPECTED_B: &[(&str, f64)] = &[
+        ("P1", 2.401_700_010_833_698),
+        ("P2", 2.150_979_438_143_979),
+        ("P3", -8.909_698_544_787_084),
+        ("P4", -8.734_739_004_714_418),
+        ("P5", 9.223_579_236_638_955),
+        ("P6", -8.946_773_575_999_837),
     ];
 
     fn temp_dir(tag: &str) -> TestResult<(tempfile::TempDir, std::path::PathBuf)> {
@@ -1852,6 +1971,52 @@ mod tests {
     }
 
     #[test]
+    fn deqms_falling_back_to_limma_votes_once_in_an_ensemble() -> TestResult<()> {
+        // Six proteins shifted eightfold in group B, six unchanged; equal
+        // peptide counts make DEqMS report the limma statistics.
+        let noise = [1.0, 1.1, 0.9, 1.05, 0.95, 1.0];
+        let proteins = (0..12).map(|i| format!("P{i}")).collect::<Vec<_>>();
+        let values = (0..12)
+            .map(|i| {
+                let shift = if i < 6 { 8.0 } else { 1.0 };
+                (0..6)
+                    .map(|j| {
+                        let level = 100.0 * (i + 1) as f64 * noise[(i + j) % 6];
+                        if j < 3 { level } else { level * shift }
+                    })
+                    .collect()
+            })
+            .collect::<Vec<Vec<f64>>>();
+        let counts = vec![2.0; proteins.len()];
+        let config = DifferentialExpressionConfig {
+            enabled: true,
+            method: "ensemble".to_owned(),
+            ensemble_methods: Some(vec!["limma".to_owned(), "deqms".to_owned()]),
+            ensemble_min_k: 1,
+            ..DifferentialExpressionConfig::default()
+        };
+        let inputs = MatrixDeInputs {
+            peptide_counts: Some(&counts),
+            ..MatrixDeInputs::default()
+        };
+        let MatrixDifferentialExpressionResults::Ensemble(rows) =
+            differential_expression_matrix(&proteins, &values, 3, 3, inputs, &config, Some(2))?
+        else {
+            return Err("ensemble returned single-method results".into());
+        };
+        let called = rows
+            .iter()
+            .filter(|row| !row.methods_significant.is_empty())
+            .collect::<Vec<_>>();
+        assert!(!called.is_empty(), "no protein was called");
+        for row in called {
+            assert_eq!(row.methods_significant, "limma", "{}", row.protein);
+            assert_eq!(row.n_methods_up + row.n_methods_down, 1, "{}", row.protein);
+        }
+        Ok(())
+    }
+
+    #[test]
     fn matrix_ensemble_counts_follow_member_set() {
         let proteins = vec!["P1".to_owned(), "P2".to_owned()];
         let values = vec![vec![1.0, 2.0, 4.0, 8.0], vec![8.0, 4.0, 2.0, 1.0]];
@@ -1973,6 +2138,103 @@ mod tests {
         assert_eq!(shorten_factor_label("plain-label"), "plain-label");
     }
 
+    /// Two spike-in mixtures with the same amount of different standards, and a
+    /// third condition whose short form is its own.
+    fn shared_short_label_sdrf() -> Result<SdrfTable, Box<dyn std::error::Error>> {
+        let tsv = concat!(
+            "source name\tcomment[data file]\tfactor value[spiked compound]\n",
+            "S1\tr1.raw\tCT=mixture;QY=12500 amol;CN=UPS1\n",
+            "S2\tr2.raw\tCT=mixture;QY=12500 amol;CN=UPS1\n",
+            "S3\tr3.raw\tCT=mixture;QY=12500 amol;CN=UPS2\n",
+            "S4\tr4.raw\tCT=mixture;QY=50 amol;CN=UPS1\n",
+        );
+        Ok(SdrfTable::from_reader(tsv.as_bytes())?)
+    }
+
+    #[test]
+    fn conditions_sharing_a_short_label_stay_apart() -> Result<(), Box<dyn std::error::Error>> {
+        let map = condition_by_sample(&shared_short_label_sdrf()?);
+        assert_eq!(map["S1"], "CT=mixture;QY=12500 amol;CN=UPS1");
+        assert_eq!(map["S3"], "CT=mixture;QY=12500 amol;CN=UPS2");
+        assert_eq!(map["r3"], "CT=mixture;QY=12500 amol;CN=UPS2");
+        // A short form no other condition shares stays short.
+        assert_eq!(map["S4"], "50 amol");
+        Ok(())
+    }
+
+    #[test]
+    fn contrast_file_names_stay_in_the_output_directory() {
+        let config = DifferentialExpressionConfig {
+            output: Some(std::path::PathBuf::from("out/de.csv")),
+            ..DifferentialExpressionConfig::default()
+        };
+        let contrast = Contrast {
+            cond_a: "QY=10 mg/kg".to_owned(),
+            cond_b: "QY=1 mg\\kg".to_owned(),
+        };
+        assert_eq!(
+            de_output_path(&config, &contrast, 2),
+            Some(std::path::PathBuf::from(
+                "out/de_QY=10 mg_kg-QY=1 mg_kg.csv"
+            ))
+        );
+    }
+
+    #[test]
+    fn contrast_conditions_resolve_to_their_labels() -> Result<(), Box<dyn std::error::Error>> {
+        let sdrf = shared_short_label_sdrf()?;
+        let contrast = |a: &str, b: &str| Contrast {
+            cond_a: a.to_owned(),
+            cond_b: b.to_owned(),
+        };
+        let resolved = resolve_contrast_conditions(
+            vec![contrast(
+                "CT=mixture;QY=12500 amol;CN=UPS2",
+                "CT=mixture;QY=50 amol;CN=UPS1",
+            )],
+            &sdrf,
+        )?;
+        assert_eq!(resolved[0].cond_a, "CT=mixture;QY=12500 amol;CN=UPS2");
+        assert_eq!(resolved[0].cond_b, "50 amol");
+
+        let Some(error) =
+            resolve_contrast_conditions(vec![contrast("12500 amol", "50 amol")], &sdrf).err()
+        else {
+            return Err("a short label shared by two conditions was accepted".into());
+        };
+        let error = error.to_string();
+        assert!(error.contains("could be any of"), "{error}");
+        assert!(
+            error.contains("CN=UPS1'") && error.contains("CN=UPS2'"),
+            "{error}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn contrasts_naming_a_condition_by_value_and_label_write_one_file()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let config = DifferentialExpressionConfig {
+            enabled: true,
+            contrasts: Some(vec![
+                "CT=mixture;QY=50 amol;CN=UPS1 vs CT=mixture;QY=12500 amol;CN=UPS2".to_owned(),
+                "50 amol vs CT=mixture;QY=12500 amol;CN=UPS2".to_owned(),
+            ]),
+            output: Some(std::path::PathBuf::from("out/de.csv")),
+            ..DifferentialExpressionConfig::default()
+        };
+        let Some(error) = de_output_paths(&config, Some(&shared_short_label_sdrf()?)).err() else {
+            return Err("two contrasts writing one file were accepted".into());
+        };
+        let error = error.to_string();
+        assert!(error.contains("would both write"), "{error}");
+        assert!(
+            error.contains("de_50 amol-CT=mixture;QY=12500 amol;CN=UPS2.csv"),
+            "{error}"
+        );
+        Ok(())
+    }
+
     // The former Python pipeline generated this frozen limma table from RAW:
     // six proteins, A1–A3 in groupA and B1–B3 in groupB, a log2 fold-change
     // threshold of 0.5, and FDR 0.05. Compare by protein name within 1e-6
@@ -2025,11 +2287,12 @@ mod tests {
                 .map(|&(_, v)| v)
                 .ok_or_else(|| format!("missing AveExpr for {protein}"))?;
             assert_close(parse(fields, 5)?, ave_expr, "AveExpr", protein);
-            assert_eq!(
-                fields.get(6).map(String::as_str),
-                Some("0"),
-                "B for {protein}"
-            );
+            let b = EXPECTED_B
+                .iter()
+                .find(|&&(p, _)| p == protein)
+                .map(|&(_, v)| v)
+                .ok_or_else(|| format!("missing B for {protein}"))?;
+            assert_close(parse(fields, 6)?, b, "B", protein);
             assert_eq!(
                 fields.get(9).map(String::as_str),
                 Some("3"),

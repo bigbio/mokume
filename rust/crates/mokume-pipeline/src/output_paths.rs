@@ -6,9 +6,12 @@ use mokume_io::check_output_paths;
 
 use crate::exports::parquet_sibling;
 use crate::sites::FeatureToSitesConfig;
-use crate::{FeatureToPeptidesConfig, FeatureToProteinsConfig, PathBuf, Result, de};
+use crate::{FeatureToPeptidesConfig, FeatureToProteinsConfig, PathBuf, Result, SdrfTable, de};
 
-pub(crate) fn check_protein_paths(config: &FeatureToProteinsConfig) -> Result<()> {
+pub(crate) fn check_protein_paths(
+    config: &FeatureToProteinsConfig,
+    sdrf: Option<&SdrfTable>,
+) -> Result<()> {
     let input = &config.input;
     let inputs = [
         input.parquet.as_deref(),
@@ -32,7 +35,7 @@ pub(crate) fn check_protein_paths(config: &FeatureToProteinsConfig) -> Result<()
         output.export_precision.as_deref(),
         config.pibaq.evidence_output.as_deref(),
     ];
-    let de_outputs = de::de_output_paths(&config.differential_expression)?;
+    let de_outputs = de::de_output_paths(&config.differential_expression, sdrf)?;
     check_output_paths(
         inputs.into_iter().flatten(),
         outputs

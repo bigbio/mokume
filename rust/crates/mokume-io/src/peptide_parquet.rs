@@ -3,7 +3,7 @@
 //! The parquet output contains the same peptide intensity rows as the
 //! CSV output. The sample-level Arrow schema is:
 //!   * `ProteinName`, `PeptideCanonical`: `string`,
-//!   * `SampleID`, `Condition`: `dictionary<int8, string>`,
+//!   * `SampleID`, `Condition`: `dictionary<int32, string>`,
 //!   * `BioReplicate`: `int32`,
 //!   * `NormIntensity`: `float` (float32).
 //!
@@ -13,7 +13,7 @@
 //!   * `TechReplicate`: `int64`.
 
 use std::fs::File;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use arrow::array::{
@@ -43,20 +43,36 @@ const CONDITION: &str = "Condition";
 /// Column header for the normalized intensity.
 const NORM_INTENSITY: &str = "NormIntensity";
 
-/// One row of the peptide intensity matrix shared by the CSV and parquet
-/// writers, so both serialisations are byte-for-byte consistent on the values.
+const PEPTIDE_WRITE_BATCH_SIZE: usize = 65_536;
+
+/// One row of the peptide intensity matrix to be written to Parquet.
 #[derive(Debug, Clone, PartialEq)]
-pub struct PeptideParquetRow {
-    pub protein_name: String,
-    pub peptide_canonical: String,
-    pub sample_id: String,
+pub struct PeptideParquetRow<S = String> {
+    pub protein_name: S,
+    pub peptide_canonical: S,
+    pub sample_id: S,
     pub bio_replicate: i32,
-    pub condition: String,
+    pub condition: S,
     /// Run identifier and technical replicate, populated only when the matrix
     /// is aggregated at run level (`aggregation_level == "run"`).
-    pub run: Option<String>,
+    pub run: Option<S>,
     pub tech_replicate: Option<i64>,
     pub norm_intensity: f64,
+}
+
+impl PeptideParquetRow {
+    fn borrowed(&self) -> PeptideParquetRow<&str> {
+        PeptideParquetRow {
+            protein_name: &self.protein_name,
+            peptide_canonical: &self.peptide_canonical,
+            sample_id: &self.sample_id,
+            bio_replicate: self.bio_replicate,
+            condition: &self.condition,
+            run: self.run.as_deref(),
+            tech_replicate: self.tech_replicate,
+            norm_intensity: self.norm_intensity,
+        }
+    }
 }
 
 /// One raw row read from a peptide-matrix parquet, before the `peptides2protein`
@@ -396,23 +412,69 @@ pub fn write_peptide_parquet(
     rows: &[PeptideParquetRow],
     run_mode: bool,
 ) -> Result<()> {
-    let schema = Arc::new(peptide_schema(run_mode));
-    let batch = peptide_batch(&schema, rows, run_mode)?;
+    let mut writer = PeptideParquetWriter::new(path, run_mode)?;
+    for row in rows {
+        writer.push(row.borrowed())?;
+    }
+    writer.finish()
+}
 
-    let pending = PendingOutput::new(path)?;
-    let file = File::create(pending.path()).map_err(|source| MokumeError::Io {
-        path: path.to_path_buf(),
-        source,
-    })?;
-    let mut writer = ArrowWriter::try_new(file, schema, None)
-        .map_err(|source| parquet_error(path, &source.to_string()))?;
-    writer
-        .write(&batch)
-        .map_err(|source| parquet_error(path, &source.to_string()))?;
-    writer
-        .close()
-        .map_err(|source| parquet_error(path, &source.to_string()))?;
-    pending.commit()
+/// Write ordered peptide rows in batches, keeping the previous file until close succeeds.
+pub struct PeptideParquetWriter<'a> {
+    writer: ArrowWriter<File>,
+    pending: PendingOutput,
+    path: PathBuf,
+    schema: Arc<Schema>,
+    run_mode: bool,
+    rows: Vec<PeptideParquetRow<&'a str>>,
+}
+
+impl<'a> PeptideParquetWriter<'a> {
+    pub fn new(path: &Path, run_mode: bool) -> Result<Self> {
+        let schema = Arc::new(peptide_schema(run_mode));
+        let pending = PendingOutput::new(path)?;
+        let file = File::create(pending.path()).map_err(|source| MokumeError::Io {
+            path: path.to_path_buf(),
+            source,
+        })?;
+        let writer = ArrowWriter::try_new(file, Arc::clone(&schema), None)
+            .map_err(|source| parquet_error(path, &source.to_string()))?;
+        Ok(Self {
+            writer,
+            pending,
+            path: path.to_path_buf(),
+            schema,
+            run_mode,
+            rows: Vec::new(),
+        })
+    }
+
+    pub fn push(&mut self, row: PeptideParquetRow<&'a str>) -> Result<()> {
+        self.rows.push(row);
+        if self.rows.len() == PEPTIDE_WRITE_BATCH_SIZE {
+            self.flush_batch()?;
+        }
+        Ok(())
+    }
+
+    fn flush_batch(&mut self) -> Result<()> {
+        if !self.rows.is_empty() {
+            let batch = peptide_batch(&self.schema, &self.rows, self.run_mode)?;
+            self.writer
+                .write(&batch)
+                .map_err(|source| parquet_error(&self.path, &source.to_string()))?;
+            self.rows.clear();
+        }
+        Ok(())
+    }
+
+    pub fn finish(mut self) -> Result<()> {
+        self.flush_batch()?;
+        self.writer
+            .close()
+            .map_err(|source| parquet_error(&self.path, &source.to_string()))?;
+        self.pending.commit()
+    }
 }
 
 fn dictionary_field(name: &str) -> Field {
@@ -439,7 +501,7 @@ fn peptide_schema(run_mode: bool) -> Schema {
     Schema::new(fields)
 }
 
-fn dictionary_array(values: impl Iterator<Item = String>) -> Result<ArrayRef> {
+fn dictionary_array<'a>(values: impl Iterator<Item = &'a str>) -> Result<ArrayRef> {
     let mut builder = StringDictionaryBuilder::<Int32Type>::new();
     for value in values {
         builder
@@ -451,24 +513,22 @@ fn dictionary_array(values: impl Iterator<Item = String>) -> Result<ArrayRef> {
 
 fn peptide_batch(
     schema: &Arc<Schema>,
-    rows: &[PeptideParquetRow],
+    rows: &[PeptideParquetRow<&str>],
     run_mode: bool,
 ) -> Result<RecordBatch> {
     let protein = Arc::new(StringArray::from(
-        rows.iter()
-            .map(|row| row.protein_name.as_str())
-            .collect::<Vec<_>>(),
+        rows.iter().map(|row| row.protein_name).collect::<Vec<_>>(),
     )) as ArrayRef;
     let peptide = Arc::new(StringArray::from(
         rows.iter()
-            .map(|row| row.peptide_canonical.as_str())
+            .map(|row| row.peptide_canonical)
             .collect::<Vec<_>>(),
     )) as ArrayRef;
-    let sample = dictionary_array(rows.iter().map(|row| row.sample_id.clone()))?;
+    let sample = dictionary_array(rows.iter().map(|row| row.sample_id))?;
     let bio = Arc::new(Int32Array::from(
         rows.iter().map(|row| row.bio_replicate).collect::<Vec<_>>(),
     )) as ArrayRef;
-    let condition = dictionary_array(rows.iter().map(|row| row.condition.clone()))?;
+    let condition = dictionary_array(rows.iter().map(|row| row.condition))?;
     let intensity = Arc::new(Float32Array::from(
         rows.iter()
             .map(|row| row.norm_intensity as f32)
@@ -479,7 +539,7 @@ fn peptide_batch(
     if run_mode {
         let run = Arc::new(StringArray::from(
             rows.iter()
-                .map(|row| row.run.as_deref().unwrap_or_default())
+                .map(|row| row.run.unwrap_or_default())
                 .collect::<Vec<_>>(),
         )) as ArrayRef;
         let tech = Arc::new(Int64Array::from(
@@ -627,6 +687,47 @@ mod tests {
             assert_eq!(dictionary_strings(batch.column(4))?, expected_conditions);
             assert_eq!(read_peptide_parquet(&path)?.rows.len(), count);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn streaming_writer_preserves_order_across_a_batch_boundary() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("peptides.parquet");
+        let mut writer = PeptideParquetWriter::new(&path, false)?;
+        for index in 0..=PEPTIDE_WRITE_BATCH_SIZE {
+            let sample = if index % 2 == 0 { "S1" } else { "S2" };
+            writer.push(PeptideParquetRow {
+                protein_name: "P1",
+                peptide_canonical: "PEPTIDEK",
+                sample_id: sample,
+                bio_replicate: 1,
+                condition: "A",
+                run: None,
+                tech_replicate: None,
+                norm_intensity: index as f64,
+            })?;
+        }
+        writer.finish()?;
+
+        let table = read_peptide_parquet(&path)?;
+        assert_eq!(table.rows.len(), PEPTIDE_WRITE_BATCH_SIZE + 1);
+        for (index, row) in table.rows.iter().enumerate() {
+            assert_eq!(row.intensity, Some(index as f64));
+            assert_eq!(row.sample, if index % 2 == 0 { "S1" } else { "S2" });
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn streaming_writer_keeps_the_schema_when_empty() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("empty.parquet");
+        PeptideParquetWriter::new(&path, true)?.finish()?;
+
+        let builder = ParquetRecordBatchReaderBuilder::try_new(File::open(&path)?)?;
+        assert_eq!(builder.schema().as_ref(), &peptide_schema(true));
+        assert_eq!(builder.metadata().file_metadata().num_rows(), 0);
         Ok(())
     }
 

@@ -16,8 +16,8 @@ use mokume_core::{
 };
 use mokume_imputation::imputed_values;
 use mokume_io::{
-    MsstatsReader, PeptideParquetRow, ProteinGroupOrders, QpxFeatureRecord, QpxParquetReader,
-    QpxScoreValue, SdrfLookupCache, SdrfRawTable, SdrfRecord, SdrfTable, write_peptide_parquet,
+    MsstatsReader, ProteinGroupOrders, QpxFeatureRecord, QpxParquetReader, QpxScoreValue,
+    SdrfLookupCache, SdrfRawTable, SdrfRecord, SdrfTable,
 };
 use mokume_normalization::{
     RunCellKey, RunNormalizationMethod, RunNormalizationTransform, SampleNormalizationMethod,

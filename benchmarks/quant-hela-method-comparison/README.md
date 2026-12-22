@@ -11,13 +11,14 @@ cross-technology check.
 - piBAQ uses the current Rust core and runtime pyOpenMS digestion. The three
   Nagaraj inputs use their experimental proteases: Trypsin, Lys-C, and Glu-C.
 - Every within-dataset method comparison uses the same protein universe for
-  that dataset.
-- PXD013658.2, the 20th QPX input, has only one sample. MaxLFQ needs at least
+  that dataset. Each method's CV uses the samples in which that method reports
+  the protein (at least three), so the samples can differ between methods.
+- PXD013658.2, one of the 20 QPX inputs, has only one sample. MaxLFQ needs at least
   two samples, so the refresh leaves this dataset out of every comparison.
 - CV here is descriptive sample dispersion. The datasets are heterogeneous
   public studies, so this metric must not be presented as a technical-replicate
   reproducibility ranking.
-- No ground-truth abundance is available across the 19 studies. The benchmark
+- No ground-truth abundance is available across the 19 datasets. The benchmark
   therefore reports metric-specific behavior and does not declare a global
   winner.
 
@@ -44,7 +45,7 @@ for Top3, 0.8360 for piBAQ, and 0.8901 for Sum.
 
 DirectLFQ normalizes samples inside its own algorithm. The other five methods
 are computed from unnormalized peptide intensities, so sample loading
-differences remain in their CVs.
+differences can remain in their CVs.
 
 ![CV distribution](figures/cv_distribution.png)
 
@@ -80,9 +81,10 @@ python scripts/refresh_rust.py \
   --force
 ```
 
-PXD042233 (128 million peptide rows, 4,258 samples) sets the memory need. With
-`--threads 8`, quantifying all datasets peaked at about 28 GiB of resident
-memory.
+The tracked results were computed at mokume commit `7b4055e` with a reviewed
+human UniProt FASTA (SHA-256 `b205ed9970fe...`). That run used `--threads 8`,
+reused cached peptide tables, and peaked at about 28 GiB of resident memory. The
+largest input is PXD042233 (128 million peptide rows, 4,258 samples).
 
 The tracked `results/` directory contains summary metrics rather than the large
 protein matrices. The two existing PNG filenames and chart types are preserved.

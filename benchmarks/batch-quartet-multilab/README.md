@@ -33,8 +33,9 @@ Across the matched 53-protein universe, ComBat improved every method:
 - Top3: inter-batch correlation 0.8159 to 0.9594; batch RMSE 1.6060 to 0.1757.
 
 DirectLFQ normalizes samples inside its own algorithm. piBAQ, MaxLFQ, and Top3
-are computed from unnormalized peptide intensities, so their raw matrices keep
-the laboratory intensity offsets and start from a larger batch RMSE.
+are computed from unnormalized peptide intensities, so laboratory intensity
+offsets can remain in their raw matrices. The raw batch RMSE therefore does not
+compare the quantification algorithms alone.
 
 The CV and SNR metrics in `results/benchmark_metrics.csv` move in the same
 direction. Their absolute values are specific to this complete, matched protein
@@ -90,6 +91,9 @@ The script validates the six `evidence.txt` inputs, reconstructs the balanced
 72-sample design, quantifies all four methods with the Rust kernel, runs native
 Rust ComBat, writes the result CSV files, and redraws the two existing PNG
 figures. It does not use `inmoose` or median filling.
+
+The tracked results were computed at mokume commit `7b4055e` with a reviewed
+human UniProt FASTA (SHA-256 `b205ed9970fe...`).
 
 ## Archived script
 

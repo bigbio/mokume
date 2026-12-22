@@ -170,6 +170,12 @@ the provenance file and tool: another correction would subtract impurities
 twice. A value of `false`, an absent key, or a missing provenance file leaves
 correction enabled.
 
+A reporter channel at or below 1e-6 of the largest channel of its row counts as
+empty, after `--tmt-impurity` and when a QPX file is read: the least squares of
+an isotope correction leaves about 1e-16 of the row where a channel had no
+signal. MS1 labels such as SILAC and the runs of a label-free feature are read as
+they are.
+
 Channel names may carry a `TMT` prefix; `N`/`C` channels leak into the next
 channel of the same type (126 counts as `C`). With
 `--tmt-interference-floor`, each channel `c` of a row becomes

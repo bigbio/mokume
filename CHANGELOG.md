@@ -174,6 +174,17 @@ removed (see Removed).
   reference only in the plexes of its matching rows, and `--tmt-row-merge
   best-row` and `--tmt-interference-floor` use the same plexes, grouping the
   data files whose channels are in the same set of plexes.
+- `ratio` divides each peptidoform and charge by its own reference intensity in
+  the plex, and a peptide's ratio in a plex is the median over them. It averaged
+  all peptidoforms of a sequence at one charge before dividing, so a sample with
+  only the oxidized peptide was divided by a reference with only the unmodified
+  one. A peptide without a form measured in both channels now has no ratio, and
+  its peptidoforms still count once for `--min-unique`. With the default
+  `--ratio-normalization none`, only proteins with a peptide in several
+  peptidoforms change: 3 to 12% of the matrix cells of six TMT and one SILAC
+  dataset, by a median 0.01 to 0.02 log2, and 27% of those of the CPTAC SKCM
+  phosphoproteome (PDC000734), by a median 0.06. `median` centres each channel
+  on all its peptides, so it can shift the other proteins as well.
 - `ratio` names each protein by its whole group, as the other methods do. It
   named a unique row by its first accession, so the unique rows of a group such
   as `A;B` counted for `A`, together with those of a group `A`, and with

@@ -279,14 +279,17 @@ pub(crate) struct PeptideSampleKey {
 #[derive(Debug, Clone)]
 pub(crate) struct RatioPsm {
     pub(crate) protein: ProteinId,
+    /// The peptide whose ratio is the median over its precursors.
     pub(crate) peptide: PeptideId,
-    pub(crate) charge: i32,
+    /// The peptidoform and charge measured in both channels of a ratio.
+    pub(crate) precursor: PeptideId,
     pub(crate) sample: SampleId,
     pub(crate) plex: u32,
     pub(crate) intensity: f64,
 }
 
-pub(crate) type RatioPsmKey = (ProteinId, PeptideId, i32, SampleId, u32);
+/// (protein, peptide, precursor, sample, plex).
+pub(crate) type RatioPsmKey = (ProteinId, PeptideId, PeptideId, SampleId, u32);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RatioFractionMerge {
@@ -366,7 +369,6 @@ pub(crate) struct AggregationMeasurement<'a> {
     /// ratio method reads it.
     pub(crate) data_file: &'a str,
     pub(crate) label: Option<&'a str>,
-    pub(crate) charge: i32,
     /// Quantified by match-between-runs without an identification in its run.
     pub(crate) transferred: bool,
     pub(crate) replicate: Option<TechnicalReplicate>,

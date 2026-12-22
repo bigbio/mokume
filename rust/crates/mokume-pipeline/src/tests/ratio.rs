@@ -142,7 +142,6 @@ mod cases {
             sample_name,
             data_file,
             label: Some(label),
-            charge: 2,
             transferred: false,
             replicate: None,
             // The channels of one PSM share its source row.
@@ -191,6 +190,31 @@ mod cases {
         assert_eq!(ratio.peptide_counts(), HashMap::from([(case, 1)]));
         // One peptide with a ratio is below `min_unique_peptides`.
         assert!(ratio.finalize()?.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn a_peptide_counts_once_whatever_its_precursors() -> Result<(), Box<dyn std::error::Error>> {
+        let mut ratio = ratio_in_one_plex(RatioNormalization::None, 2);
+        // Precursors 0 and 1 of peptide 0 have log2 ratios 1 and 3, precursor
+        // 2 of peptide 1 has 8.
+        for (precursor, peptide, case) in [(0, 0, 2.0), (1, 0, 8.0), (2, 1, 256.0)] {
+            for (sample, intensity) in [(0, 1.0), (1, case)] {
+                let name = REF_AND_CASE[sample as usize];
+                let channel = (sample, name, "run.raw", name);
+                ratio.push(AggregationMeasurement {
+                    canonical: PeptideId(peptide),
+                    ..channel_measurement(channel, (0, precursor), intensity)
+                });
+            }
+        }
+        let case = CellKey {
+            protein: ProteinId(0),
+            sample: SampleId(1),
+        };
+        assert_eq!(ratio.peptide_counts(), HashMap::from([(case, 2)]));
+        // The median of the peptide ratios 2 and 8, not of 1, 3 and 8.
+        assert_eq!(ratio.finalize()?, HashMap::from([(case, 5.0)]));
         Ok(())
     }
 

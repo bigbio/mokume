@@ -258,7 +258,6 @@ impl<'a> SiteJoin<'a> {
                 sample_name,
                 data_file: &record.data_file,
                 label: record.label.as_deref(),
-                charge: feature.charge,
                 transferred: feature.transferred,
                 replicate,
                 row: 0,

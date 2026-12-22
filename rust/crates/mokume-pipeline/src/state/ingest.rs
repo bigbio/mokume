@@ -1,6 +1,6 @@
 use crate::accessions::{
-    matches_protein_contaminant, protein_group_name, register_id, register_loading_context,
-    run_qc_key, sample_name, sdrf_record, strip_contaminant_members,
+    matches_protein_contaminant, peptide_key, protein_group_name, register_id,
+    register_loading_context, run_qc_key, sample_name, sdrf_record, strip_contaminant_members,
 };
 use crate::aggregation::{FeatureAggregation, IntensityFactors};
 use crate::exports::{IntermediateExports, IntermediateMeasurement};
@@ -211,8 +211,7 @@ impl FeatureToProteinState {
         intensity_factors: Option<&IntensityFactors>,
     ) -> Result<IngestRecord> {
         let sample = register_id(&mut self.samples, sample_name, "sample")?;
-        let peptide_key = self.aggregation.peptide_key(feature);
-        let base_peptide = register_id(&mut self.peptides, &peptide_key, "peptide")?;
+        let base_peptide = register_id(&mut self.peptides, &peptide_key(feature), "peptide")?;
         let canonical_peptide = register_id(
             &mut self.canonical_peptides,
             &feature.sequence,
@@ -247,7 +246,6 @@ impl FeatureToProteinState {
             species: base_peptide,
             context,
             intensity,
-            charge: feature.charge,
             transferred: feature.transferred,
             row: self.feature_rows,
         })

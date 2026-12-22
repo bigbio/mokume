@@ -528,6 +528,11 @@ mokume quantify features2proteins \
     Ratio quantification handles cross-plex normalization inherently via
     per-plex reference division. Combining it with `--irs` is rejected.
 
+Each peptidoform and charge is divided by its own reference intensity in the
+plex. A peptide's ratio is the median over its peptidoforms and charge states in
+each plex, then over the plexes, and the protein ratio is the median over its
+peptides.
+
 With `--ratio-fraction-merge max`, Mokume takes the maximum per technical
 replicate and averages the measured replicates before calculating ratios.
 The default `mean` averages the positive measurements directly.
@@ -537,8 +542,10 @@ The default `mean` averages the positive measurements directly.
 
 A SILAC run is a plex of two or three channels. Ratio quantification gives each
 protein the median of its peptides' log2(channel / reference) within the run,
-so a peptide counts only when both channels were measured, and runs need no
-cross-run normalization.
+so a peptide counts only when both channels were measured in the same
+peptidoform and charge, and runs need no cross-run normalization. The isotope
+label is not part of the peptidoform: QPX lists the light and heavy channels of
+a peptide in one feature.
 
 ```bash
 mokume quantify features2proteins \

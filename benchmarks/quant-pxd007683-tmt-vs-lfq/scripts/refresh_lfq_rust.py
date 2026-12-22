@@ -411,7 +411,7 @@ def plot_mean_cv(metrics: pd.DataFrame, output: Path) -> None:
         0,
         1.015,
         "Same complete protein-condition universe across all methods; "
-        "no normalization or imputation",
+        "no run or sample normalization except inside DirectLFQ; no imputation",
         transform=axis.transAxes,
         color="#475569",
         fontsize=9,

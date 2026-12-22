@@ -182,8 +182,8 @@ fn accumulate_protein(protein: &str, members: &[MemberIndex<'_>]) -> Combined {
 /// passthrough when exactly 1, NaN when none. The members test the same
 /// contrast on the same matrix, so their p-values are strongly dependent;
 /// Fisher's method assumes independence and gives p-values that are too small,
-/// while the Cauchy combination stays valid under arbitrary dependence for
-/// small p-values.
+/// while the Cauchy tail approximation accommodates dependence for small
+/// p-values. It does not correct miscalibrated members.
 fn combine_p_values(p_values: &[f64]) -> f64 {
     match p_values.len() {
         0 => f64::NAN,

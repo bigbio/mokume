@@ -42,7 +42,7 @@ fn check(case: &Case) {
         .zip(&sp)
         .map(|(d, s)| compute_d_stat(d, s, a1, a2))
         .collect::<Vec<_>>();
-    let p = calculate_p(&observed, &perm);
+    let p = calculate_p(&observed, &perm, 0);
     let bh = bh_adjust(&p);
     let fdr = permutation_fdr(&observed, &perm);
     for (label, actual, expected) in [
@@ -100,10 +100,13 @@ fn cutoff_ties_use_the_official_pair_order_and_threshold() {
 #[test]
 fn missing_permutation_statistics_follow_official_sort_na_removal() {
     // ROTS 2.2.0 calculateP(c(2,1), c(3,NaN,0,1)); R sort removes NaN.
-    let actual = calculate_p(&[2.0, 1.0], &[vec![3.0, f64::NAN], vec![0.0, 1.0]]);
+    let actual = calculate_p(&[2.0, 1.0], &[vec![3.0, f64::NAN], vec![0.0, 1.0]], 0);
     assert_eq!(actual, [1.0 / 3.0, 2.0 / 3.0]);
-    assert_eq!(calculate_p(&[1.0], &[vec![f64::INFINITY, 0.0]]), [0.5]);
+    assert_eq!(calculate_p(&[1.0], &[vec![f64::INFINITY, 0.0]], 0), [0.5]);
+    // The floor of an ensemble member uses the same denominator.
+    let floored = calculate_p(&[4.0], &[vec![3.0, f64::NAN], vec![0.0, 1.0]], 1);
+    assert_eq!(floored, [1.0 / 3.0]);
     // Preserve the matrix contract for non-estimable outputs instead of p=0.
-    assert!(calculate_p(&[f64::NAN], &[vec![1.0]])[0].is_nan());
-    assert!(calculate_p(&[1.0], &[vec![f64::NAN]])[0].is_nan());
+    assert!(calculate_p(&[f64::NAN], &[vec![1.0]], 0)[0].is_nan());
+    assert!(calculate_p(&[1.0], &[vec![f64::NAN]], 0)[0].is_nan());
 }

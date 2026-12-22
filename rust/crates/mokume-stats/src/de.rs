@@ -34,7 +34,7 @@ pub use limrots::{
     LimRotsOptions, LimRotsOutput, limrots_two_group, limrots_two_group_with_options,
 };
 use proda::proda_run;
-pub use rots::rots_two_group;
+pub use rots::{rots_ensemble_member, rots_two_group};
 
 /// Direction call matching mokume's `significance` column.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

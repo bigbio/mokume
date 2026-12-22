@@ -286,12 +286,24 @@ The member p-values are combined with the Cauchy combination test (Liu & Xie
 p-values are strongly dependent. Fisher's method, which assumes independent
 p-values, made the combined p-values too small: on the label-free DDA
 spike-in studies of mokumebench, the ensemble's median false discovery
-proportion was 37%, against 13% for DEqMS. The Cauchy combination stays
-valid under dependence for small p-values and gives 11%.
+proportion was 37%, against 13% for DEqMS. The Cauchy combination uses an
+approximation for small p-values that accommodates dependence, and gives 11%.
+Its accuracy depends on the joint distribution of the member statistics.
 
-Exact zero p-values remain evidence: for multiple members they are floored
-at the smallest positive normal float before the Cauchy transform. A single
-member's p-value passes through unchanged. The combination is not truncated:
+It does not correct the members either. ROTS and LimROTS choose their statistic
+for the observed grouping and pool the permuted statistics of correlated
+proteins, so their smallest p-values are somewhat too small. In random splits of
+CPTAC samples of one condition, six against six, they were at or below 0.001
+about 1.2 times as often as expected, against 1.0 to 1.1 times for their
+ensembles with limma.
+
+A `rots` member reports at least one over the number of pooled permuted
+statistics, the smallest p-value its permutations can resolve and the floor
+LimROTS uses; ROTS on its own reports 0 there, as the Bioconductor package
+does. A p-value of the other members that underflows to 0 remains evidence: for
+multiple members it is floored at the smallest positive normal float before the
+Cauchy transform. A protein with a p-value from one member only keeps the
+p-value that member reports. The combination is not truncated:
 a member with p near 1 can offset small p-values from other members, so
 `[1e-8, 1e-8, 1]` combines to a value near 1. Inspect the member results when
 methods disagree; this is a property of the Cauchy test, not missing evidence.

@@ -259,7 +259,7 @@ def peptide_table_stats(
         FROM read_parquet(?)
         """,
         [str(combined)],
-    ).fetchall()[0]
+    ).fetchone()
     return tuple(map(int, stats))
 
 

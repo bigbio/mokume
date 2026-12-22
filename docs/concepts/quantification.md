@@ -368,17 +368,23 @@ Simply sums all peptide intensities per protein per sample. The simplest approac
 
 ## Ratio (PS Protocol)
 
-For **multi-plex TMT experiments with reference channels**, the ratio method computes log2(sample/reference) per PSM per plex, then aggregates to protein level via median.
+For **multi-plex TMT experiments with reference channels**, the ratio method computes log2(sample/reference) for each peptidoform and charge in each plex, then aggregates to protein level via median.
 
 ```text
 PSM intensities → average fractions → divide by reference → log2
-→ median by peptide → median by protein → wide matrix
+→ median by peptide in each plex → median over plexes
+→ median by protein → wide matrix
 ```
 
 This method requires an SDRF file to detect reference samples and plexes.
+A ratio compares the same peptidoform at the same charge in both channels: an
+oxidized peptide is never divided by its unmodified form, so a peptide whose
+sample and reference channels have only different forms has no ratio. A
+peptide is a sequence; its ratio in a plex is the median over its peptidoforms
+and charge states, and each peptide counts once in the protein median.
 `--min-unique` applies per (protein, sample) and counts the peptides with a
 ratio there, that is, with a positive intensity in the sample and in its plex
-reference; the charge states of a peptide count once. The DEqMS peptide counts
+reference; the peptidoforms and charge states of a peptide count once. The DEqMS peptide counts
 of the Rust kernel count the same peptides.
 
 For replicated conditions, `--min-sample-correlation <r>` can remove samples

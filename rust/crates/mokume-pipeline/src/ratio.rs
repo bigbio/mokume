@@ -87,8 +87,8 @@ impl RatioAggregation {
         self.measured.insert((measurement.sample, plex));
         let record = RatioPsm {
             protein: measurement.protein,
-            peptide: measurement.peptide,
-            charge: measurement.charge,
+            peptide: measurement.canonical,
+            precursor: measurement.peptide,
             sample: measurement.sample,
             plex,
             intensity: measurement.intensity,
@@ -172,17 +172,17 @@ impl RatioAggregation {
     }
 
     /// Reduce the buffered PSMs to one log2 ratio per (protein, peptide,
-    /// sample). Within each plex a peptide's ratio is the median over its
-    /// charge states, and it has one when a PSM has a positive intensity in
-    /// the sample and in the plex reference. A sample measured in several
-    /// plexes, such as the two runs of a label swap, takes the median of its
-    /// plex ratios, so each plex counts once.
+    /// sample). Within each plex a precursor (peptidoform and charge) has a
+    /// ratio when it has a positive intensity in the sample and in the plex
+    /// reference, and a peptide's ratio is the median over its precursors. A
+    /// sample measured in several plexes, such as the two runs of a label swap,
+    /// takes the median of its plex ratios, so each plex counts once.
     fn settle(&mut self, references: &HashSet<(SampleId, u32)>) {
         let records = std::mem::take(&mut self.records);
         let mut averaged = average_ratio_fractions(&records, self.fraction_merge);
         averaged.extend(self.replicate_maxima.take_means().map(
-            |((protein, peptide, charge, sample, plex), [intensity])| {
-                (protein, peptide, charge, sample, plex, intensity)
+            |((protein, peptide, precursor, sample, plex), [intensity])| {
+                (protein, peptide, precursor, sample, plex, intensity)
             },
         ));
         let reference_intensity = ratio_reference_intensities(&averaged, references);
@@ -216,7 +216,7 @@ impl RatioPsm {
         (
             self.protein,
             self.peptide,
-            self.charge,
+            self.precursor,
             self.sample,
             self.plex,
         )
@@ -572,7 +572,7 @@ fn sorted_unique<'a>(values: impl Iterator<Item = &'a str>) -> Vec<String> {
     values
 }
 
-/// One intensity per (protein, peptide, charge, sample, plex): the merge of
+/// One intensity per (protein, peptide, precursor, sample, plex): the merge of
 /// its PSMs over the fractions of the plex.
 fn average_ratio_fractions(
     records: &[RatioPsm],
@@ -587,9 +587,9 @@ fn average_ratio_fractions(
     }
     grouped
         .into_iter()
-        .filter_map(|((protein, peptide, charge, sample, plex), values)| {
+        .filter_map(|((protein, peptide, precursor, sample, plex), values)| {
             merge_ratio_values(values, fraction_merge)
-                .map(|intensity| (protein, peptide, charge, sample, plex, intensity))
+                .map(|intensity| (protein, peptide, precursor, sample, plex, intensity))
         })
         .collect()
 }
@@ -612,12 +612,12 @@ fn usable_ratio_intensity(value: f64) -> bool {
 fn ratio_reference_intensities(
     averaged: &[RatioMeasurement],
     references: &HashSet<(SampleId, u32)>,
-) -> HashMap<(ProteinId, PeptideId, i32, u32), f64> {
-    let mut grouped = HashMap::<(ProteinId, PeptideId, i32, u32), Vec<f64>>::new();
-    for (protein, peptide, charge, sample, plex, intensity) in averaged {
+) -> HashMap<PlexPrecursorKey, f64> {
+    let mut grouped = HashMap::<PlexPrecursorKey, Vec<f64>>::new();
+    for (protein, _, precursor, sample, plex, intensity) in averaged {
         if references.contains(&(*sample, *plex)) {
             grouped
-                .entry((*protein, *peptide, *charge, *plex))
+                .entry((*protein, *precursor, *plex))
                 .or_default()
                 .push(*intensity);
         }
@@ -628,22 +628,25 @@ fn ratio_reference_intensities(
         .collect()
 }
 
-/// (protein, peptide, charge, sample, plex, intensity).
-type RatioMeasurement = (ProteinId, PeptideId, i32, SampleId, u32, f64);
+/// (protein, peptide, precursor, sample, plex, intensity).
+type RatioMeasurement = (ProteinId, PeptideId, PeptideId, SampleId, u32, f64);
+
+/// A (protein, precursor, plex) key.
+type PlexPrecursorKey = (ProteinId, PeptideId, u32);
 
 /// The log2 ratios of each (protein, peptide, sample, plex) to the plex
-/// reference, one per charge state.
+/// reference, one per precursor.
 fn ratio_peptide_log2_ratios(
     averaged: &[RatioMeasurement],
     references: &HashSet<(SampleId, u32)>,
-    reference_intensity: &HashMap<(ProteinId, PeptideId, i32, u32), f64>,
+    reference_intensity: &HashMap<PlexPrecursorKey, f64>,
 ) -> HashMap<PlexPeptideKey, Vec<f64>> {
     let mut ratios = HashMap::<PlexPeptideKey, Vec<f64>>::new();
-    for (protein, peptide, charge, sample, plex, intensity) in averaged {
+    for (protein, peptide, precursor, sample, plex, intensity) in averaged {
         if references.contains(&(*sample, *plex)) {
             continue;
         }
-        let Some(reference) = reference_intensity.get(&(*protein, *peptide, *charge, *plex)) else {
+        let Some(reference) = reference_intensity.get(&(*protein, *precursor, *plex)) else {
             continue;
         };
         if *intensity > 0.0 && *reference > 0.0 {

@@ -185,7 +185,6 @@ pub(crate) struct IngestRecord {
     /// to assign.
     context: Option<u32>,
     intensity: f64,
-    charge: i32,
     /// Quantified by match-between-runs without an identification in its run.
     transferred: bool,
     /// Source row of the feature (see [`FeatureToProteinState::feature_rows`]).
@@ -212,7 +211,6 @@ impl IngestRecord {
             sample_name,
             data_file,
             label,
-            charge: self.charge,
             transferred: self.transferred,
             replicate,
             row: self.row,

@@ -1,4 +1,4 @@
-use crate::accessions::{peptide_key, rename_contaminant_twins};
+use crate::accessions::rename_contaminant_twins;
 use crate::aggregation::{
     AggregationMeasurement, FeatureAggregation, FeatureWeights, MaxLfqFeatureAggregation,
     PeptideCells, PeptideIntensities, PibaqAggregation, PibaqFeatureAggregation, RatioAggregation,
@@ -15,9 +15,9 @@ use crate::solvers::{
 };
 use crate::state::CellKey;
 use crate::{
-    DirectLfqRetain, FeatureToProteinsConfig, HashMap, HashSet, PeptideId, ProteinId,
-    QpxFeatureRecord, QuantMethod, Result, SampleId, SampleNormalizationMethod, SdrfRawTable,
-    SdrfTable, StringIdRegistry, direct_lfq_aligned_with, invalid_input, median, median_finite,
+    DirectLfqRetain, FeatureToProteinsConfig, HashMap, HashSet, PeptideId, ProteinId, QuantMethod,
+    Result, SampleId, SampleNormalizationMethod, SdrfRawTable, SdrfTable, StringIdRegistry,
+    direct_lfq_aligned_with, invalid_input, median, median_finite,
 };
 
 impl FeatureAggregation {
@@ -329,13 +329,6 @@ impl FeatureAggregation {
             self,
             Self::Median(_) | Self::Abd(_) | Self::PeptideCount(_) | Self::TopN { .. }
         )
-    }
-
-    pub(crate) fn peptide_key(&self, feature: &QpxFeatureRecord) -> String {
-        match self {
-            Self::Ratio(_) => feature.sequence.clone(),
-            _ => peptide_key(feature),
-        }
     }
 
     /// The protein values and, for `cell_precision`, each cell's precision.

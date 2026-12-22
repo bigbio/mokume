@@ -109,6 +109,12 @@ removed (see Removed).
   as before and now logs why. In an ensemble such a member votes as `limma`,
   once beside a `limma` member, and the log warns when fewer distinct methods
   than `--de-ensemble-min-k` remain.
+- A `rots` member of an ensemble enters the Cauchy combination with at least one
+  over the number of pooled permuted statistics, the floor LimROTS uses, where
+  its permutation p-value is 0. The 0 was taken as about 1e-308, so such a
+  protein got a combined p-value near that whatever the other members reported.
+  `rots` on its own still reports 0, and ensembles without a `rots` member, such
+  as the default one, are unchanged.
 - `--filter-score` reads the typed `peptide_qvalue`, `precursor_qvalue` and
   `global_qvalue` columns whenever the file has them, also when some rows are
   null; a null value fails the filter. QPX files without these columns still use

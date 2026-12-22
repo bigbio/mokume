@@ -209,8 +209,9 @@ pub(crate) fn build_n_grid(k_max: usize) -> Vec<usize> {
 
 /// Compute permutation p-values. For each observed
 /// `|d|` (descending), count how many permuted `|d|` values are `>=` it, divided
-/// by the total permuted count; scatter back to the original protein order.
-fn calculate_p(observed: &[f64], permuted: &[Vec<f64>]) -> Vec<f64> {
+/// by the total permuted count; scatter back to the original protein order. A
+/// count below `least_count` is raised to it.
+fn calculate_p(observed: &[f64], permuted: &[Vec<f64>], least_count: usize) -> Vec<f64> {
     let n = observed.len();
     // Observed indices sorted by descending |d| (stable, like argsort).
     let mut obs_order = (0..n).collect::<Vec<_>>();
@@ -243,7 +244,7 @@ fn calculate_p(observed: &[f64], permuted: &[Vec<f64>]) -> Vec<f64> {
         while j < n_perm && perm_flat[j] >= *obs {
             j += 1;
         }
-        p_sorted[position] = j as f64 / n_perm as f64;
+        p_sorted[position] = j.max(least_count) as f64 / n_perm as f64;
     }
     scatter(&obs_order, &p_sorted)
 }
@@ -494,7 +495,7 @@ fn std_ddof1(values: &[f64]) -> f64 {
 /// first `n_a` columns in condition A and the next `n_b` in condition B. Proteins
 /// without at least `MIN_PER_GROUP` finite observations in BOTH groups are
 /// dropped before testing (matching `filter_testable`). Returns one [`DeResult`]
-/// per testable protein, sorted by adjusted p-value ascending (BH), reproducing
+/// per testable protein, sorted by adjusted p-value ascending, reproducing
 /// mokume's `DifferentialExpression(method="rots")` output contract: `pvalue`
 /// carries the permutation p-value, `adj_pvalue` the native permutation FDR, and
 /// `t_statistic` carries the ROTS `d_stat` (the method's extra column).
@@ -516,9 +517,53 @@ pub fn rots_two_group(
         n_b,
         fdr_threshold,
         log2fc_threshold,
-        DEFAULT_N_BOOT,
-        PRNG_SEED,
+        Resampling::default(),
     )
+}
+
+/// [`rots_two_group`] as an ensemble member. A statistic above every permuted
+/// one gets one over the number of pooled permuted statistics, the smallest
+/// p-value they can resolve, as LimROTS reports it, instead of 0. The Cauchy
+/// combination would otherwise turn that 0 into near certainty. The adjusted
+/// p-values and the calls are the same.
+pub fn rots_ensemble_member(
+    proteins: &[String],
+    rows: &[&[f64]],
+    n_a: usize,
+    n_b: usize,
+    fdr_threshold: f64,
+    log2fc_threshold: f64,
+) -> Vec<DeResult> {
+    rots_two_group_seeded(
+        proteins,
+        rows,
+        n_a,
+        n_b,
+        fdr_threshold,
+        log2fc_threshold,
+        Resampling {
+            least_count: 1,
+            ..Resampling::default()
+        },
+    )
+}
+
+/// The random draws of a ROTS run and the smallest count of permuted
+/// statistics behind a p-value.
+struct Resampling {
+    n_boot: usize,
+    seed: u64,
+    least_count: usize,
+}
+
+impl Default for Resampling {
+    fn default() -> Self {
+        Self {
+            n_boot: DEFAULT_N_BOOT,
+            seed: PRNG_SEED,
+            least_count: 0,
+        }
+    }
 }
 
 /// Seedable core of [`rots_two_group`], exposed for deterministic-property tests
@@ -532,8 +577,7 @@ fn rots_two_group_seeded(
     n_b: usize,
     fdr_threshold: f64,
     log2fc_threshold: f64,
-    n_boot: usize,
-    seed: u64,
+    resampling: Resampling,
 ) -> Vec<DeResult> {
     // filter_testable: keep proteins with >= MIN_PER_GROUP finite obs per group.
     let kept = rows
@@ -547,15 +591,16 @@ fn rots_two_group_seeded(
     }
 
     let mat = kept.iter().map(|(_, row)| row.clone()).collect::<Vec<_>>();
-    let mut rng = SplitMix64::new(seed);
+    let mut rng = SplitMix64::new(resampling.seed);
 
-    let (best_a1, best_a2, _best_k, perm_d) = bootstrap_optimize(&mat, n_a, n_boot, &mut rng);
+    let (best_a1, best_a2, _best_k, perm_d) =
+        bootstrap_optimize(&mat, n_a, resampling.n_boot, &mut rng);
 
     let (d_obs, s_obs) = group_stats(&mat, n_a);
     let d_stat = compute_d_stat(&d_obs, &s_obs, best_a1, best_a2);
 
     // The official p-value pools the permutations already used for optimization.
-    let p_values = calculate_p(&d_stat, &perm_d);
+    let p_values = calculate_p(&d_stat, &perm_d, resampling.least_count);
     let adjusted = permutation_fdr(&d_stat, &perm_d);
 
     let mut results = Vec::with_capacity(kept.len());
@@ -614,7 +659,7 @@ fn testable(row: &[f64], n_a: usize, n_b: usize) -> bool {
 mod tests {
     use super::{
         SplitMix64, build_n_grid, build_ssq_grid, calculate_p, compute_d_stat, group_stats,
-        rots_two_group, rots_two_group_seeded,
+        rots_ensemble_member, rots_two_group, rots_two_group_seeded,
     };
     use crate::de::{DEFAULT_FDR_THRESHOLD, DEFAULT_LOG2FC_THRESHOLD, Significance};
 
@@ -745,7 +790,7 @@ mod tests {
             vec![1.0, 4.0, -0.5],
             vec![0.0, 0.05, 0.0],
         ];
-        let p = calculate_p(&observed, &permuted);
+        let p = calculate_p(&observed, &permuted, 0);
         let expected = [
             0.13333333333333333,
             0.4666666666666667,
@@ -755,6 +800,31 @@ mod tests {
         ];
         for (i, (a, e)) in p.iter().zip(expected).enumerate() {
             assert_close(*a, e, &format!("calculate_p[{i}]"));
+        }
+    }
+
+    #[test]
+    fn an_ensemble_member_reports_no_p_value_below_its_permutations() {
+        // 40 proteins, 8 against 8 samples, two of them with a large shift that
+        // no permutation reaches.
+        let mut rng = SplitMix64::new(1);
+        let mut rows = (0..40)
+            .map(|_| (0..16).map(|_| rng.next_gaussian()).collect::<Vec<_>>())
+            .collect::<Vec<_>>();
+        for row in &mut rows[..2] {
+            row[..8].iter_mut().for_each(|value| *value += 20.0);
+        }
+        let proteins = (0..rows.len()).map(|i| format!("P{i}")).collect::<Vec<_>>();
+        let refs = rows.iter().map(Vec::as_slice).collect::<Vec<_>>();
+        let alone = rots_two_group(&proteins, &refs, 8, 8, 0.05, 0.5);
+        let member = rots_ensemble_member(&proteins, &refs, 8, 8, 0.05, 0.5);
+        let resolution = 1.0 / (rows.len() * 2 * super::DEFAULT_N_BOOT) as f64;
+        assert!(alone.iter().any(|row| row.p_value == 0.0));
+        for (alone, member) in alone.iter().zip(&member) {
+            assert_eq!(member.p_value, alone.p_value.max(resolution));
+            assert_eq!(member.log_p_value, member.p_value.ln());
+            assert_eq!(member.adj_p_value, alone.adj_p_value);
+            assert_eq!(member.significance, alone.significance);
         }
     }
 
@@ -845,8 +915,10 @@ mod tests {
             4,
             DEFAULT_FDR_THRESHOLD,
             DEFAULT_LOG2FC_THRESHOLD,
-            20,
-            super::PRNG_SEED,
+            super::Resampling {
+                n_boot: 20,
+                ..super::Resampling::default()
+            },
         );
         assert_eq!(results.len(), 30, "all proteins testable");
 

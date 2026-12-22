@@ -54,7 +54,7 @@ use mokume_stats::de::{
     AdaptiveFdrMethod, AppliedFdrMethod, DeResult, DeqmsFallback, EffectSizeGateMethod,
     EnsembleResult, PrecisionRows, Significance, adaptive_adjust, combine_de_results,
     deqms_two_group, deqms_two_group_weighted, estimate_effect_size_gate, ihw_correction,
-    limma_two_group, limrots_two_group, proda_two_group, rots_two_group,
+    limma_two_group, limrots_two_group, proda_two_group, rots_ensemble_member, rots_two_group,
 };
 
 use crate::{ProteinMatrix, invalid_input};
@@ -425,8 +425,7 @@ fn finalize_member_results(
     mut results: Vec<DeResult>,
     config: &DifferentialExpressionConfig,
 ) -> Result<Vec<DeResult>> {
-    // LimROTS preserves official BH.pvalue; ROTS preserves BH-adjusted permutation p-values.
-    // All other methods
+    // LimROTS and ROTS keep their native permutation FDR. All other methods
     // apply the configured correction over the raw p-values.
     if !matches!(method, MemberMethod::Limrots | MemberMethod::Rots) {
         if is_ihw(config) {
@@ -622,7 +621,11 @@ fn run_ensemble(
     let mut members: Vec<(String, Vec<DeResult>)> = Vec::new();
     for name in ensemble_member_names(prepared, config)? {
         let method = parse_ensemble_method(&name)?;
-        let (result, fallback) = run_member(method, prepared, config)?;
+        let (result, fallback) = if matches!(method, MemberMethod::Rots) {
+            (run_rots_ensemble_member(prepared, config)?, None)
+        } else {
+            run_member(method, prepared, config)?
+        };
         // A DEqMS member that fell back gave the limma statistics: it votes as
         // limma, and limma votes once.
         let name = if fallback.is_some() {
@@ -657,6 +660,23 @@ fn run_ensemble(
         config.fdr_threshold,
     );
     Ok(finalize_ensemble_results(combined, config))
+}
+
+/// ROTS for the Cauchy combination, which must not take a permutation p-value
+/// of 0 as certainty.
+fn run_rots_ensemble_member(
+    prepared: &Prepared<'_>,
+    config: &DifferentialExpressionConfig,
+) -> Result<Vec<DeResult>> {
+    let results = rots_ensemble_member(
+        prepared.proteins,
+        prepared.rows,
+        prepared.n_a,
+        prepared.n_b,
+        config.fdr_threshold,
+        config.log2fc_threshold,
+    );
+    finalize_member_results(MemberMethod::Rots, results, config)
 }
 
 /// The member methods for one contrast. The LimROTS kernel accepts only
@@ -2899,6 +2919,57 @@ mod tests {
             output: Some(output.to_path_buf()),
             ..DifferentialExpressionConfig::default()
         }
+    }
+
+    /// The p-value of the first of 40 proteins, 8 against 8 samples. Its shift is
+    /// beyond every ROTS permutation and leaves limma a p-value above 0.
+    fn shifted_protein_p_value(config: &DifferentialExpressionConfig) -> TestResult<f64> {
+        let values = (0..40_usize)
+            .map(|protein| {
+                (0..16_usize)
+                    .map(|sample| {
+                        let noise = ((protein * 31 + sample * 17) * 7919 % 101) as f64 / 101.0;
+                        let shift = f64::from(u8::from(protein == 0 && sample < 8));
+                        (20.0 + noise + shift).exp2()
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>();
+        let proteins = (0..40).map(|index| format!("P{index}")).collect::<Vec<_>>();
+        let inputs = MatrixDeInputs::default();
+        let rows =
+            match differential_expression_matrix(&proteins, &values, 8, 8, inputs, config, None)? {
+                MatrixDifferentialExpressionResults::Standard(rows) => rows
+                    .into_iter()
+                    .map(|row| (row.protein, row.p_value))
+                    .collect::<HashMap<_, _>>(),
+                MatrixDifferentialExpressionResults::Ensemble(rows) => rows
+                    .into_iter()
+                    .map(|row| (row.protein, row.p_value))
+                    .collect(),
+            };
+        Ok(rows["P0"])
+    }
+
+    #[test]
+    fn an_ensemble_of_rots_reports_the_resolution_of_its_permutations() -> TestResult<()> {
+        let output = std::path::Path::new("unused");
+        let ensemble = |methods: &[&str]| {
+            let mut config = ensemble_config(output, methods);
+            config.ensemble_min_k = 1;
+            shifted_protein_p_value(&config)
+        };
+        let resolution = 1.0 / (40.0 * 200.0);
+        assert_eq!(shifted_protein_p_value(&de_config(output, "rots"))?, 0.0);
+        assert_eq!(ensemble(&["rots"])?, resolution);
+        // Beside limma, the resolution enters the Cauchy combination.
+        let limma = shifted_protein_p_value(&de_config(output, "limma"))?;
+        assert!(limma > 1e-15 && limma < resolution, "{limma}");
+        let cot = |p: f64| 1.0 / (p * std::f64::consts::PI).tan();
+        let statistic = f64::midpoint(cot(limma), cot(resolution));
+        let expected = 1.0_f64.atan2(statistic) / std::f64::consts::PI;
+        assert_eq!(ensemble(&["limma", "rots"])?, expected);
+        Ok(())
     }
 
     #[test]

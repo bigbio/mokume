@@ -92,8 +92,8 @@ The script validates the six `evidence.txt` inputs, reconstructs the balanced
 Rust ComBat, writes the result CSV files, and redraws the two existing PNG
 figures. It does not use `inmoose` or median filling.
 
-The tracked results were computed at mokume commit `7b4055e` with a reviewed
-human UniProt FASTA (SHA-256 `b205ed9970fe...`).
+The tracked results were computed at mokume commit `7b4055e` with pyOpenMS 3.4.0
+and a reviewed human UniProt FASTA (SHA-256 `b205ed9970fe...`).
 
 ## Archived script
 

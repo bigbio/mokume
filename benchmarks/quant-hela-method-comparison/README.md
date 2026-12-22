@@ -81,10 +81,11 @@ python scripts/refresh_rust.py \
   --force
 ```
 
-The tracked results were computed at mokume commit `7b4055e` with a reviewed
-human UniProt FASTA (SHA-256 `b205ed9970fe...`). That run used `--threads 8`,
-reused cached peptide tables, and peaked at about 28 GiB of resident memory. The
-largest input is PXD042233 (128 million peptide rows, 4,258 samples).
+The tracked results were computed at mokume commit `7b4055e` with pyOpenMS 3.4.0
+and a reviewed human UniProt FASTA (SHA-256 `b205ed9970fe...`). That run used
+`--threads 8`, reused cached peptide tables, and peaked at about 28 GiB of
+resident memory. The largest input is PXD042233 (128 million peptide rows, 4,258
+samples).
 
 The tracked `results/` directory contains summary metrics rather than the large
 protein matrices. The two existing PNG filenames and chart types are preserved.

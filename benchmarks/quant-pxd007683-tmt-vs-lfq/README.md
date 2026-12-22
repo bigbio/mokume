@@ -32,8 +32,8 @@ keeps the default `unique` shared-peptide mode: a protein value uses only the
 peptides unique to it within its family, and a family without such peptides is
 reported as one family row.
 
-The peptide filters differ by method. piBAQ has no minimum number of unique
-peptides, while the other six methods require two.
+The peptide filters differ by method. The two-unique-peptide filter applies to
+the other six methods; piBAQ uses only the family-unique evidence rule above.
 
 ### Technical reproducibility
 
@@ -71,7 +71,8 @@ method.
 This rule does not check that MaxLFQ can link the samples. For 90 proteins, too
 few shared peptides connect the samples, so MaxLFQ scales separate groups of
 samples independently and the ratios between those groups are not identifiable.
-The statistics still include these proteins:
+Some of these proteins pass the replicate filters. The table shows how the
+results change without the entries that mix such sample groups:
 
 | Statistic | Entries that mix sample groups | MaxLFQ, all entries | MaxLFQ, without them |
 |---|---|---|---|
@@ -122,9 +123,10 @@ The script writes the seven protein matrices to the ignored
 `data/current-rust/lfq/` directory, versioned metric tables to `results/`, and
 the four refreshed LFQ figures shown above to `figures/`.
 
-The tracked results were computed at mokume commit `7b4055e`. The feature table
-is a local QPX 1.1 conversion of the quantms (OpenMS) output for the LFQ arm
-(SHA-256 `c9963927d4d6...`); the FASTA is `6ba6aab8c516...`.
+The tracked results were computed at mokume commit `7b4055e` with pyOpenMS
+3.4.0. The feature table is a local QPX 1.1 conversion of the quantms (OpenMS)
+output for the LFQ arm (SHA-256 `c9963927d4d6...`); the FASTA is
+`6ba6aab8c516...`.
 
 ## Reproduce the iBAQ comparator
 

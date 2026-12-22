@@ -15,6 +15,10 @@ use parquet::arrow::arrow_reader::{ParquetRecordBatchReader, ParquetRecordBatchR
 use parquet::file::metadata::ParquetMetaData;
 use parquet::schema::types::SchemaDescriptor;
 
+/// Channel intensities at or below this fraction of the largest channel of
+/// their row are residue of an isotope-impurity correction, not a signal.
+pub const SOLVER_RESIDUE_FRACTION: f64 = 1e-6;
+
 // Column-name candidates in priority order. The reader decodes exactly these
 // columns, so a QPX file's other (often large nested) columns are skipped.
 const SEQUENCE_COLUMNS: &[&str] = &["sequence", "Sequence"];
@@ -545,15 +549,13 @@ fn flatten_qpx_row(
     let transferred =
         row_transferred(columns, row, &metadata, &entries, labels_are_runs, run_keys)?;
     drop_imputed_entries(&mut entries, columns.imputed_labels, row)?;
-    records.extend(
-        entries
-            .into_iter()
-            .filter(|entry| entry.intensity.is_finite())
-            .enumerate()
-            .map(|(index, entry)| {
-                qpx_feature_record(&metadata, entry, labels_are_runs, transferred, index == 0)
-            }),
-    );
+    entries.retain(|entry| entry.intensity.is_finite());
+    if !labels_are_runs {
+        clear_solver_residue(&mut entries);
+    }
+    records.extend(entries.into_iter().enumerate().map(|(index, entry)| {
+        qpx_feature_record(&metadata, entry, labels_are_runs, transferred, index == 0)
+    }));
     Ok(scored)
 }
 
@@ -724,6 +726,31 @@ fn selected_score_value(
                 value: required_score_value(array, row, name, row)?,
                 higher_better,
             }))
+        }
+    }
+}
+
+/// Whether a label names an isobaric reporter channel, which ends in its nominal
+/// mass: `TMT127N`, `TMT128ND`, or `ITRAQ114`, but not `SILAC light` or `MTRAQ4`.
+fn is_reporter_channel(label: &str) -> bool {
+    let mass = label.trim_end_matches(['N', 'C', 'D']);
+    mass.len() - mass.trim_end_matches(|c: char| c.is_ascii_digit()).len() == 3
+}
+
+/// The non-negative least squares of an isotope-impurity correction leaves an
+/// empty reporter channel at about 1e-16 of its row instead of 0. That is not a
+/// measured intensity, and its log ratio would be tens of units.
+fn clear_solver_residue(entries: &mut [QpxIntensityEntry]) {
+    let largest = entries
+        .iter()
+        .map(|entry| entry.intensity)
+        .fold(0.0, f64::max);
+    for entry in entries {
+        if entry.intensity > 0.0
+            && entry.intensity <= SOLVER_RESIDUE_FRACTION * largest
+            && entry.label.as_deref().is_some_and(is_reporter_channel)
+        {
+            entry.intensity = 0.0;
         }
     }
 }
@@ -1390,6 +1417,35 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn channels_with_only_solver_residue_are_empty() -> Result<(), Box<dyn std::error::Error>> {
+        let intensities = |entries: &[(&str, f32)]| -> Result<_, Box<dyn std::error::Error>> {
+            let batch = id_run_batch(None, labeled_intensities(entries)?)?;
+            let direct = Arc::new(StringArray::from(vec!["direct"]));
+            let records = flatten_qpx_batch(&with_column(batch, "identification_type", direct)?)?;
+            Ok(records.iter().map(|r| r.intensity).collect::<Vec<_>>())
+        };
+        // An OpenMS consensusXML row: empty channels beside two measured ones.
+        for empty in ["TMT126", "TMT127N", "TMT127D", "TMT128CD", "ITRAQ114"] {
+            let row = [(empty, 9.0e-13), ("TMT130C", 2578.0), ("TMT131N", 4.0)];
+            assert_eq!(intensities(&row)?, [0.0, 2578.0, 4.0], "{empty}");
+        }
+        // The boundary belongs to the residue; both values are exact in f32.
+        let boundary = [("TMT126", 1.0), ("TMT127N", 1.0625), ("TMT127C", 1.0e6)];
+        assert_eq!(intensities(&boundary)?, [0.0, 1.0625, 1.0e6]);
+        // Only reporter channels go through an isotope correction: MS1 labels and
+        // the runs of an LFQ row are separate measurements.
+        for labels in [
+            ["SILAC heavy", "SILAC light"],
+            ["MTRAQ4", "MTRAQ0"],
+            ["Run_B_001", "Run_A_01"],
+        ] {
+            let row = [(labels[0], 1.0e-4), (labels[1], 1000.0)];
+            assert!(intensities(&row)?[0] > 0.0, "{labels:?}");
+        }
+        Ok(())
+    }
+
     fn with_column(
         batch: RecordBatch,
         name: &str,
@@ -1726,7 +1782,9 @@ mod tests {
     #[test]
     fn imputed_labels_drop_entries_and_modifications_are_optional()
     -> Result<(), Box<dyn std::error::Error>> {
-        let batch = id_run_batch(None, new_qpx_intensities()?)?;
+        // The imputed channel is gone before the largest channel sets the residue.
+        let row = labeled_intensities(&[("TMT126", 1.0e12), ("TMT127", 2000.0)])?;
+        let batch = id_run_batch(None, row)?;
         let mut labels = ListBuilder::new(StringBuilder::new());
         labels.values().append_value("TMT126");
         labels.append(true);
@@ -1741,6 +1799,7 @@ mod tests {
             let records = flatten_qpx_batch(&batch)?;
             assert_eq!(records.len(), 1);
             assert_eq!(records[0].label.as_deref(), Some("TMT127"));
+            assert_eq!(records[0].intensity, 2000.0);
             assert_eq!(records[0].modifications.is_some(), with_modifications);
         }
         Ok(())

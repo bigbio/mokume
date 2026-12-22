@@ -55,6 +55,14 @@ removed (see Removed).
   (or `min_unique_peptides: 2`) for the previous behaviour.
 - `--tmt-impurity` rejects inputs whose matching QPX provenance declares
   `isotope_corrected=true`, preventing a second isotope-impurity correction.
+- A reporter channel at or below 1e-6 of the largest channel of its QPX row
+  counts as empty. The isotope correction of OpenMS leaves about 1e-16 of the row
+  in a channel without signal, which was read as a measured intensity: on the
+  CPTAC SKCM phosphoproteome (PDC000734) 310 of 3,986,869 channels gave `ratio`
+  values up to log2 55 and DirectLFQ values down to log2 -45. TissueMap leaves
+  these channels out as well, with and without a reference channel, and a NaN or
+  infinite intensity too. `--tmt-impurity` already cleared its own residue at
+  this fraction. MS1 labels such as SILAC are read as they are.
 - Spectral counts retain rank-one PSMs when rank is supplied and count each
   `(run_file_name, scan, sequence)` once. Different peptides in a chimeric
   spectrum count separately; conflicting protein or sample assignments fail.

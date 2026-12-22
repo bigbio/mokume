@@ -54,7 +54,8 @@ def _write_tmt_samples(tmp_path, references=("gis",)) -> None:
 
 def _write_tmt_features(tmp_path, features) -> None:
     """Write P1 features given as (sequence, run, [(label, intensity), ...])."""
-    pd.DataFrame(
+    # PyArrow keeps a NaN intensity, which pandas would write as null.
+    table = pa.Table.from_pylist(
         [
             {
                 "anchor_protein": "P1",
@@ -68,7 +69,8 @@ def _write_tmt_features(tmp_path, features) -> None:
             }
             for sequence, run_name, intensities in features
         ]
-    ).to_parquet(tmp_path / "qpx_output" / "TEST.feature.parquet", index=False)
+    )
+    pq.write_table(table, tmp_path / "qpx_output" / "TEST.feature.parquet")
 
 
 def _tmt_run_map(channels) -> pd.DataFrame:
@@ -303,6 +305,48 @@ def test_gis_value_is_the_median_over_peptides_of_peptide_medians(tmp_path):
     ).set_index("sample_accession")
 
     assert result.loc["bio-a", "intensity"] == 4.0
+
+
+@pytest.mark.parametrize("empty", [9e-13, float("nan"), float("inf")])
+def test_a_channel_without_signal_leaves_the_others_of_its_row(tmp_path, empty):
+    """Residue and non-finite values are no signal, with and without a reference."""
+    channels = [("TMT126", "bio-a"), ("TMT127N", "bio-b"), ("TMT131", "gis")]
+    for name, references, expected in (("gis", ("gis",), 2.0), ("raw", (), 2000.0)):
+        dataset = tmp_path / name
+        dataset.mkdir()
+        _write_tmt_samples(dataset, references)
+        row = [("TMT126", empty), ("TMT127N", 2000.0), ("TMT131", 1000.0)]
+        used = len(row) if references else len(row) - 1
+        _write_tmt_features(dataset, [("PEPTIDEK", "run-1", row[:used])])
+        result = _aggregate_tmt(dataset, {"run-1": channels[:used]})
+        assert result.set_index("sample_accession")["intensity"].to_dict() == {
+            "bio-b": pytest.approx(expected)
+        }
+
+
+def test_isotope_correction_residue_is_no_reporter_signal(tmp_path):
+    """A channel at 1e-16 of its row is empty, as a sample and as the reference."""
+    _write_tmt_samples(tmp_path)
+    channels = [("TMT126", "bio-a"), ("TMT127N", "bio-b"), ("TMT131", "gis")]
+    _write_tmt_features(
+        tmp_path,
+        [
+            (
+                "PEPTIDEK",
+                "run-1",
+                [("TMT126", 9e-13), ("TMT127N", 2000.0), ("TMT131", 1000.0)],
+            ),
+            (
+                "SEQUENCEK",
+                "run-1",
+                [("TMT126", 3000.0), ("TMT127N", 1000.0), ("TMT131", 2e-13)],
+            ),
+        ],
+    )
+    result = _aggregate_tmt(tmp_path, {"run-1": channels})
+    assert result.set_index("sample_accession")["intensity"].to_dict() == {
+        "bio-b": pytest.approx(2.0)
+    }
 
 
 @pytest.mark.parametrize("pooled", ["not pooled", None])

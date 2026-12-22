@@ -50,8 +50,9 @@ _NON_REFERENCE_POOLED_VALUES = frozenset(
     }
 )
 
-# Each feature row keeps its measured, positive reporters. A feature without a
-# protein group belongs to no matrix row, so no aggregation path reads it.
+# Each feature row keeps its measured, positive reporters; DuckDB orders NaN above
+# every number, so the positive filter alone keeps it. A feature without a protein
+# group belongs to no matrix row, so no aggregation path reads it.
 _FEATURE_ROWS_VIEW_QUERY = """
     CREATE TEMP VIEW feature_rows AS
     SELECT
@@ -60,9 +61,24 @@ _FEATURE_ROWS_VIEW_QUERY = """
             lambda x: CASE WHEN len(string_split(x, '|')) = 3
                 THEN string_split(x, '|')[2] ELSE x END), ';') AS protein,
         list_filter(intensities,
-            lambda reporter: reporter.intensity > 0 AND {measured_clause}) AS reporters
+            lambda reporter: reporter.intensity > 0 AND isfinite(reporter.intensity)
+                AND {measured_clause}) AS reporters
     FROM feature_input
     WHERE NOT COALESCE(is_decoy, FALSE) AND pg_accessions IS NOT NULL
+"""
+
+# A TMT channel at or below 1e-6 of its row holds only residue of an isotope
+# correction, as in the Rust QPX reader.
+_REPORTER_ROWS_VIEW_QUERY = """
+    CREATE TEMP VIEW reporter_rows AS
+    SELECT * REPLACE (
+        list_filter(reporters, lambda r: r.intensity > 1e-6 * largest) AS reporters)
+    FROM (
+        SELECT
+            *,
+            list_max(list_transform(reporters, lambda r: r.intensity)) AS largest
+        FROM feature_rows
+    )
 """
 
 # A LATERAL UNNEST materialises the expansion and cannot spill; this form streams.
@@ -108,7 +124,7 @@ _TMT_GIS_AGGREGATION_QUERY = """
                     lambda r: CAST(r.intensity AS DOUBLE))) AS gis_intensity,
                 UNNEST(list_filter(feature.reporters,
                     lambda r: NOT list_contains(gis.labels, r.label))) AS reporter
-            FROM feature_rows AS feature
+            FROM reporter_rows AS feature
             INNER JOIN gis USING (run_file_name)
         )
         WHERE gis_intensity > 0
@@ -131,16 +147,19 @@ _TMT_GIS_AGGREGATION_QUERY = """
 
 _TMT_RAW_AGGREGATION_QUERY = """
     SELECT
-        flat_input.protein,
+        flat.protein,
         mapping.sample_accession,
-        SUM(flat_input.intensity) AS intensity
-    FROM flat_input
+        SUM(CAST(flat.reporter.intensity AS DOUBLE)) AS intensity
+    FROM (
+        SELECT protein, run_file_name, UNNEST(reporters) AS reporter
+        FROM reporter_rows
+    ) AS flat
     INNER JOIN sample_map AS mapping
-        USING (run_file_name, tmt_label)
-    GROUP BY flat_input.protein, mapping.sample_accession
+        ON flat.run_file_name = mapping.run_file_name
+        AND flat.reporter.label = mapping.tmt_label
+    GROUP BY flat.protein, mapping.sample_accession
 """
 
-# DuckDB orders NaN above every number, so the positive filter alone keeps it.
 _LFQ_AGGREGATION_QUERY = """
     SELECT
         flat_input.protein,
@@ -149,7 +168,6 @@ _LFQ_AGGREGATION_QUERY = """
         SUM(flat_input.intensity) AS intensity
     FROM flat_input
     LEFT JOIN sample_map AS mapping USING (run_file_name)
-    WHERE NOT isnan(flat_input.intensity)
     GROUP BY flat_input.protein, mapping.sample_accession, flat_input.tmt_label
 """
 
@@ -346,6 +364,7 @@ def _execute_aggregation(
                 measured_clause=measured_intensity_clause(columns, "reporter")
             )
         )
+        con.execute(_REPORTER_ROWS_VIEW_QUERY)
         con.execute(
             _FLAT_VIEW_QUERY.format(
                 label_expression="reporter.label"

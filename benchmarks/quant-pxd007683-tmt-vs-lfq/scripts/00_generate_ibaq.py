@@ -2,13 +2,13 @@
 """Generate an auditable proteotypic-only iBAQ benchmark baseline.
 
 This benchmark-only implementation deliberately does not call a production
-``ibaq`` quantification method. It consumes the same normalized peptide table
-used by the piBAQ comparison and uses Mokume's runtime pyOpenMS FASTA digest.
+``ibaq`` quantification method. It consumes a peptide table exported from the
+same QPX feature input and uses Mokume's runtime pyOpenMS FASTA digest.
 The numerator and denominator both contain only proteotypic peptides. Peptides
 mapping to multiple canonical FASTA accessions are recorded in the assignment
-audit and discarded. This symmetric baseline isolates piBAQ's shared-peptide
-handling; it is not Mokume's production piBAQ implementation or an exact
-reproduction of ibaqpy or MaxQuant protein-group inference.
+audit and discarded. This baseline is not Mokume's production piBAQ
+implementation or an exact reproduction of ibaqpy or MaxQuant protein-group
+inference.
 """
 
 from __future__ import annotations

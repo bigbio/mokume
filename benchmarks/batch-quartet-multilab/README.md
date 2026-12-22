@@ -27,10 +27,15 @@ MaxLFQ intensity before and after Rust ComBat, with bars colored by batch.
 
 Across the matched 53-protein universe, ComBat improved every method:
 
-- piBAQ: inter-batch correlation 0.9151 to 0.9822; batch RMSE 1.6561 to 0.1739.
-- MaxLFQ: inter-batch correlation 0.9355 to 0.9889; batch RMSE 0.3024 to 0.0957.
-- DirectLFQ: inter-batch correlation 0.9355 to 0.9889; batch RMSE 0.3024 to 0.0956.
-- Top3: inter-batch correlation 0.8159 to 0.9584; batch RMSE 1.6060 to 0.1783.
+- piBAQ: inter-batch correlation 0.9128 to 0.9822; batch RMSE 1.6563 to 0.1715.
+- MaxLFQ: inter-batch correlation 0.9414 to 0.9893; batch RMSE 1.3086 to 0.0910.
+- DirectLFQ: inter-batch correlation 0.9355 to 0.9891; batch RMSE 0.3024 to 0.0943.
+- Top3: inter-batch correlation 0.8159 to 0.9594; batch RMSE 1.6060 to 0.1757.
+
+DirectLFQ normalizes samples inside its own algorithm. piBAQ, MaxLFQ, and Top3
+are computed from unnormalized peptide intensities, so laboratory intensity
+offsets can remain in their raw matrices. The raw batch RMSE therefore does not
+compare the quantification algorithms alone.
 
 The CV and SNR metrics in `results/benchmark_metrics.csv` move in the same
 direction. Their absolute values are specific to this complete, matched protein
@@ -51,9 +56,9 @@ DIA observations remain visible rather than being silently pooled.
 
 Coverage differs substantially by method:
 
-- piBAQ: 1,569 observed proteins; 121 complete across all samples.
-- MaxLFQ: 1,016 observed proteins; 56 complete across all samples.
-- DirectLFQ: 2,163 observed proteins; 153 complete across all samples.
+- piBAQ: 1,559 observed proteins; 120 complete across all samples.
+- MaxLFQ: 977 observed proteins; 56 complete across all samples.
+- DirectLFQ: 2,019 observed proteins; 153 complete across all samples.
 - Top3: 2,167 observed proteins; 154 complete across all samples.
 
 Coverage, batch RMSE, correlation, CV, and SNR answer different questions, so
@@ -86,6 +91,22 @@ The script validates the six `evidence.txt` inputs, reconstructs the balanced
 72-sample design, quantifies all four methods with the Rust kernel, runs native
 Rust ComBat, writes the result CSV files, and redraws the two existing PNG
 figures. It does not use `inmoose` or median filling.
+
+The tracked results were computed at mokume commit `7b4055e` with pyOpenMS 3.4.0
+and a reviewed human UniProt FASTA (SHA-256 `b205ed9970fe...`).
+
+## Archived script
+
+`scripts/run_benchmark.py` is an earlier Python workflow kept for reference. It
+is not a reproduction entry point, and its outputs do not match its method
+labels:
+
+- Its MaxLFQ step takes the per-sample median of log peptide intensities and
+  does not solve MaxLFQ pairwise ratios.
+- Its ComBat step returns the uncorrected matrix when `inmoose` is missing or
+  the fit fails, and the result is still written under the ComBat label.
+
+Use `scripts/refresh_rust.py` as above.
 
 ## Reference
 

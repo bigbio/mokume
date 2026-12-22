@@ -277,7 +277,9 @@ def prepare_peptides(
     connection = duckdb.connect()
     try:
         connection.execute("SET threads=?", [threads])
-        connection.execute("SET memory_limit='80GB'")
+        # DuckDB grows to its limit before spilling to temp_directory; keep the
+        # limit well below the memory of a shared host.
+        connection.execute("SET memory_limit='16GB'")
         connection.execute("SET temp_directory=?", [str(paths.work_dir / "duckdb-tmp")])
         batch_paths = prepare_batch_files(
             connection, prepared_dir, evidence, metadata, force

@@ -12,11 +12,14 @@ removed (see Removed).
   maximum take the maximum ion intensity within each technical replicate.
   They average those maxima across the replicates that measured the ion.
 - QPX marks `unique` true only for a peptide of a one-protein group, in feature
-  files of specification 1.3 or later and in OpenMS consensusXML conversions
-  from QPX 1.1.4, and some converters only when the peptide maps to no other
-  protein. So `features2proteins` and `features2peptides`, when they quantify
-  from unique peptides, dropped every multi-protein group of these files and the
-  peptides of one-protein groups that also map to a protein in no group. A
+  files of specification 1.3 or later, in all CDAP, Spectronaut and quantms
+  MSstats conversions, in MaxQuant conversions by QPX 1.3.0 and in OpenMS
+  consensusXML conversions from QPX 1.1.4, and some converters only when the
+  peptide maps to no other protein. A file that QPX rewrote follows the
+  definition that its footer names in `qpx.unique_definition`. So
+  `features2proteins` and `features2peptides`, when they quantify from unique
+  peptides, dropped every multi-protein group of these files and the peptides
+  of one-protein groups that also map to a protein in no group. A
   `unique = false` peptide now counts as unique to its group when the pepmap
   view beside the feature file maps it to its group and to no protein of another
   group, a protein of its group included when another group lists it too, or, in
@@ -32,6 +35,7 @@ removed (see Removed).
   instead of 820 on PXD001819 MaxQuant, 836 instead of 762 on PXD036609 DIA-NN
   and 351 instead of 323 on PXD081924 FragPipe converted with QPX 1.4.0, 838
   instead of 824 on the quantms PXD070151 consensusXML converted with QPX 1.1.4,
+  463 instead of 291 on the CDAP reports of PDC000251 converted before QPX 1.1,
   and 7,813 instead of 7,772 on an andes search of the CPTAC SKCM
   phosphoproteome (PDC000734) converted to specification 1.5. With run and
   sample normalization off only the groups whose peptides change move. With the

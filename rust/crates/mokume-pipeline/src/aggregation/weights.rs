@@ -40,27 +40,8 @@ impl RowWeights {
     /// Learn the weights from the rows of all proteins. Without any measure
     /// every row weighs 1.
     pub(crate) fn learn(proteins: &[(ProteinId, ProteinRows)]) -> Self {
-        let measures = || {
-            proteins
-                .iter()
-                .flat_map(|(_, rows)| rows.iter().map(|row| row.measures))
-        };
-        let mut interference = measures()
-            .filter_map(|measures| measures.interference)
-            .collect::<Vec<_>>();
-        let measured = [
-            !interference.is_empty(),
-            measures().any(|measures| measures.purity.is_some()),
-        ];
-        let start = match measured {
-            [true, true] => 0.5,
-            _ => 1.0,
-        };
-        let mut weights = Self {
-            coefficients: measured.map(|measured| if measured { start } else { 0.0 }),
-            interference: median_finite(&mut interference).unwrap_or(0.0),
-        };
-        if measured == [false, false] {
+        let mut weights = Self::start(proteins);
+        if weights.coefficients == [0.0, 0.0] {
             return weights;
         }
         let plexes = Plexes::new(proteins);
@@ -90,6 +71,28 @@ impl RowWeights {
             "vref-median weighs a PSM by (1 - share)^2, share = interference and impurity (1 - precursor purity) times these learned coefficients"
         );
         weights
+    }
+
+    /// The weights before the first fit: the measures that the rows have explain
+    /// the added share in equal parts.
+    fn start(proteins: &[(ProteinId, ProteinRows)]) -> Self {
+        let measures = || {
+            proteins
+                .iter()
+                .flat_map(|(_, rows)| rows.iter().map(|row| row.measures))
+        };
+        let mut interference = measures()
+            .filter_map(|measures| measures.interference)
+            .collect::<Vec<_>>();
+        let measured = [
+            !interference.is_empty(),
+            measures().any(|measures| measures.purity.is_some()),
+        ];
+        let part = if measured == [true, true] { 0.5 } else { 1.0 };
+        Self {
+            coefficients: measured.map(|measured| if measured { part } else { 0.0 }),
+            interference: median_finite(&mut interference).unwrap_or(0.0),
+        }
     }
 
     pub(crate) fn weight(&self, measures: ScanMeasures) -> f64 {

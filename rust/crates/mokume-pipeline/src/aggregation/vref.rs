@@ -8,20 +8,26 @@
 //! channels in the row takes the mean of their centred values. A protein's
 //! value in a channel is the weighted median of those centred values over the
 //! protein's rows that observe the channel, with the weights of [`RowWeights`].
-//! The protein's weighted median row mean is added back so the output stays on
-//! an intensity scale.
+//!
+//! The mean of a row depends on which channels it observes and on nearly empty
+//! ones, so each row is then shifted by its median distance to the protein's
+//! values, which are taken again from the shifted rows. The protein's weighted
+//! median row level is added back so the output stays on an intensity scale.
 
 use crate::aggregation::AggregationMeasurement;
 use crate::aggregation::weights::RowWeights;
 use crate::state::CellKey;
 use crate::{
     HashMap, HashSet, PeptideId, ProteinId, Result, RunId, SampleId, ScanMeasures, invalid_input,
-    weighted_median,
+    median_finite, weighted_median,
 };
 
 /// Fewest observed samples a row needs; with one sample the centred value is
 /// always zero and carries no information.
 const MIN_ROW_SAMPLES: usize = 2;
+/// Times the rows of a protein are shifted onto its profile at most.
+const MAX_SHIFTS: usize = 10;
+const TOLERANCE: f64 = 1e-9;
 
 #[derive(Debug, Default)]
 pub(crate) struct VrefMedianAggregation {
@@ -124,6 +130,61 @@ impl ProteinRows {
     }
 }
 
+/// A row and its weight.
+type WeightedRow<'a> = (CentredRow<'a>, f64);
+
+/// Weighted median value of each sample over the shifted rows.
+fn sample_medians(rows: &[WeightedRow<'_>], shifts: &[f64]) -> HashMap<SampleId, f64> {
+    let mut centred = HashMap::<SampleId, Vec<(f64, f64)>>::new();
+    for ((row, weight), shift) in rows.iter().zip(shifts) {
+        for (sample, value) in row.samples.iter().zip(row.centred) {
+            centred
+                .entry(*sample)
+                .or_default()
+                .push((value - shift, *weight));
+        }
+    }
+    let mut scratch = Vec::new();
+    centred
+        .into_iter()
+        .filter_map(|(sample, mut values)| {
+            Some((sample, weighted_median(&mut values, &mut scratch)?))
+        })
+        .collect()
+}
+
+/// The log2 value of each sample of a protein.
+fn protein_profile(rows: &[WeightedRow<'_>]) -> Option<HashMap<SampleId, f64>> {
+    let mut shifts = vec![0.0; rows.len()];
+    let mut profile = sample_medians(rows, &shifts);
+    for _ in 0..MAX_SHIFTS {
+        let mut settled = true;
+        for ((row, _), shift) in rows.iter().zip(&mut shifts) {
+            let mut distances = row
+                .samples
+                .iter()
+                .zip(row.centred)
+                .filter_map(|(sample, value)| Some(value - profile.get(sample)?))
+                .collect::<Vec<_>>();
+            let distance = median_finite(&mut distances)?;
+            settled &= (distance - *shift).abs() < TOLERANCE;
+            *shift = distance;
+        }
+        if settled {
+            break;
+        }
+        profile = sample_medians(rows, &shifts);
+    }
+    let mut levels = rows
+        .iter()
+        .zip(&shifts)
+        .map(|((row, weight), shift)| (row.mean + shift, *weight))
+        .collect::<Vec<_>>();
+    let level = weighted_median(&mut levels, &mut Vec::new())?;
+    profile.values_mut().for_each(|value| *value += level);
+    Some(profile)
+}
+
 impl VrefMedianAggregation {
     /// Add one channel of a feature row. Channels of one row arrive together,
     /// so a new `(row, protein)` closes the previous row.
@@ -191,8 +252,7 @@ impl VrefMedianAggregation {
         std::mem::take(&mut self.peptides)
     }
 
-    /// Protein values for the cells in `allowed_cells`: 2 to the power of the
-    /// weighted median centred value plus that of the protein's row means.
+    /// Protein values for the cells in `allowed_cells`.
     pub(crate) fn finalize(
         mut self,
         allowed_cells: &HashSet<CellKey>,
@@ -208,27 +268,18 @@ impl VrefMedianAggregation {
         proteins.sort_unstable_by_key(|(protein, _)| *protein);
         let weights = RowWeights::learn(&proteins);
         let mut values = HashMap::new();
-        let mut scratch = Vec::new();
         for (protein, rows) in proteins {
-            let mut means = Vec::with_capacity(rows.rows.len());
-            let mut ratios = HashMap::<SampleId, Vec<(f64, f64)>>::new();
-            for row in rows.iter() {
-                let weight = weights.weight(row.measures);
-                means.push((row.mean, weight));
-                for (sample, centred) in row.samples.iter().zip(row.centred) {
-                    ratios.entry(*sample).or_default().push((*centred, weight));
-                }
-            }
-            let Some(scale) = weighted_median(&mut means, &mut scratch) else {
-                continue;
-            };
-            for (sample, mut centred) in ratios {
+            let rows = rows
+                .iter()
+                .map(|row| {
+                    let weight = weights.weight(row.measures);
+                    (row, weight)
+                })
+                .collect::<Vec<_>>();
+            for (sample, value) in protein_profile(&rows).into_iter().flatten() {
                 let cell = CellKey { protein, sample };
-                if !allowed_cells.contains(&cell) {
-                    continue;
-                }
-                if let Some(ratio) = weighted_median(&mut centred, &mut scratch) {
-                    values.insert(cell, (ratio + scale).exp2());
+                if allowed_cells.contains(&cell) {
+                    values.insert(cell, value.exp2());
                 }
             }
         }

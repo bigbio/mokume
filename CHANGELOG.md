@@ -62,6 +62,13 @@ removed (see Removed).
   it quantifies 5 to 9% more proteins at 1% protein FDR and finds more of the
   changed ones; the ratio error changes by -12 to +5%. Other methods, and inputs
   without these measures, are unchanged.
+- `features2proteins --quant-method vref-median` aligns each PSM to its protein by
+  the median distance to the protein's values, no longer only by the mean of the
+  channels it observes, which missing and nearly empty channels shifted. On the
+  two-proteome plasma mixtures PXD036799 (TMTpro, channels with 1 to 32 parts of
+  yeast) the ratio error is 1.8% lower (95% interval 1.1 to 2.3%) and more of the
+  changed ratios are found; on PXD027248, whose channels all hold yeast, neither
+  changes.
 - The unique-peptide filter (`--min-unique` in `features2proteins` and
   `features2peptides`, `min_unique_peptides` in filter configs and the Python
   API) defaults to 0, no filtering; it was 2. Proteins with one peptide in a

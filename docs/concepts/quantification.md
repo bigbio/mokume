@@ -412,7 +412,8 @@ feature row is one PSM with all of its reporter channels.
 
 ```text
 for each PSM row r and observed channel c:   d[r, c] = log2 x[r, c] - mean_c' log2 x[r, c']
-protein value in channel c = 2 ^ ( wmedian_r d[r, c] + wmedian_r mean_c' log2 x[r, c'] )
+profile p[c] = wmedian_r ( d[r, c] - s[r] ),  shift s[r] = median_c ( d[r, c] - p[c] )
+protein value in channel c = 2 ^ ( p[c] + wmedian_r ( s[r] + mean_c' log2 x[r, c'] ) )
 wmedian: weighted median; without scan measures (below) all PSMs weigh the same
 ```
 
@@ -421,8 +422,12 @@ wmedian: weighted median; without scan measures (below) all PSMs weigh the same
    cannot outweigh the others, as it does in `sum`.
 2. The protein value in a channel is the weighted median of the centred values
    over the protein's PSMs that observe that channel.
-3. The protein's median PSM mean log2 intensity is added back, so the output
-   stays on an intensity scale and downstream steps (IRS, imputation,
+3. The mean of a PSM depends on which channels it observes, and one nearly empty
+   channel can move it far. So each PSM is shifted by its median distance to the
+   protein's values, and the values are taken again from the shifted PSMs, up to
+   ten times or until the shifts settle.
+4. The protein's median PSM level (mean log2 intensity plus shift) is added back,
+   so the output stays on an intensity scale and downstream steps (IRS, imputation,
    differential expression) read it like any other intensity matrix. Within a
    sample, values of different proteins are comparable only roughly.
 
@@ -448,8 +453,8 @@ median of the PSMs that have it, and one without `precursor_purity` counts as
 pure. Files without either measure give the unweighted median. The other
 methods do not use these weights.
 
-Missing channels: a PSM with missing channels is centred on the channels it
-observes, and it does not contribute to the missing ones; a protein channel
+Missing channels: a PSM with missing channels is aligned to the protein on the
+channels it observes, and it does not contribute to the missing ones; a protein channel
 observed by no PSM stays missing. When several channels of one PSM belong to
 the same sample, all of them enter the PSM mean and the sample takes the mean
 of their centred values. PSMs that observe fewer than two samples carry no

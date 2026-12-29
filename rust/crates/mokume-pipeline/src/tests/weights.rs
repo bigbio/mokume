@@ -27,6 +27,7 @@ mod cases {
             let measures = ScanMeasures {
                 interference: Some(interference),
                 purity: Some(1.0 - impurity),
+                explained: None,
             };
             rows.push(RunId(run), measures, 0.0, channels);
         }
@@ -34,7 +35,7 @@ mod cases {
 
     const SHARES: [(f64, f64); 5] = [(0.0, 0.0), (0.1, 0.3), (0.4, 0.1), (0.2, 0.0), (0.0, 0.5)];
 
-    fn assert_learned(proteins: Vec<ProteinRows>, expected: [f64; 2]) {
+    fn assert_learned(proteins: Vec<ProteinRows>, expected: [f64; 3]) {
         let proteins = (0..).map(ProteinId).zip(proteins).collect::<Vec<_>>();
         let learned = RowWeights::learn(&proteins).coefficients;
         for (actual, expected) in learned.into_iter().zip(expected) {
@@ -50,7 +51,7 @@ mod cases {
         for (rows, own) in proteins.iter_mut().zip(&profiles) {
             add_rows(rows, 0, 0, (own, &flat), &SHARES);
         }
-        assert_learned(proteins, [1.0, 1.0]);
+        assert_learned(proteins, [1.0, 1.0, 0.0]);
     }
 
     /// Runs 0 and 1 are fractions of one plex; run 2 has other samples, whose
@@ -69,13 +70,13 @@ mod cases {
             add_rows(rows, 1, 0, (first, &flat), &SHARES[2..]);
             add_rows(rows, 2, 4, (second, &sloped), &SHARES);
         }
-        assert_learned(proteins, [1.0, 1.0]);
+        assert_learned(proteins, [1.0, 1.0, 0.0]);
     }
 
     #[test]
     fn single_rows_teach_nothing() {
         let mut rows = ProteinRows::default();
         add_rows(&mut rows, 0, 0, (&[0.2, 0.8], &[0.5, 0.5]), &[(0.3, 0.3)]);
-        assert_learned(vec![rows], [0.0, 0.0]);
+        assert_learned(vec![rows], [0.0; 3]);
     }
 }

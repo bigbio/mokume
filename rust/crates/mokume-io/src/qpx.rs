@@ -1778,15 +1778,16 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("measures.parquet");
         let channels = [("TMT126", 500.0), ("TMT127N", 700.0)];
-        for (creator, purity, interference) in [
-            ("andes", Some(0.4), Some(0.3)),
-            ("andes", Some(0.4), None),
-            ("andes", None, None),
-            ("another", Some(0.4), Some(0.3)),
+        for (creator, purity, interference, explained) in [
+            ("andes", Some(0.4), Some(0.3), Some(0.2)),
+            ("andes", Some(0.4), None, Some(0.2)),
+            ("andes", None, None, None),
+            ("another", Some(0.4), Some(0.3), Some(0.2)),
         ] {
             let mut scores = vec![("psm_q_value", 0.004, false)];
             scores.extend(purity.map(|value| ("precursor_purity", value, true)));
             scores.extend(interference.map(|value| ("interference", value, false)));
+            scores.extend(explained.map(|value| ("explained_ion_current", value, true)));
             let batch = id_run_batch(None, labeled_intensities(&channels)?)?;
             let batch = with_column(batch, "additional_scores", list_scores(&scores))?;
             write_created_by(&path, &batch, creator)?;
@@ -1799,6 +1800,7 @@ mod tests {
             let expected = ScanMeasures {
                 purity: purity.filter(|_| read),
                 interference: interference.filter(|_| read),
+                explained: explained.filter(|_| read),
             };
             assert_eq!(
                 records
@@ -1828,6 +1830,7 @@ mod tests {
             ),
             score("precursor_purity", Some(0.4)),
             score("interference", None),
+            score("explained_ion_current", Some(0.2)),
             score("other", Some(0.5)),
         ]);
         let batch = id_run_batch(None, labeled_intensities(&[("TMT126", 500.0)])?)?;
@@ -1835,7 +1838,7 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("struct.parquet");
         write_scores(&path, &[batch], true)?;
-        for (name, leaves) in [(None, 2), (Some("quality"), 3)] {
+        for (name, leaves) in [(None, 3), (Some("quality"), 4)] {
             let mut reader = QpxParquetReader::open(&path, 8, name, false, false)?;
             let batch = reader.next_raw_batch().ok_or("missing batch")??;
             let projected = batch
@@ -1849,6 +1852,7 @@ mod tests {
                 ScanMeasures {
                     purity: Some(0.4),
                     interference: None,
+                    explained: Some(0.2),
                 }
             );
             assert_eq!(

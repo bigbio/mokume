@@ -223,14 +223,21 @@ mod cases {
     fn interference(share: f64) -> ScanMeasures {
         ScanMeasures {
             interference: Some(share),
-            purity: None,
+            ..ScanMeasures::default()
         }
     }
 
     fn purity(share: f64) -> ScanMeasures {
         ScanMeasures {
-            interference: None,
             purity: Some(share),
+            ..ScanMeasures::default()
+        }
+    }
+
+    fn explained(share: f64) -> ScanMeasures {
+        ScanMeasures {
+            explained: Some(share),
+            ..ScanMeasures::default()
         }
     }
 
@@ -257,6 +264,23 @@ mod cases {
         assert_close(
             change(&shares.map(|share| (share, purity(1.0 - share))))?,
             4.0,
+        );
+        assert_close(
+            change(&shares.map(|share| (share, explained(0.3 - 0.4 * share))))?,
+            4.0,
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn only_the_order_of_the_explained_current_counts() -> mokume_core::Result<()> {
+        let shares = [0.0, 0.1, 0.25, 0.4, 0.6, 0.7];
+        let linear = mixed(&shares.map(|share| (share, explained(1.0 - share))))?;
+        let cubic = mixed(&shares.map(|share| (share, explained((1.0 - share).powi(3)))))?;
+        assert_eq!(linear, cubic);
+        assert_ne!(
+            linear,
+            mixed(&shares.map(|share| (share, ScanMeasures::default())))?
         );
         Ok(())
     }
@@ -295,6 +319,7 @@ mod cases {
                 ScanMeasures {
                     interference: Some(0.8 * share),
                     purity: Some(1.0 - share * share),
+                    explained: Some(0.4 - 0.3 * share),
                 },
             )
         });

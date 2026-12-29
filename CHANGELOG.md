@@ -69,6 +69,13 @@ removed (see Removed).
   yeast) the ratio error is 1.8% lower (95% interval 1.1 to 2.3%) and more of the
   changed ratios are found; on PXD027248, whose channels all hold yeast, neither
   changes.
+- `features2proteins --quant-method vref-median` also weighs a PSM by
+  `explained_ion_current`, the share of its MS2 signal on the fragments of the
+  peptide, as a rank within the input. It sees co-isolated peptides that the
+  survey scan does not show, which matters most for MS3 reporters, where the
+  purity was the only measure. On the six acquisitions of PXD021661 the ratio
+  error is 0 to 22% lower, most with SPS-MS3, and no fewer changed proteins are
+  found; on PXD036799 nothing changes. Files that lack the measure are unchanged.
 - The unique-peptide filter (`--min-unique` in `features2proteins` and
   `features2peptides`, `min_unique_peptides` in filter configs and the Python
   API) defaults to 0, no filtering; it was 2. Proteins with one peptide in a

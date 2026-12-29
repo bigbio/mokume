@@ -8,12 +8,14 @@ use crate::from_peptides::PibaqDigest;
 use crate::normalization_factors::{
     has_removed_accession, passes_feature_filter, sample_condition,
 };
-use crate::state::{ContextualIds, FeatureToProteinState, IngestBatch, IngestRecord, PeptideIndex};
+use crate::state::{
+    ContextualIds, FeatureToProteinState, IngestBatch, IngestRecord, PeptideIndex, RowRuns,
+};
 use crate::technical_replicates::{ReplicatedSamples, TechnicalReplicate};
 use crate::validation::fails_protein_fdr;
 use crate::{
     FeatureToProteinsConfig, FilterConfig, HashMap, HashSet, QpxFeatureRecord, QuantMethod, Result,
-    SdrfLookupCache, SdrfRawTable, SdrfRecord, SdrfTable, SharedPeptides, StringIdRegistry,
+    RunId, SdrfLookupCache, SdrfRawTable, SdrfRecord, SdrfTable, SharedPeptides, StringIdRegistry,
     filters, invalid_input,
 };
 
@@ -58,7 +60,10 @@ impl FeatureToProteinState {
             cv_dropped: HashSet::new(),
             replicate_agreement_wipes_all: false,
             feature_rows: 0,
-            vref_row_run: (config.quantification == QuantMethod::VrefMedian).then(String::new),
+            vref_runs: (config.quantification == QuantMethod::VrefMedian).then(|| RowRuns {
+                names: StringIdRegistry::new(),
+                current: RunId(0),
+            }),
         })
     }
 
@@ -74,8 +79,8 @@ impl FeatureToProteinState {
         deferred: Option<&mut IngestBatch>,
     ) -> Result<()> {
         self.feature_rows += u64::from(feature.row_start);
-        if let Some(run) = &mut self.vref_row_run {
-            check_vref_row_run(run, feature)?;
+        if let Some(runs) = &mut self.vref_runs {
+            runs.enter(feature)?;
         }
         // A replicate agreement threshold above one drops every feature
         // because the filter runs on one sample at a time.
@@ -248,6 +253,11 @@ impl FeatureToProteinState {
             intensity,
             transferred: feature.transferred,
             row: self.feature_rows,
+            run: self
+                .vref_runs
+                .as_ref()
+                .map_or(RunId(0), |runs| runs.current),
+            measures: feature.measures,
         })
     }
 
@@ -399,16 +409,19 @@ impl FeatureToProteinState {
     }
 }
 
-/// vref-median centres the reporter channels of one PSM, which share a run; a
-/// label-free row lists one intensity per run instead.
-fn check_vref_row_run(run: &mut String, feature: &QpxFeatureRecord) -> Result<()> {
-    if feature.row_start {
-        run.clone_from(&feature.run_file_name);
-    } else if *run != feature.run_file_name {
-        return Err(invalid_input(
-            "vref-median needs isobaric rows whose channels share one run; the input has \
-             rows with intensities from several runs",
-        ));
+impl RowRuns {
+    /// vref-median centres the reporter channels of one PSM, which share a run;
+    /// a label-free row lists one intensity per run instead.
+    fn enter(&mut self, feature: &QpxFeatureRecord) -> Result<()> {
+        let run = feature.run_file_name.as_str();
+        if feature.row_start {
+            self.current = register_id(&mut self.names, run, "run")?;
+        } else if self.names.resolve(self.current) != Some(run) {
+            return Err(invalid_input(
+                "vref-median needs isobaric rows whose channels share one run; the input has \
+                 rows with intensities from several runs",
+            ));
+        }
+        Ok(())
     }
-    Ok(())
 }

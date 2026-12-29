@@ -21,8 +21,8 @@ use crate::state::CellKey;
 use crate::technical_replicates::ReplicatedSamples;
 use crate::{
     HashMap, HashSet, IrsConfig, MemoryPlan, Path, PathBuf, PeptideId, ProteinId, QpxFeatureRecord,
-    RatioConfig, Result, SampleId, SdrfLookupCache, SdrfRawTable, SdrfTable, StringIdRegistry,
-    WriterBuilder, csv_error, format_float, info, invalid_input,
+    RatioConfig, Result, RunId, SampleId, SdrfLookupCache, SdrfRawTable, SdrfTable,
+    StringIdRegistry, WriterBuilder, csv_error, format_float, info, invalid_input,
 };
 
 /// Default `--max-local-flr`.
@@ -261,6 +261,8 @@ impl<'a> SiteJoin<'a> {
                 transferred: feature.transferred,
                 replicate,
                 row: 0,
+                run: RunId(0),
+                measures: feature.measures,
             });
         }
         Ok(())

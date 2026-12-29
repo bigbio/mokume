@@ -30,7 +30,7 @@ pub use provenance::reject_isotope_corrected;
 pub use psm::{QpxPsmParquetReader, QpxPsmRecord, flatten_psm_batch};
 pub use qpx::{
     QpxFeatureRecord, QpxIntensityEntry, QpxParquetReader, QpxScoreValue, SOLVER_RESIDUE_FRACTION,
-    flatten_qpx_batch, flatten_qpx_batch_with_score,
+    ScanMeasures, flatten_qpx_batch, flatten_qpx_batch_with_score,
 };
 pub use sdrf::{
     SdrfLookupCache, SdrfRawTable, SdrfRecord, SdrfTable, SharedSourceName, normalize_file_key,

@@ -16,18 +16,7 @@ mod cases {
                 allowed.insert(CellKey { protein, sample });
                 aggregation.push(AggregationMeasurement {
                     protein,
-                    sample,
-                    peptide: PeptideId(0),
-                    canonical: PeptideId(0),
-                    species: PeptideId(0),
-                    intensity,
-                    ion_name: "",
-                    sample_name: "",
-                    data_file: "",
-                    label: None,
-                    transferred: false,
-                    replicate: None,
-                    row,
+                    ..channel(row, sample.0, 0, intensity)
                 });
             }
         }
@@ -124,6 +113,8 @@ mod cases {
             transferred: false,
             replicate: None,
             row,
+            run: RunId(0),
+            measures: ScanMeasures::default(),
         }
     }
 
@@ -177,21 +168,7 @@ mod cases {
     fn cells_outside_the_unique_peptide_gate_are_dropped() -> mokume_core::Result<()> {
         let mut aggregation = VrefMedianAggregation::default();
         for (sample, intensity) in [(0, 100.0), (1, 200.0)] {
-            aggregation.push(AggregationMeasurement {
-                protein: ProteinId(0),
-                sample: SampleId(sample),
-                peptide: PeptideId(0),
-                canonical: PeptideId(0),
-                species: PeptideId(0),
-                intensity,
-                ion_name: "",
-                sample_name: "",
-                data_file: "",
-                label: None,
-                transferred: false,
-                replicate: None,
-                row: 1,
-            });
+            aggregation.push(channel(1, sample, 0, intensity));
         }
         let allowed = HashSet::from([CellKey {
             protein: ProteinId(0),

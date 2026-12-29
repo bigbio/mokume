@@ -5,7 +5,7 @@ use std::path::Path;
 use csv::{Reader, ReaderBuilder, StringRecord, Trim};
 use mokume_core::{MokumeError, Result};
 
-use crate::{QpxFeatureRecord, SdrfTable};
+use crate::{QpxFeatureRecord, ScanMeasures, SdrfTable};
 
 mod labeling;
 
@@ -142,6 +142,7 @@ impl<'a> MsstatsReader<'a> {
             is_group_unique: None,
             label,
             intensity,
+            measures: ScanMeasures::default(),
             row_start: true,
             ..QpxFeatureRecord::default()
         })

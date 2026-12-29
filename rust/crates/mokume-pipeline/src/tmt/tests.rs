@@ -10,7 +10,7 @@ use arrow::record_batch::RecordBatch;
 use parquet::arrow::ArrowWriter;
 
 use mokume_core::{QuantMethod, TmtConfig, TmtRowMerge};
-use mokume_io::{QpxFeatureRecord, SdrfLookupCache, SdrfRawTable, SdrfTable};
+use mokume_io::{QpxFeatureRecord, ScanMeasures, SdrfLookupCache, SdrfRawTable, SdrfTable};
 
 use super::{TmtPlexes, TmtRowProcessor};
 use crate::aggregation::FeatureAggregation;
@@ -41,6 +41,7 @@ fn row(peptidoform: &str, values: &[(&str, f64)]) -> Vec<QpxFeatureRecord> {
             transferred: false,
             label: Some((*label).to_owned()),
             intensity: *intensity,
+            measures: ScanMeasures::default(),
             row_start: index == 0,
         })
         .collect()

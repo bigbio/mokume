@@ -19,6 +19,9 @@ use parquet::schema::types::SchemaDescriptor;
 /// their row are residue of an isotope-impurity correction, not a signal.
 pub const SOLVER_RESIDUE_FRACTION: f64 = 1e-6;
 
+const PRECURSOR_PURITY: &str = "precursor_purity";
+const INTERFERENCE: &str = "interference";
+
 // Column-name candidates in priority order. The reader decodes exactly these
 // columns, so a QPX file's other (often large nested) columns are skipped.
 const SEQUENCE_COLUMNS: &[&str] = &["sequence", "Sequence"];
@@ -82,8 +85,18 @@ pub struct QpxFeatureRecord {
     pub transferred: bool,
     pub label: Option<String>,
     pub intensity: f64,
+    pub measures: ScanMeasures,
     /// First record flattened from one parquet row (rows of TMT channels follow it).
     pub row_start: bool,
+}
+
+/// What andes measures about the isolation window of a reporter scan.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct ScanMeasures {
+    /// Share of the MS1 signal in the window that belongs to the precursor.
+    pub purity: Option<f64>,
+    /// Modelled share of the reporter signal that co-isolated peptides add.
+    pub interference: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -153,15 +166,10 @@ impl QpxParquetReader {
         let schema = builder.parquet_schema();
         validate_transfer_columns(schema, with_id_runs, &path)?;
         let score = score_projection(&builder, score_name)?;
-        let struct_layout = builder
-            .metadata()
-            .file_metadata()
-            .key_value_metadata()
-            .into_iter()
-            .flatten()
-            .find(|kv| kv.key == "qpx.struct_lists")
-            .and_then(|kv| kv.value.clone());
-        let projection = feature_projection(schema, &score, with_id_runs, with_modifications);
+        let measures = measure_projection(&builder);
+        let struct_layout = struct_lists_footer(&builder).map(str::to_owned);
+        let projection =
+            feature_projection(schema, &score, &measures, with_id_runs, with_modifications);
         let inner = builder
             .with_projection(projection)
             .with_batch_size(batch_size)
@@ -197,6 +205,7 @@ fn validate_transfer_columns(schema: &SchemaDescriptor, needed: bool, path: &Pat
 fn feature_projection(
     schema: &SchemaDescriptor,
     score: &[usize],
+    measures: &[usize],
     with_id_runs: bool,
     with_modifications: bool,
 ) -> ProjectionMask {
@@ -217,6 +226,7 @@ fn feature_projection(
                 || (!score.is_empty() && root == "identification_type")
                 || (with_modifications && root == "modifications")
                 || score.contains(index)
+                || measures.contains(index)
         })
         .map(|(index, _)| index);
     ProjectionMask::leaves(schema, leaves)
@@ -340,14 +350,49 @@ fn score_projection(
         .collect())
 }
 
+/// The leaves that hold the scan measures: their fields in a fixed score
+/// layout, the score list in a file of andes. The lists of other producers stay
+/// unread.
+fn measure_projection(builder: &ParquetRecordBatchReaderBuilder<File>) -> Vec<usize> {
+    let Ok(field) = builder.schema().field_with_name("additional_scores") else {
+        return Vec::new();
+    };
+    let structured = matches!(field.data_type(), DataType::Struct(_));
+    if !structured && footer_value(builder, "creator") != Some("andes") {
+        return Vec::new();
+    }
+    builder
+        .parquet_schema()
+        .columns()
+        .iter()
+        .enumerate()
+        .filter(|(_, column)| {
+            let parts = column.path().parts();
+            parts[0] == "additional_scores"
+                && (!structured
+                    || parts
+                        .get(1)
+                        .is_some_and(|field| field == PRECURSOR_PURITY || field == INTERFERENCE))
+        })
+        .map(|(index, _)| index)
+        .collect()
+}
+
 fn struct_lists_footer(builder: &ParquetRecordBatchReaderBuilder<File>) -> Option<&str> {
+    footer_value(builder, "qpx.struct_lists")
+}
+
+fn footer_value<'a>(
+    builder: &'a ParquetRecordBatchReaderBuilder<File>,
+    key: &str,
+) -> Option<&'a str> {
     builder
         .metadata()
         .file_metadata()
         .key_value_metadata()
         .into_iter()
         .flatten()
-        .find(|kv| kv.key == "qpx.struct_lists")
+        .find(|kv| kv.key == key)
         .and_then(|kv| kv.value.as_deref())
 }
 
@@ -429,6 +474,8 @@ struct QpxBatchColumns<'a> {
     peptide_qvalue: Option<&'a dyn Array>,
     pg_global_qvalue: Option<&'a dyn Array>,
     additional_scores: Option<ScoreColumn<'a>>,
+    purity: Option<ScoreColumn<'a>>,
+    interference: Option<ScoreColumn<'a>>,
     modifications: Option<&'a dyn Array>,
     imputed_labels: Option<&'a dyn Array>,
     identification_type: Option<&'a dyn Array>,
@@ -452,6 +499,8 @@ impl<'a> QpxBatchColumns<'a> {
             peptide_qvalue: optional_column_by_names(batch, PEPTIDE_QVALUE_COLUMNS),
             pg_global_qvalue: optional_column_by_names(batch, PG_QVALUE_COLUMNS),
             additional_scores: requested_score_column(batch, score_name)?,
+            purity: measure_column(batch, PRECURSOR_PURITY),
+            interference: measure_column(batch, INTERFERENCE),
             id_run_file_name: optional_column_by_names(batch, ID_RUN_COLUMNS),
             modifications: optional_column_by_names(batch, &["modifications"]),
             imputed_labels: optional_column_by_names(batch, &["imputed_labels"]),
@@ -474,6 +523,7 @@ struct QpxRowMetadata {
     peptide_qvalue: Option<f64>,
     pg_global_qvalue: Option<f64>,
     selected_score: Option<QpxScoreValue>,
+    measures: ScanMeasures,
     modifications: Option<Vec<String>>,
 }
 
@@ -519,6 +569,10 @@ impl QpxRowMetadata {
             peptide_qvalue,
             pg_global_qvalue,
             selected_score: selected_score_value(columns.additional_scores, score_name, row)?,
+            measures: ScanMeasures {
+                purity: measure_value(columns.purity, PRECURSOR_PURITY, row)?,
+                interference: measure_value(columns.interference, INTERFERENCE, row)?,
+            },
             modifications: modification_names(columns.modifications, row)?,
         })
     }
@@ -646,6 +700,7 @@ fn qpx_feature_record(
         transferred,
         label,
         intensity: entry.intensity,
+        measures: metadata.measures,
         row_start,
     }
 }
@@ -697,6 +752,19 @@ fn requested_score_column<'a>(
         return Ok(Some(ScoreColumn::Scalar(value, direction, Some(values))));
     }
     Ok(Some(ScoreColumn::List(column)))
+}
+
+fn measure_column<'a>(batch: &'a RecordBatch, name: &str) -> Option<ScoreColumn<'a>> {
+    let column = optional_column_by_names(batch, SCORE_COLUMNS)?;
+    let Some(values) = column.as_any().downcast_ref::<StructArray>() else {
+        return Some(ScoreColumn::List(column));
+    };
+    struct_column_by_names(values, &[name])
+        .map(|measure| ScoreColumn::Scalar(measure, false, Some(values)))
+}
+
+fn measure_value(column: Option<ScoreColumn<'_>>, name: &str, row: usize) -> Result<Option<f64>> {
+    Ok(selected_score_value(column, Some(name), row)?.map(|score| score.value))
 }
 
 /// The flat column QPX 1.4 keeps `name` in, read for a file without
@@ -1160,7 +1228,7 @@ mod tests {
     };
     use arrow::datatypes::{DataType, Field, Fields, Schema};
 
-    use super::{QpxParquetReader, flatten_qpx_batch};
+    use super::{QpxParquetReader, ScanMeasures, flatten_qpx_batch};
     use crate::sdrf::SdrfTable;
     use arrow::array::{Float32Array, StructArray};
     use arrow::record_batch::RecordBatch;
@@ -1683,6 +1751,112 @@ mod tests {
         }
         builder.append(true);
         Arc::new(builder.finish()) as ArrayRef
+    }
+
+    /// Write `batch` to `path` in a file whose footer names `creator`.
+    fn write_created_by(
+        path: &Path,
+        batch: &RecordBatch,
+        creator: &str,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use parquet::arrow::ArrowWriter;
+        use parquet::file::metadata::KeyValue;
+        use parquet::file::properties::WriterProperties;
+        let entry = KeyValue::new("creator".to_owned(), creator.to_owned());
+        let properties = WriterProperties::builder()
+            .set_key_value_metadata(Some(vec![entry]))
+            .build();
+        let mut writer =
+            ArrowWriter::try_new(File::create(path)?, batch.schema(), Some(properties))?;
+        writer.write(batch)?;
+        writer.close()?;
+        Ok(())
+    }
+
+    #[test]
+    fn andes_reporter_rows_carry_their_scan_measures() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("measures.parquet");
+        let channels = [("TMT126", 500.0), ("TMT127N", 700.0)];
+        for (creator, purity, interference) in [
+            ("andes", Some(0.4), Some(0.3)),
+            ("andes", Some(0.4), None),
+            ("andes", None, None),
+            ("another", Some(0.4), Some(0.3)),
+        ] {
+            let mut scores = vec![("psm_q_value", 0.004, false)];
+            scores.extend(purity.map(|value| ("precursor_purity", value, true)));
+            scores.extend(interference.map(|value| ("interference", value, false)));
+            let batch = id_run_batch(None, labeled_intensities(&channels)?)?;
+            let batch = with_column(batch, "additional_scores", list_scores(&scores))?;
+            write_created_by(&path, &batch, creator)?;
+
+            let mut reader = QpxParquetReader::open(&path, 8, None, false, false)?;
+            let batch = reader.next_raw_batch().ok_or("missing batch")??;
+            let read = creator == "andes";
+            assert_eq!(batch.column_by_name("additional_scores").is_some(), read);
+            let records = flatten_qpx_batch(&batch)?;
+            let expected = ScanMeasures {
+                purity: purity.filter(|_| read),
+                interference: interference.filter(|_| read),
+            };
+            assert_eq!(
+                records
+                    .iter()
+                    .map(|record| (record.intensity, record.measures))
+                    .collect::<Vec<_>>(),
+                [(500.0, expected), (700.0, expected)],
+                "{creator}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_fixed_score_layout_carries_scan_measures_beside_the_filter_score()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let score = |name: &str, value: Option<f64>| {
+            (
+                Arc::new(Field::new(name, DataType::Float64, true)),
+                Arc::new(Float64Array::from(vec![value])) as ArrayRef,
+            )
+        };
+        let scores = StructArray::from(vec![
+            (
+                Arc::new(Field::new("quality", DataType::Float32, true)),
+                Arc::new(Float32Array::from(vec![0.75])) as ArrayRef,
+            ),
+            score("precursor_purity", Some(0.4)),
+            score("interference", None),
+            score("other", Some(0.5)),
+        ]);
+        let batch = id_run_batch(None, labeled_intensities(&[("TMT126", 500.0)])?)?;
+        let batch = with_column(batch, "additional_scores", Arc::new(scores))?;
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("struct.parquet");
+        write_scores(&path, &[batch], true)?;
+        for (name, leaves) in [(None, 2), (Some("quality"), 3)] {
+            let mut reader = QpxParquetReader::open(&path, 8, name, false, false)?;
+            let batch = reader.next_raw_batch().ok_or("missing batch")??;
+            let projected = batch
+                .column_by_name("additional_scores")
+                .and_then(|scores| scores.as_any().downcast_ref::<StructArray>())
+                .ok_or("missing scores")?;
+            assert_eq!(projected.num_columns(), leaves);
+            let (records, _) = super::flatten_qpx_batch_inner(&batch, name)?;
+            assert_eq!(
+                records[0].measures,
+                ScanMeasures {
+                    purity: Some(0.4),
+                    interference: None,
+                }
+            );
+            assert_eq!(
+                records[0].selected_score.map(|score| score.value),
+                name.map(|_| 0.75)
+            );
+        }
+        Ok(())
     }
 
     #[test]

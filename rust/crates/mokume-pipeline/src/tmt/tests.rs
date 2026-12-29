@@ -41,6 +41,7 @@ fn row(peptidoform: &str, values: &[(&str, f64)]) -> Vec<QpxFeatureRecord> {
             transferred: false,
             label: Some((*label).to_owned()),
             intensity: *intensity,
+            rejected: false,
             row_start: index == 0,
         })
         .collect()

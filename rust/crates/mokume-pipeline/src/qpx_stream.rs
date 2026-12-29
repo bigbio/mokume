@@ -207,6 +207,31 @@ fn stream_qpx_reader<F>(
 where
     F: FnMut(QpxFeatureRecord) -> Result<()>,
 {
+    let mut rows = 0usize;
+    let mut rejected = 0usize;
+    stream_scored_qpx_reader(reader, memory, score, &mut |feature: QpxFeatureRecord| {
+        rows += usize::from(feature.row_start);
+        rejected += usize::from(feature.row_start && feature.rejected);
+        consume(feature)
+    })?;
+    if rejected > 0 {
+        info!(
+            rejected,
+            rows, "QPX reporter rows with quant_weight 0 are not quantified"
+        );
+    }
+    Ok(())
+}
+
+fn stream_scored_qpx_reader<F>(
+    reader: &mut QpxParquetReader,
+    memory: &MemoryPlan,
+    score: Option<&NamedScoreFilterConfig>,
+    consume: &mut F,
+) -> Result<()>
+where
+    F: FnMut(QpxFeatureRecord) -> Result<()>,
+{
     let Some(score) = score else {
         return read_qpx_features(reader, memory, None, consume).map(|_| ());
     };

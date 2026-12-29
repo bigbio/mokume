@@ -52,6 +52,16 @@ removed (see Removed).
   a Proteome Discoverer dataset, both converted with QPX 1.4.0, gives the same
   result as the dataset read alone. Other files and `--msstats` input are
   unchanged.
+- Reporter rows of andes with `quant_weight` 0 are no longer quantified. andes
+  gives this weight to a PSM that failed its quantification gate (by default
+  less than 0.7 of the isolation window belongs to the precursor), keeps its
+  reporter intensities in the feature file, and leaves it out of its own
+  protein quantities; mokume used these PSMs like any other. All commands that
+  read QPX features now take their channels as not measured, and log the number
+  of rows. The weight is read from the score list of a file whose footer
+  `creator` is `andes`, or from the `quant_weight` field of a fixed score
+  layout. Label-free features of andes, which also carry the weight, and files
+  of other producers are unchanged.
 - The unique-peptide filter (`--min-unique` in `features2proteins` and
   `features2peptides`, `min_unique_peptides` in filter configs and the Python
   API) defaults to 0, no filtering; it was 2. Proteins with one peptide in a

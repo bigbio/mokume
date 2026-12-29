@@ -19,6 +19,10 @@ use parquet::schema::types::SchemaDescriptor;
 /// their row are residue of an isotope-impurity correction, not a signal.
 pub const SOLVER_RESIDUE_FRACTION: f64 = 1e-6;
 
+/// The roll-up weight of andes, 0 for a PSM whose reporter ions failed its
+/// quantification gate; andes writes the intensities of these rows all the same.
+const QUANT_WEIGHT: &str = "quant_weight";
+
 // Column-name candidates in priority order. The reader decodes exactly these
 // columns, so a QPX file's other (often large nested) columns are skipped.
 const SEQUENCE_COLUMNS: &[&str] = &["sequence", "Sequence"];
@@ -82,6 +86,8 @@ pub struct QpxFeatureRecord {
     pub transferred: bool,
     pub label: Option<String>,
     pub intensity: f64,
+    /// A reporter channel of a row with `quant_weight` 0; its intensity is 0.
+    pub rejected: bool,
     /// First record flattened from one parquet row (rows of TMT channels follow it).
     pub row_start: bool,
 }
@@ -153,15 +159,10 @@ impl QpxParquetReader {
         let schema = builder.parquet_schema();
         validate_transfer_columns(schema, with_id_runs, &path)?;
         let score = score_projection(&builder, score_name)?;
-        let struct_layout = builder
-            .metadata()
-            .file_metadata()
-            .key_value_metadata()
-            .into_iter()
-            .flatten()
-            .find(|kv| kv.key == "qpx.struct_lists")
-            .and_then(|kv| kv.value.clone());
-        let projection = feature_projection(schema, &score, with_id_runs, with_modifications);
+        let weight = weight_projection(&builder);
+        let struct_layout = struct_lists_footer(&builder).map(str::to_owned);
+        let projection =
+            feature_projection(schema, &score, &weight, with_id_runs, with_modifications);
         let inner = builder
             .with_projection(projection)
             .with_batch_size(batch_size)
@@ -197,6 +198,7 @@ fn validate_transfer_columns(schema: &SchemaDescriptor, needed: bool, path: &Pat
 fn feature_projection(
     schema: &SchemaDescriptor,
     score: &[usize],
+    weight: &[usize],
     with_id_runs: bool,
     with_modifications: bool,
 ) -> ProjectionMask {
@@ -217,6 +219,7 @@ fn feature_projection(
                 || (!score.is_empty() && root == "identification_type")
                 || (with_modifications && root == "modifications")
                 || score.contains(index)
+                || weight.contains(index)
         })
         .map(|(index, _)| index);
     ProjectionMask::leaves(schema, leaves)
@@ -340,14 +343,45 @@ fn score_projection(
         .collect())
 }
 
+/// The leaves that hold `quant_weight`: its field in a fixed score layout, the
+/// score list in a file of andes. The lists of other producers stay unread.
+fn weight_projection(builder: &ParquetRecordBatchReaderBuilder<File>) -> Vec<usize> {
+    let Ok(field) = builder.schema().field_with_name("additional_scores") else {
+        return Vec::new();
+    };
+    let structured = matches!(field.data_type(), DataType::Struct(_));
+    if !structured && footer_value(builder, "creator") != Some("andes") {
+        return Vec::new();
+    }
+    builder
+        .parquet_schema()
+        .columns()
+        .iter()
+        .enumerate()
+        .filter(|(_, column)| {
+            let parts = column.path().parts();
+            parts[0] == "additional_scores"
+                && (!structured || parts.get(1).is_some_and(|field| field == QUANT_WEIGHT))
+        })
+        .map(|(index, _)| index)
+        .collect()
+}
+
 fn struct_lists_footer(builder: &ParquetRecordBatchReaderBuilder<File>) -> Option<&str> {
+    footer_value(builder, "qpx.struct_lists")
+}
+
+fn footer_value<'a>(
+    builder: &'a ParquetRecordBatchReaderBuilder<File>,
+    key: &str,
+) -> Option<&'a str> {
     builder
         .metadata()
         .file_metadata()
         .key_value_metadata()
         .into_iter()
         .flatten()
-        .find(|kv| kv.key == "qpx.struct_lists")
+        .find(|kv| kv.key == key)
         .and_then(|kv| kv.value.as_deref())
 }
 
@@ -429,6 +463,7 @@ struct QpxBatchColumns<'a> {
     peptide_qvalue: Option<&'a dyn Array>,
     pg_global_qvalue: Option<&'a dyn Array>,
     additional_scores: Option<ScoreColumn<'a>>,
+    quant_weight: Option<ScoreColumn<'a>>,
     modifications: Option<&'a dyn Array>,
     imputed_labels: Option<&'a dyn Array>,
     identification_type: Option<&'a dyn Array>,
@@ -452,6 +487,7 @@ impl<'a> QpxBatchColumns<'a> {
             peptide_qvalue: optional_column_by_names(batch, PEPTIDE_QVALUE_COLUMNS),
             pg_global_qvalue: optional_column_by_names(batch, PG_QVALUE_COLUMNS),
             additional_scores: requested_score_column(batch, score_name)?,
+            quant_weight: quant_weight_column(batch),
             id_run_file_name: optional_column_by_names(batch, ID_RUN_COLUMNS),
             modifications: optional_column_by_names(batch, &["modifications"]),
             imputed_labels: optional_column_by_names(batch, &["imputed_labels"]),
@@ -553,9 +589,18 @@ fn flatten_qpx_row(
     if !labels_are_runs {
         clear_solver_residue(&mut entries);
     }
-    records.extend(entries.into_iter().enumerate().map(|(index, entry)| {
-        qpx_feature_record(&metadata, entry, labels_are_runs, transferred, index == 0)
-    }));
+    let rejected = selected_score_value(columns.quant_weight, Some(QUANT_WEIGHT), row)?
+        .is_some_and(|weight| weight.value <= 0.0)
+        && clear_reporter_channels(&mut entries);
+    records.extend(
+        entries
+            .into_iter()
+            .enumerate()
+            .map(|(index, entry)| QpxFeatureRecord {
+                rejected,
+                ..qpx_feature_record(&metadata, entry, labels_are_runs, transferred, index == 0)
+            }),
+    );
     Ok(scored)
 }
 
@@ -646,6 +691,7 @@ fn qpx_feature_record(
         transferred,
         label,
         intensity: entry.intensity,
+        rejected: false,
         row_start,
     }
 }
@@ -697,6 +743,15 @@ fn requested_score_column<'a>(
         return Ok(Some(ScoreColumn::Scalar(value, direction, Some(values))));
     }
     Ok(Some(ScoreColumn::List(column)))
+}
+
+fn quant_weight_column(batch: &RecordBatch) -> Option<ScoreColumn<'_>> {
+    let column = optional_column_by_names(batch, SCORE_COLUMNS)?;
+    let Some(values) = column.as_any().downcast_ref::<StructArray>() else {
+        return Some(ScoreColumn::List(column));
+    };
+    struct_column_by_names(values, &[QUANT_WEIGHT])
+        .map(|weights| ScoreColumn::Scalar(weights, true, Some(values)))
 }
 
 /// The flat column QPX 1.4 keeps `name` in, read for a file without
@@ -753,6 +808,20 @@ fn clear_solver_residue(entries: &mut [QpxIntensityEntry]) {
             entry.intensity = 0.0;
         }
     }
+}
+
+/// Set the reporter channels of a row to 0, no measured intensity, and return
+/// whether it has any. The label-free features of andes also carry
+/// `quant_weight`; they are left as written.
+fn clear_reporter_channels(entries: &mut [QpxIntensityEntry]) -> bool {
+    let mut cleared = false;
+    for entry in entries {
+        if entry.label.as_deref().is_some_and(is_reporter_channel) {
+            entry.intensity = 0.0;
+            cleared = true;
+        }
+    }
+    cleared
 }
 
 fn drop_imputed_entries(

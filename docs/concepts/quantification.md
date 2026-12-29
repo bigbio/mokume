@@ -425,6 +425,11 @@ protein value in channel c = 2 ^ ( median_r d[r, c] + median_r mean_c' log2 x[r,
    differential expression) read it like any other intensity matrix. Within a
    sample, values of different proteins are comparable only roughly.
 
+Rejected PSMs: in a feature file of andes, a PSM with `quant_weight` 0 failed
+the quantification gate of the search (by default less than 0.7 of its isolation
+window belongs to the precursor). Its reporter channels count as not measured,
+here and in every other method.
+
 Missing channels: a PSM with missing channels is centred on the channels it
 observes, and it does not contribute to the missing ones; a protein channel
 observed by no PSM stays missing. When several channels of one PSM belong to

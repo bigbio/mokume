@@ -1,6 +1,7 @@
 mod feature;
 pub(crate) mod maxlfq;
-mod vref;
+pub(crate) mod vref;
+pub(crate) mod weights;
 use std::sync::Arc;
 
 use crate::peptide_normalization::push_peptide_max;

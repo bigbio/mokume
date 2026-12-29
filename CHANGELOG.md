@@ -52,6 +52,16 @@ removed (see Removed).
   a Proteome Discoverer dataset, both converted with QPX 1.4.0, gives the same
   result as the dataset read alone. Other files and `--msstats` input are
   unchanged.
+- `features2proteins --quant-method vref-median` weighs the PSMs of andes by the
+  measures of their isolation window, `precursor_purity` and `interference`,
+  read from `additional_scores`. How much each measure tells is learned from the
+  input: from how far the PSMs of a protein deviate from its other PSMs towards
+  the mean profile of the plex. No PSM is left out. On six TMTpro acquisitions
+  of the two-proteome mixture PXD021661 (MS2 and MS3, with and without FAIMS),
+  compared with the unweighted median of the PSMs with a purity of at least 0.7,
+  it quantifies 5 to 9% more proteins at 1% protein FDR and finds more of the
+  changed ones; the ratio error changes by -12 to +5%. Other methods, and inputs
+  without these measures, are unchanged.
 - The unique-peptide filter (`--min-unique` in `features2proteins` and
   `features2peptides`, `min_unique_peptides` in filter configs and the Python
   API) defaults to 0, no filtering; it was 2. Proteins with one peptide in a

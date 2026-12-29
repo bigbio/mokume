@@ -179,4 +179,126 @@ mod cases {
         assert!(cell(&values, 0, 1).is_some_and(|value| (value - 200.0).abs() < 1e-9));
         Ok(())
     }
+
+    /// Channel profiles of two proteins with opposite changes; their mean is
+    /// the profile that co-isolated peptides add.
+    const PROFILES: [[f64; 4]; 2] = [[0.1, 0.1, 0.4, 0.4], [0.4, 0.4, 0.1, 0.1]];
+
+    /// A study of the two proteins of [`PROFILES`], one row per entry of `rows`:
+    /// the share of its signal that co-isolated peptides add, and its measures.
+    fn mixed(rows: &[(f64, ScanMeasures)]) -> mokume_core::Result<HashMap<CellKey, f64>> {
+        let mut aggregation = VrefMedianAggregation::default();
+        let mut allowed = HashSet::new();
+        let mut row = 0;
+        for (protein, profile) in (0..).map(ProteinId).zip(PROFILES) {
+            for &(share, measures) in rows {
+                row += 1;
+                for (sample, own) in (0..).zip(profile) {
+                    let intensity = 1000.0 * ((1.0 - share) * own + share * 0.25);
+                    aggregation.push(AggregationMeasurement {
+                        protein,
+                        measures,
+                        ..channel(row, sample, 0, intensity)
+                    });
+                    allowed.insert(CellKey {
+                        protein,
+                        sample: SampleId(sample),
+                    });
+                }
+            }
+        }
+        aggregation.finalize(&allowed)
+    }
+
+    /// Protein 0's ratio of sample 2 to sample 0, 4 without co-isolation.
+    fn change(rows: &[(f64, ScanMeasures)]) -> mokume_core::Result<f64> {
+        let values = mixed(rows)?;
+        let value = |sample| cell(&values, 0, sample).unwrap_or(f64::NAN);
+        Ok(value(2) / value(0))
+    }
+
+    fn interference(share: f64) -> ScanMeasures {
+        ScanMeasures {
+            interference: Some(share),
+            purity: None,
+        }
+    }
+
+    fn purity(share: f64) -> ScanMeasures {
+        ScanMeasures {
+            interference: None,
+            purity: Some(share),
+        }
+    }
+
+    fn assert_close(actual: f64, expected: f64) {
+        assert!((actual - expected).abs() < 1e-9, "{actual} vs {expected}");
+    }
+
+    /// The change that a row keeps when `share` of its signal is co-isolated.
+    fn kept(share: f64) -> f64 {
+        ((1.0 - share) * 0.4 + share * 0.25) / ((1.0 - share) * 0.1 + share * 0.25)
+    }
+
+    #[test]
+    fn rows_with_co_isolated_signal_weigh_less() -> mokume_core::Result<()> {
+        let shares = [0.0, 0.0, 0.6, 0.6, 0.6];
+        assert_close(
+            change(&shares.map(|share| (share, ScanMeasures::default())))?,
+            kept(0.6),
+        );
+        assert_close(
+            change(&shares.map(|share| (share, interference(share))))?,
+            4.0,
+        );
+        assert_close(
+            change(&shares.map(|share| (share, purity(1.0 - share))))?,
+            4.0,
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_measure_that_does_not_follow_the_mixing_weighs_nothing() -> mokume_core::Result<()> {
+        let rows = [
+            (0.0, interference(0.6)),
+            (0.0, interference(0.6)),
+            (0.6, interference(0.0)),
+            (0.6, interference(0.0)),
+            (0.6, interference(0.0)),
+        ];
+        assert_close(change(&rows)?, kept(0.6));
+        Ok(())
+    }
+
+    #[test]
+    fn a_row_without_interference_takes_the_median_of_the_study() -> mokume_core::Result<()> {
+        let rows = [
+            (0.0, interference(0.0)),
+            (0.6, interference(0.6)),
+            (0.6, interference(0.6)),
+            (0.3, ScanMeasures::default()),
+        ];
+        // Weights near 1, 0.16, 0.16 and 0.16.
+        assert_close(change(&rows)?, 4.0);
+        Ok(())
+    }
+
+    #[test]
+    fn weighted_values_are_the_same_in_every_run() -> mokume_core::Result<()> {
+        let rows = [0.0, 0.1, 0.25, 0.4, 0.6, 0.7].map(|share| {
+            (
+                share,
+                ScanMeasures {
+                    interference: Some(0.8 * share),
+                    purity: Some(1.0 - share * share),
+                },
+            )
+        });
+        let first = mixed(&rows)?;
+        for _ in 0..5 {
+            assert_eq!(mixed(&rows)?, first);
+        }
+        Ok(())
+    }
 }

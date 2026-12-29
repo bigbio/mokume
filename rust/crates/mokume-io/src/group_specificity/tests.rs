@@ -9,6 +9,8 @@ use parquet::file::properties::WriterProperties;
 
 use super::*;
 
+mod definition;
+
 type FooterEntries<'a> = &'a [(&'a str, &'a str)];
 type PepmapRows<'a> = &'a [(&'a str, &'a [&'a str])];
 
@@ -22,8 +24,13 @@ fn stamp<'a>(spec: &'a str, writer: &'a str, creator: &'a str) -> [(&'a str, &'a
 }
 
 /// The footer of a QPX 1.4.0 conversion by `creator`.
-fn footer(creator: &str) -> [(&str, &str); 3] {
-    stamp("1.4", "1.4.0", creator)
+fn footer(creator: &str) -> [(&str, &str); 4] {
+    let [spec, writer, creator] = stamp("1.4", "1.4.0", creator);
+    let composite = match creator.1 {
+        "diann" => "peptidoform,charge,run_file_name,is_decoy,is_library_decoy",
+        _ => "peptidoform,charge,run_file_name",
+    };
+    [spec, writer, creator, ("identity_composite", composite)]
 }
 
 /// A file of `columns` with `footer` entries.
@@ -142,35 +149,6 @@ fn decide(path: &Path, sequence: &str) -> (GroupSpecificity, Option<bool>) {
     let (peptides, groups) = open(path);
     let mut feature = feature(sequence, &["A", "B"], Some(false));
     (peptides.classify(&mut feature, &groups), feature.unique)
-}
-
-#[test]
-fn files_whose_unique_is_not_one_protein_keep_it() {
-    let stamps = [
-        stamp("1.2", "1.3.0", "maxquant"),
-        stamp("1.1", "1.1.3", "openms-consensus"),
-        stamp("1.1", "1.1.4.dev2", "openms-consensus"),
-    ];
-    for footer in stamps.iter().map(|stamp| &stamp[..]).chain([&[][..]]) {
-        let (_dir, path) = dataset(footer, None);
-        assert!(!open(&path).0.applies(), "{footer:?}");
-        assert_eq!(
-            decide(&path, "SEQ"),
-            (GroupSpecificity::Unchanged, Some(false))
-        );
-    }
-}
-
-#[test]
-fn openms_consensus_files_mark_one_protein_groups_from_qpx_1_1_4() {
-    for writer in ["1.1.4", "1.3.0+local.f14df52f"] {
-        let (_dir, path) = dataset(&stamp("1.1", writer, "openms-consensus"), None);
-        assert_eq!(
-            decide(&path, "SEQ"),
-            (GroupSpecificity::WithoutPepmap, Some(true)),
-            "{writer}"
-        );
-    }
 }
 
 #[test]
@@ -517,22 +495,4 @@ fn only_a_merged_view_has_the_pepmap_of_its_prefix() {
         Some(dir.path().join("merged.pepmap.parquet"))
     );
     assert_eq!(pepmap("other-1.feature.parquet"), None);
-}
-
-#[test]
-fn qpx_versions_parse() {
-    assert_eq!(parse_spec_version("1.4"), Some((1, 4)));
-    assert_eq!(parse_spec_version("2"), Some((2, 0)));
-    assert_eq!(parse_spec_version("v1.4"), None);
-    assert_eq!(parse_package_version("1.1.4"), Some((1, 1, 4, true)));
-    assert_eq!(
-        parse_package_version("1.3.0+local.f14df52f"),
-        Some((1, 3, 0, true))
-    );
-    assert_eq!(
-        parse_package_version("1.1.4.dev2+g1a2b3c4"),
-        Some((1, 1, 4, false))
-    );
-    assert_eq!(parse_package_version("1.1.4rc1"), Some((1, 1, 4, false)));
-    assert_eq!(parse_package_version("1.4"), None);
 }

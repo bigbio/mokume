@@ -1754,12 +1754,29 @@ mod tests {
         Arc::new(builder.finish()) as ArrayRef
     }
 
-    #[test]
-    fn andes_reporter_rows_of_quant_weight_zero_have_no_intensity()
-    -> Result<(), Box<dyn std::error::Error>> {
+    /// Write `batch` to `path` in a file whose footer names `creator`.
+    fn write_created_by(
+        path: &Path,
+        batch: &RecordBatch,
+        creator: &str,
+    ) -> Result<(), Box<dyn std::error::Error>> {
         use parquet::arrow::ArrowWriter;
         use parquet::file::metadata::KeyValue;
         use parquet::file::properties::WriterProperties;
+        let entry = KeyValue::new("creator".to_owned(), creator.to_owned());
+        let properties = WriterProperties::builder()
+            .set_key_value_metadata(Some(vec![entry]))
+            .build();
+        let mut writer =
+            ArrowWriter::try_new(File::create(path)?, batch.schema(), Some(properties))?;
+        writer.write(batch)?;
+        writer.close()?;
+        Ok(())
+    }
+
+    #[test]
+    fn andes_reporter_rows_of_quant_weight_zero_have_no_intensity()
+    -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("weights.parquet");
         let tmt = [("TMT126", 500.0), ("TMT127N", 700.0)];
@@ -1775,14 +1792,7 @@ mod tests {
             scores.extend(weight.map(|weight| ("quant_weight", weight, false)));
             let batch = id_run_batch(None, labeled_intensities(channels)?)?;
             let batch = with_column(batch, "additional_scores", list_scores(&scores))?;
-            let creator_entry = KeyValue::new("creator".to_owned(), creator.to_owned());
-            let properties = WriterProperties::builder()
-                .set_key_value_metadata(Some(vec![creator_entry]))
-                .build();
-            let mut writer =
-                ArrowWriter::try_new(File::create(&path)?, batch.schema(), Some(properties))?;
-            writer.write(&batch)?;
-            writer.close()?;
+            write_created_by(&path, &batch, creator)?;
 
             let mut reader = QpxParquetReader::open(&path, 8, None, false, false)?;
             let batch = reader.next_raw_batch().ok_or("missing batch")??;

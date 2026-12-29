@@ -1686,6 +1686,95 @@ mod tests {
     }
 
     #[test]
+    fn andes_reporter_rows_of_quant_weight_zero_have_no_intensity()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use parquet::arrow::ArrowWriter;
+        use parquet::file::metadata::KeyValue;
+        use parquet::file::properties::WriterProperties;
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("weights.parquet");
+        let tmt = [("TMT126", 500.0), ("TMT127N", 700.0)];
+        for (creator, channels, weight, kept) in [
+            ("andes", &tmt[..], Some(0.0), false),
+            ("andes", &tmt[..], Some(1e-6), true),
+            ("andes", &tmt[..], None, true),
+            ("andes", &[("ITRAQ114", 500.0)][..], Some(0.0), false),
+            ("andes", &[("LFQ", 500.0)][..], Some(0.0), true),
+            ("another", &tmt[..], Some(0.0), true),
+        ] {
+            let mut scores = vec![("psm_q_value", 0.004, false)];
+            scores.extend(weight.map(|weight| ("quant_weight", weight, false)));
+            let batch = id_run_batch(None, labeled_intensities(channels)?)?;
+            let batch = with_column(batch, "additional_scores", list_scores(&scores))?;
+            let creator_entry = KeyValue::new("creator".to_owned(), creator.to_owned());
+            let properties = WriterProperties::builder()
+                .set_key_value_metadata(Some(vec![creator_entry]))
+                .build();
+            let mut writer =
+                ArrowWriter::try_new(File::create(&path)?, batch.schema(), Some(properties))?;
+            writer.write(&batch)?;
+            writer.close()?;
+
+            let mut reader = QpxParquetReader::open(&path, 8, None, false, false)?;
+            let batch = reader.next_raw_batch().ok_or("missing batch")??;
+            assert_eq!(
+                batch.column_by_name("additional_scores").is_some(),
+                creator == "andes"
+            );
+            let records = flatten_qpx_batch(&batch)?;
+            assert_eq!(records.len(), channels.len());
+            for (record, (_, intensity)) in records.iter().zip(channels) {
+                let expected = if kept { f64::from(*intensity) } else { 0.0 };
+                assert_eq!(
+                    record.intensity, expected,
+                    "{creator} {channels:?} {weight:?}"
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_fixed_score_layout_carries_quant_weight_beside_the_filter_score()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let scores = StructArray::from(vec![
+            (
+                Arc::new(Field::new("quality", DataType::Float32, true)),
+                Arc::new(Float32Array::from(vec![0.75])) as ArrayRef,
+            ),
+            (
+                Arc::new(Field::new("quant_weight", DataType::Float64, true)),
+                Arc::new(Float64Array::from(vec![0.0])) as ArrayRef,
+            ),
+            (
+                Arc::new(Field::new("other", DataType::Float64, true)),
+                Arc::new(Float64Array::from(vec![0.5])) as ArrayRef,
+            ),
+        ]);
+        let batch = id_run_batch(None, labeled_intensities(&[("TMT126", 500.0)])?)?;
+        let batch = with_column(batch, "additional_scores", Arc::new(scores))?;
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("struct.parquet");
+        write_scores(&path, &[batch], true)?;
+        for (name, leaves) in [(None, 1), (Some("quality"), 2)] {
+            let mut reader = QpxParquetReader::open(&path, 8, name, false, false)?;
+            let batch = reader.next_raw_batch().ok_or("missing batch")??;
+            let projected = batch
+                .column_by_name("additional_scores")
+                .and_then(|scores| scores.as_any().downcast_ref::<StructArray>())
+                .ok_or("missing scores")?;
+            assert_eq!(projected.num_columns(), leaves);
+            let (records, _) = super::flatten_qpx_batch_inner(&batch, name)?;
+            assert_eq!(records[0].intensity, 0.0);
+            assert_eq!(
+                records[0].selected_score.map(|score| score.value),
+                name.map(|_| 0.75)
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn flat_columns_stand_in_for_scores_qpx_keeps_only_there()
     -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;

@@ -478,6 +478,40 @@ fn multiplicity_keeps_sites_apart() -> TestResult {
     Ok(())
 }
 
+/// A localized feature with `quant_weight` 0 joins its site but gives no ratio.
+#[test]
+fn features_with_quant_weight_zero_give_no_ratio() -> TestResult {
+    let fixture = Fixture::new()?;
+    let batch = features_batch(&FEATURES)?;
+    let weights = FEATURES.map(|f| {
+        if matches!(f.feature_id, 2 | 3) {
+            0.0
+        } else {
+            0.8
+        }
+    });
+    let scores = StructArray::from(vec![(
+        Arc::new(Field::new("quant_weight", DataType::Float64, true)),
+        Arc::new(Float64Array::from(weights.to_vec())) as ArrayRef,
+    )]);
+    let schema = batch.schema();
+    let weighted = RecordBatch::try_from_iter(
+        schema
+            .fields()
+            .iter()
+            .map(|field| field.name().clone())
+            .zip(batch.columns().iter().cloned())
+            .chain([("additional_scores".to_owned(), Arc::new(scores) as ArrayRef)]),
+    )?;
+    write_batch(&fixture.parquet, &weighted)?;
+    let (summary, table) = run(&fixture.config(&["plex1", "plex2"], "none", "sites.tsv"))?;
+    assert_cell(&table, S6, "S1", (1.0, 1))?;
+    assert_cell(&table, S16, "S1", (1.0, 1))?;
+    assert_eq!(summary.joined, 7);
+    assert_eq!(summary.unjoined_localized, 0);
+    Ok(())
+}
+
 #[test]
 fn unjoined_runs_are_counted() -> TestResult {
     let fixture = Fixture::new()?;

@@ -681,6 +681,71 @@ fn features2proteins_vref_median_counts_only_centred_peptides() -> Result<(), Bo
     Ok(())
 }
 
+/// andes keeps the reporter intensities of a PSM that failed its quantification
+/// gate and gives it `quant_weight` 0. The output is that of a file without
+/// these rows: P1 follows its two weighted PSMs and P2 has none.
+#[test]
+fn reporter_rows_with_quant_weight_zero_are_not_quantified() -> Result<(), Box<dyn Error>> {
+    let (_tempdir, root) = temp_root()?;
+    create_dir_all(&root)?;
+    let sdrf = root.join("weighted.sdrf.tsv");
+    write_vref_sdrf(&sdrf)?;
+    let channels = |values: [f32; 4]| -> Vec<(&'static str, f32)> {
+        VREF_LABELS.into_iter().zip(values).collect()
+    };
+    let kept = channels([100.0, 100.0, 200.0, 200.0]);
+    let rejected = channels([900.0, 800.0, 90.0, 80.0]);
+    let row = |sequence, channels, accessions| TmtRow {
+        sequence,
+        run_file_name: "plex1",
+        channels,
+        accessions,
+    };
+    let rows = [
+        (row("PEPTIDEAK", &kept, &["P1"]), 0.9),
+        (row("APEPTIDECK", &rejected, &["P1"]), 0.0),
+        (row("ASHAEDPEPK", &kept, &["P1"]), 1e-6),
+        (row("THIDPEAK", &rejected, &["P1"]), 0.0),
+        (row("PEPTIDEAK", &rejected, &["P1"]), 0.0),
+        (row("SLNGPEAK", &rejected, &["P2"]), 0.0),
+    ];
+    let weighted = root.join("weighted.features.parquet");
+    let filtered = root.join("filtered.features.parquet");
+    let kept_rows = rows
+        .into_iter()
+        .filter(|(_, weight)| *weight > 0.0)
+        .collect::<Vec<_>>();
+    write_andes_tmt_rows(&weighted, &rows)?;
+    write_andes_tmt_rows(&filtered, &kept_rows)?;
+
+    for method in [
+        QuantMethod::Sum,
+        QuantMethod::Median,
+        QuantMethod::VrefMedian,
+        QuantMethod::Intensity,
+        QuantMethod::Abd,
+        QuantMethod::TopN,
+        QuantMethod::MaxLfq,
+        QuantMethod::PeptideCount,
+    ] {
+        let quantify = |parquet: &Path| -> Result<CsvTable, Box<dyn Error>> {
+            let output = root.join("weighted.protein.csv");
+            let mut config =
+                default_sum_config(parquet.to_path_buf(), sdrf.clone(), output.clone());
+            config.quantification = method;
+            config.filtering.min_unique_peptides = 0;
+            run_features_to_proteins(&config)?;
+            read_csv(&output)
+        };
+        let (table, expected) = (quantify(&weighted)?, quantify(&filtered)?);
+        assert_eq!(table.headers, expected.headers, "{method:?}");
+        assert_eq!(table.rows, expected.rows, "{method:?}");
+        assert!(table.rows.iter().any(|row| row[0] == "P1"), "{method:?}");
+        assert!(table.rows.iter().all(|row| row[0] != "P2"), "{method:?}");
+    }
+    Ok(())
+}
+
 /// Label-free rows list one intensity per run; vref-median needs the reporter
 /// channels of one PSM.
 #[test]

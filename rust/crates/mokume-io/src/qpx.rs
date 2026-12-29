@@ -21,6 +21,8 @@ pub const SOLVER_RESIDUE_FRACTION: f64 = 1e-6;
 
 const PRECURSOR_PURITY: &str = "precursor_purity";
 const INTERFERENCE: &str = "interference";
+const EXPLAINED_ION_CURRENT: &str = "explained_ion_current";
+const SCAN_MEASURES: [&str; 3] = [PRECURSOR_PURITY, INTERFERENCE, EXPLAINED_ION_CURRENT];
 
 // Column-name candidates in priority order. The reader decodes exactly these
 // columns, so a QPX file's other (often large nested) columns are skipped.
@@ -90,13 +92,15 @@ pub struct QpxFeatureRecord {
     pub row_start: bool,
 }
 
-/// What andes measures about the isolation window of a reporter scan.
+/// What andes measures about the scan of a PSM.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct ScanMeasures {
     /// Share of the MS1 signal in the window that belongs to the precursor.
     pub purity: Option<f64>,
     /// Modelled share of the reporter signal that co-isolated peptides add.
     pub interference: Option<f64>,
+    /// Share of the MS2 signal on the fragments of the identified peptide.
+    pub explained: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -372,7 +376,7 @@ fn measure_projection(builder: &ParquetRecordBatchReaderBuilder<File>) -> Vec<us
                 && (!structured
                     || parts
                         .get(1)
-                        .is_some_and(|field| field == PRECURSOR_PURITY || field == INTERFERENCE))
+                        .is_some_and(|field| SCAN_MEASURES.contains(&field.as_str())))
         })
         .map(|(index, _)| index)
         .collect()
@@ -476,6 +480,7 @@ struct QpxBatchColumns<'a> {
     additional_scores: Option<ScoreColumn<'a>>,
     purity: Option<ScoreColumn<'a>>,
     interference: Option<ScoreColumn<'a>>,
+    explained: Option<ScoreColumn<'a>>,
     modifications: Option<&'a dyn Array>,
     imputed_labels: Option<&'a dyn Array>,
     identification_type: Option<&'a dyn Array>,
@@ -501,6 +506,7 @@ impl<'a> QpxBatchColumns<'a> {
             additional_scores: requested_score_column(batch, score_name)?,
             purity: measure_column(batch, PRECURSOR_PURITY),
             interference: measure_column(batch, INTERFERENCE),
+            explained: measure_column(batch, EXPLAINED_ION_CURRENT),
             id_run_file_name: optional_column_by_names(batch, ID_RUN_COLUMNS),
             modifications: optional_column_by_names(batch, &["modifications"]),
             imputed_labels: optional_column_by_names(batch, &["imputed_labels"]),
@@ -572,6 +578,7 @@ impl QpxRowMetadata {
             measures: ScanMeasures {
                 purity: measure_value(columns.purity, PRECURSOR_PURITY, row)?,
                 interference: measure_value(columns.interference, INTERFERENCE, row)?,
+                explained: measure_value(columns.explained, EXPLAINED_ION_CURRENT, row)?,
             },
             modifications: modification_names(columns.modifications, row)?,
         })

@@ -8,6 +8,8 @@
 //! channels in the row takes the mean of their centred values. A protein's
 //! value in a channel is the weighted median of those centred values over the
 //! protein's rows that observe the channel, with the weights of [`RowWeights`].
+//! It lies between the two middle rows, so that a protein with few rows uses
+//! all of them.
 //!
 //! The mean of a row depends on which channels it observes and on nearly empty
 //! ones, so each row is then shifted by its median distance to the protein's
@@ -21,7 +23,7 @@ use crate::aggregation::weights::RowWeights;
 use crate::state::CellKey;
 use crate::{
     HashMap, HashSet, PeptideId, ProteinId, Result, RunId, SampleId, ScanMeasures, invalid_input,
-    median_finite, weighted_median,
+    median_finite,
 };
 
 /// Fewest observed samples a row needs; with one sample the centred value is
@@ -135,6 +137,30 @@ impl ProteinRows {
 /// A row and its weight.
 type WeightedRow<'a> = (CentredRow<'a>, f64);
 
+/// The value at half the weight of `(value, weight)` pairs. Each value stands at
+/// the middle of its own weight and the median is interpolated between the two
+/// around it: equal weights give the ordinary median, two values their weighted
+/// mean.
+pub(crate) fn interpolated_median(pairs: &mut [(f64, f64)]) -> Option<f64> {
+    pairs.sort_unstable_by(|left, right| {
+        left.0.total_cmp(&right.0).then(left.1.total_cmp(&right.1))
+    });
+    let half = pairs.iter().map(|&(_, weight)| weight).sum::<f64>() / 2.0;
+    let mut cumulative = 0.0;
+    let mut below = None;
+    for &(value, weight) in &*pairs {
+        let middle = cumulative + weight / 2.0;
+        if middle >= half {
+            return Some(below.map_or(value, |(lower, start)| {
+                lower + (value - lower) * (half - start) / (middle - start)
+            }));
+        }
+        below = Some((value, middle));
+        cumulative += weight;
+    }
+    below.map(|(value, _)| value)
+}
+
 /// Weighted median value of each sample over the shifted rows.
 fn sample_medians(rows: &[WeightedRow<'_>], shifts: &[f64]) -> HashMap<SampleId, f64> {
     let mut centred = HashMap::<SampleId, Vec<(f64, f64)>>::new();
@@ -146,12 +172,9 @@ fn sample_medians(rows: &[WeightedRow<'_>], shifts: &[f64]) -> HashMap<SampleId,
                 .push((value - shift, *weight));
         }
     }
-    let mut scratch = Vec::new();
     centred
         .into_iter()
-        .filter_map(|(sample, mut values)| {
-            Some((sample, weighted_median(&mut values, &mut scratch)?))
-        })
+        .filter_map(|(sample, mut values)| Some((sample, interpolated_median(&mut values)?)))
         .collect()
 }
 
@@ -196,7 +219,7 @@ fn protein_profile(rows: &[WeightedRow<'_>]) -> Option<HashMap<SampleId, f64>> {
         .zip(&shifts)
         .map(|((row, weight), shift)| (row.mean + shift, *weight))
         .collect::<Vec<_>>();
-    let level = weighted_median(&mut levels, &mut Vec::new())?;
+    let level = interpolated_median(&mut levels)?;
     profile.values_mut().for_each(|value| *value += level);
     Some(profile)
 }

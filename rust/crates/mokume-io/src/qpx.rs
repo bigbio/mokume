@@ -19,10 +19,30 @@ use parquet::schema::types::SchemaDescriptor;
 /// their row are residue of an isotope-impurity correction, not a signal.
 pub const SOLVER_RESIDUE_FRACTION: f64 = 1e-6;
 
-const PRECURSOR_PURITY: &str = "precursor_purity";
-const INTERFERENCE: &str = "interference";
-const EXPLAINED_ION_CURRENT: &str = "explained_ion_current";
-const SCAN_MEASURES: [&str; 3] = [PRECURSOR_PURITY, INTERFERENCE, EXPLAINED_ION_CURRENT];
+/// Where a scan measure is read: the QPX name first, then that of andes.
+struct Measure {
+    /// Feature columns that may hold it.
+    columns: &'static [&'static str],
+    /// Its names in `additional_scores`.
+    scores: &'static [&'static str],
+}
+
+/// The precursor's share of the isolation window's signal.
+const PURITY: Measure = Measure {
+    columns: &["parent_ion_fraction"],
+    scores: &["precursor_purity"],
+};
+/// The share of the reporter signal that co-isolated peptides add.
+const INTERFERENCE: Measure = Measure {
+    columns: &[],
+    scores: &["reporter_interference", "interference"],
+};
+/// The share of the MS2 signal on the fragments of the identified peptide,
+/// which only andes writes.
+const EXPLAINED: Measure = Measure {
+    columns: &[],
+    scores: &["explained_ion_current"],
+};
 
 // Column-name candidates in priority order. The reader decodes exactly these
 // columns, so a QPX file's other (often large nested) columns are skipped.
@@ -354,29 +374,30 @@ fn score_projection(
         .collect())
 }
 
-/// The leaves that hold the scan measures: their fields in a fixed score
-/// layout, the score list in a file of andes. The lists of other producers stay
-/// unread.
+/// The leaves that hold the scan measures: their feature columns, their fields
+/// in a fixed score layout, and the score list in a file of andes. The lists of
+/// other producers stay unread.
 fn measure_projection(builder: &ParquetRecordBatchReaderBuilder<File>) -> Vec<usize> {
-    let Ok(field) = builder.schema().field_with_name("additional_scores") else {
-        return Vec::new();
-    };
-    let structured = matches!(field.data_type(), DataType::Struct(_));
-    if !structured && footer_value(builder, "creator") != Some("andes") {
-        return Vec::new();
-    }
+    let scores = builder.schema().field_with_name("additional_scores").ok();
+    let structured = scores.is_some_and(|field| matches!(field.data_type(), DataType::Struct(_)));
+    let listed =
+        scores.is_some() && !structured && footer_value(builder, "creator") == Some("andes");
+    let named = |measure: &Measure, field: &str| measure.scores.contains(&field);
     builder
         .parquet_schema()
         .columns()
         .iter()
         .enumerate()
-        .filter(|(_, column)| {
-            let parts = column.path().parts();
-            parts[0] == "additional_scores"
-                && (!structured
-                    || parts
-                        .get(1)
-                        .is_some_and(|field| SCAN_MEASURES.contains(&field.as_str())))
+        .filter(|(_, column)| match column.path().parts() {
+            [name] => PURITY.columns.contains(&name.as_str()),
+            [root, field, ..] if root == "additional_scores" => {
+                listed
+                    || structured
+                        && [PURITY, INTERFERENCE, EXPLAINED]
+                            .iter()
+                            .any(|measure| named(measure, field))
+            }
+            _ => false,
         })
         .map(|(index, _)| index)
         .collect()
@@ -478,9 +499,9 @@ struct QpxBatchColumns<'a> {
     peptide_qvalue: Option<&'a dyn Array>,
     pg_global_qvalue: Option<&'a dyn Array>,
     additional_scores: Option<ScoreColumn<'a>>,
-    purity: Option<ScoreColumn<'a>>,
-    interference: Option<ScoreColumn<'a>>,
-    explained: Option<ScoreColumn<'a>>,
+    purity: Option<MeasureColumn<'a>>,
+    interference: Option<MeasureColumn<'a>>,
+    explained: Option<MeasureColumn<'a>>,
     modifications: Option<&'a dyn Array>,
     imputed_labels: Option<&'a dyn Array>,
     identification_type: Option<&'a dyn Array>,
@@ -504,13 +525,41 @@ impl<'a> QpxBatchColumns<'a> {
             peptide_qvalue: optional_column_by_names(batch, PEPTIDE_QVALUE_COLUMNS),
             pg_global_qvalue: optional_column_by_names(batch, PG_QVALUE_COLUMNS),
             additional_scores: requested_score_column(batch, score_name)?,
-            purity: measure_column(batch, PRECURSOR_PURITY),
-            interference: measure_column(batch, INTERFERENCE),
-            explained: measure_column(batch, EXPLAINED_ION_CURRENT),
+            purity: measure_column(batch, &PURITY),
+            interference: measure_column(batch, &INTERFERENCE),
+            explained: measure_column(batch, &EXPLAINED),
             id_run_file_name: optional_column_by_names(batch, ID_RUN_COLUMNS),
             modifications: optional_column_by_names(batch, &["modifications"]),
             imputed_labels: optional_column_by_names(batch, &["imputed_labels"]),
             identification_type: optional_column_by_names(batch, &["identification_type"]),
+        })
+    }
+
+    /// The row's protein accessions, its anchor protein when the group lists
+    /// none, and its anchor protein.
+    fn proteins(&self, row: usize) -> Result<(Vec<String>, Option<String>)> {
+        let anchor_protein = self
+            .anchor_protein
+            .map(|column| optional_string_value(column, row, "anchor_protein"))
+            .transpose()?
+            .flatten();
+        let mut protein_accessions = list_string_values(
+            self.protein_groups,
+            row,
+            "pg_accessions",
+            PROTEIN_GROUP_FIELDS,
+        )?;
+        if protein_accessions.is_empty() {
+            protein_accessions.extend(anchor_protein.iter().cloned());
+        }
+        Ok((protein_accessions, anchor_protein))
+    }
+
+    fn measures(&self, row: usize) -> Result<ScanMeasures> {
+        Ok(ScanMeasures {
+            purity: measure_value(self.purity, row)?,
+            interference: measure_value(self.interference, row)?,
+            explained: measure_value(self.explained, row)?,
         })
     }
 }
@@ -529,7 +578,6 @@ struct QpxRowMetadata {
     peptide_qvalue: Option<f64>,
     pg_global_qvalue: Option<f64>,
     selected_score: Option<QpxScoreValue>,
-    measures: ScanMeasures,
     modifications: Option<Vec<String>>,
 }
 
@@ -539,20 +587,7 @@ impl QpxRowMetadata {
         score_name: Option<&str>,
         row: usize,
     ) -> Result<Self> {
-        let anchor_protein = columns
-            .anchor_protein
-            .map(|column| optional_string_value(column, row, "anchor_protein"))
-            .transpose()?
-            .flatten();
-        let mut protein_accessions = list_string_values(
-            columns.protein_groups,
-            row,
-            "pg_accessions",
-            PROTEIN_GROUP_FIELDS,
-        )?;
-        if protein_accessions.is_empty() {
-            protein_accessions.extend(anchor_protein.iter().cloned());
-        }
+        let (protein_accessions, anchor_protein) = columns.proteins(row)?;
         let (peptide_qvalue, pg_global_qvalue) =
             optional_qvalue_values(columns.peptide_qvalue, columns.pg_global_qvalue, row)?;
         Ok(Self {
@@ -575,11 +610,6 @@ impl QpxRowMetadata {
             peptide_qvalue,
             pg_global_qvalue,
             selected_score: selected_score_value(columns.additional_scores, score_name, row)?,
-            measures: ScanMeasures {
-                purity: measure_value(columns.purity, PRECURSOR_PURITY, row)?,
-                interference: measure_value(columns.interference, INTERFERENCE, row)?,
-                explained: measure_value(columns.explained, EXPLAINED_ION_CURRENT, row)?,
-            },
             modifications: modification_names(columns.modifications, row)?,
         })
     }
@@ -604,6 +634,7 @@ fn flatten_qpx_row(
     records: &mut Vec<QpxFeatureRecord>,
 ) -> Result<bool> {
     let metadata = QpxRowMetadata::from_columns(columns, score_name, row)?;
+    let measures = columns.measures(row)?;
     let scored = metadata.selected_score.is_some();
     let mut entries = intensity_entries(columns.intensities, row)?;
     let labels_are_runs = intensity_labels_are_runs(&entries, &metadata.run_file_name, run_keys);
@@ -615,7 +646,14 @@ fn flatten_qpx_row(
         clear_solver_residue(&mut entries);
     }
     records.extend(entries.into_iter().enumerate().map(|(index, entry)| {
-        qpx_feature_record(&metadata, entry, labels_are_runs, transferred, index == 0)
+        qpx_feature_record(
+            &metadata,
+            measures,
+            entry,
+            labels_are_runs,
+            transferred,
+            index == 0,
+        )
     }));
     Ok(scored)
 }
@@ -673,6 +711,7 @@ fn intensity_labels_are_runs(
 
 fn qpx_feature_record(
     metadata: &QpxRowMetadata,
+    measures: ScanMeasures,
     entry: QpxIntensityEntry,
     labels_are_runs: bool,
     transferred: bool,
@@ -707,7 +746,7 @@ fn qpx_feature_record(
         transferred,
         label,
         intensity: entry.intensity,
-        measures: metadata.measures,
+        measures,
         row_start,
     }
 }
@@ -761,17 +800,46 @@ fn requested_score_column<'a>(
     Ok(Some(ScoreColumn::List(column)))
 }
 
-fn measure_column<'a>(batch: &'a RecordBatch, name: &str) -> Option<ScoreColumn<'a>> {
-    let column = optional_column_by_names(batch, SCORE_COLUMNS)?;
-    let Some(values) = column.as_any().downcast_ref::<StructArray>() else {
-        return Some(ScoreColumn::List(column));
-    };
-    struct_column_by_names(values, &[name])
-        .map(|measure| ScoreColumn::Scalar(measure, false, Some(values)))
+/// The column of a scan measure in a batch and the names its value goes by
+/// there: all score names in a score list, else the one found.
+#[derive(Clone, Copy)]
+struct MeasureColumn<'a> {
+    values: ScoreColumn<'a>,
+    names: &'static [&'static str],
 }
 
-fn measure_value(column: Option<ScoreColumn<'_>>, name: &str, row: usize) -> Result<Option<f64>> {
-    Ok(selected_score_value(column, Some(name), row)?.map(|score| score.value))
+fn measure_column<'a>(batch: &'a RecordBatch, measure: &Measure) -> Option<MeasureColumn<'a>> {
+    if let Some(column) = optional_column_by_names(batch, measure.columns) {
+        return Some(MeasureColumn {
+            values: ScoreColumn::Scalar(column, true, None),
+            names: measure.columns,
+        });
+    }
+    let column = optional_column_by_names(batch, SCORE_COLUMNS)?;
+    let Some(values) = column.as_any().downcast_ref::<StructArray>() else {
+        return Some(MeasureColumn {
+            values: ScoreColumn::List(column),
+            names: measure.scores,
+        });
+    };
+    measure.scores.iter().find_map(|name| {
+        values.column_by_name(name).map(|field| MeasureColumn {
+            values: ScoreColumn::Scalar(field.as_ref(), false, Some(values)),
+            names: std::slice::from_ref(name),
+        })
+    })
+}
+
+fn measure_value(column: Option<MeasureColumn<'_>>, row: usize) -> Result<Option<f64>> {
+    let Some(column) = column else {
+        return Ok(None);
+    };
+    for name in column.names {
+        if let Some(score) = selected_score_value(Some(column.values), Some(name), row)? {
+            return Ok(Some(score.value));
+        }
+    }
+    Ok(None)
 }
 
 /// The flat column QPX 1.4 keeps `name` in, read for a file without
@@ -1785,15 +1853,17 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("measures.parquet");
         let channels = [("TMT126", 500.0), ("TMT127N", 700.0)];
-        for (creator, purity, interference, explained) in [
-            ("andes", Some(0.4), Some(0.3), Some(0.2)),
-            ("andes", Some(0.4), None, Some(0.2)),
-            ("andes", None, None, None),
-            ("another", Some(0.4), Some(0.3), Some(0.2)),
+        let qpx = "reporter_interference";
+        for (creator, interference_name, purity, interference, explained) in [
+            ("andes", "interference", Some(0.4), Some(0.3), Some(0.2)),
+            ("andes", qpx, Some(0.4), Some(0.3), Some(0.2)),
+            ("andes", "interference", Some(0.4), None, Some(0.2)),
+            ("andes", "interference", None, None, None),
+            ("another", qpx, Some(0.4), Some(0.3), Some(0.2)),
         ] {
             let mut scores = vec![("psm_q_value", 0.004, false)];
             scores.extend(purity.map(|value| ("precursor_purity", value, true)));
-            scores.extend(interference.map(|value| ("interference", value, false)));
+            scores.extend(interference.map(|value| (interference_name, value, false)));
             scores.extend(explained.map(|value| ("explained_ion_current", value, true)));
             let batch = id_run_batch(None, labeled_intensities(&channels)?)?;
             let batch = with_column(batch, "additional_scores", list_scores(&scores))?;
@@ -1822,6 +1892,43 @@ mod tests {
     }
 
     #[test]
+    fn the_purity_column_is_read_from_any_producer() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("purity.parquet");
+        for (creator, purity, interference) in [
+            ("andes", Some(0.8), Some(0.3)),
+            ("andes", None, Some(0.3)),
+            ("another", Some(0.8), None),
+        ] {
+            let batch = id_run_batch(None, labeled_intensities(&[("TMT126", 500.0)])?)?;
+            let batch = with_column(
+                batch,
+                "parent_ion_fraction",
+                Arc::new(Float64Array::from(vec![purity])),
+            )?;
+            let scores = list_scores(&[
+                ("precursor_purity", 0.4, true),
+                ("reporter_interference", 0.3, false),
+            ]);
+            let batch = with_column(batch, "additional_scores", scores)?;
+            write_created_by(&path, &batch, creator)?;
+
+            let mut reader = QpxParquetReader::open(&path, 8, None, false, false)?;
+            let batch = reader.next_raw_batch().ok_or("missing batch")??;
+            assert_eq!(
+                flatten_qpx_batch(&batch)?[0].measures,
+                ScanMeasures {
+                    purity,
+                    interference,
+                    explained: None,
+                },
+                "{creator} {purity:?}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn a_fixed_score_layout_carries_scan_measures_beside_the_filter_score()
     -> Result<(), Box<dyn std::error::Error>> {
         let score = |name: &str, value: Option<f64>| {
@@ -1836,8 +1943,9 @@ mod tests {
                 Arc::new(Float32Array::from(vec![0.75])) as ArrayRef,
             ),
             score("precursor_purity", Some(0.4)),
-            score("interference", None),
-            score("explained_ion_current", Some(0.2)),
+            score("reporter_interference", Some(0.3)),
+            score("interference", Some(0.2)),
+            score("explained_ion_current", Some(0.6)),
             score("other", Some(0.5)),
         ]);
         let batch = id_run_batch(None, labeled_intensities(&[("TMT126", 500.0)])?)?;
@@ -1845,7 +1953,7 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("struct.parquet");
         write_scores(&path, &[batch], true)?;
-        for (name, leaves) in [(None, 3), (Some("quality"), 4)] {
+        for (name, leaves) in [(None, 4), (Some("quality"), 5)] {
             let mut reader = QpxParquetReader::open(&path, 8, name, false, false)?;
             let batch = reader.next_raw_batch().ok_or("missing batch")??;
             let projected = batch
@@ -1858,8 +1966,8 @@ mod tests {
                 records[0].measures,
                 ScanMeasures {
                     purity: Some(0.4),
-                    interference: None,
-                    explained: Some(0.2),
+                    interference: Some(0.3),
+                    explained: Some(0.6),
                 }
             );
             assert_eq!(

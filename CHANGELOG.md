@@ -52,11 +52,14 @@ removed (see Removed).
   a Proteome Discoverer dataset, both converted with QPX 1.4.0, gives the same
   result as the dataset read alone. Other files and `--msstats` input are
   unchanged.
-- `features2proteins --quant-method vref-median` weighs the PSMs of andes by the
-  measures of their isolation window, `precursor_purity` and `interference`,
-  read from `additional_scores`. How much each measure tells is learned from the
-  input: from how far the PSMs of a protein deviate from its other PSMs towards
-  the mean profile of the plex. No PSM is left out. On six TMTpro acquisitions
+- `features2proteins --quant-method vref-median` weighs each PSM by the
+  measures of its isolation window: the precursor purity, read from the QPX
+  feature column `parent_ion_fraction`, and the share of the reporter signal
+  from co-isolated peptides, read from the QPX score `reporter_interference`
+  (`precursor_purity` and `interference` in a file of andes). How much each
+  measure tells is learned from the input: from how far the PSMs of a protein
+  deviate from its other PSMs towards the mean profile of the plex. No PSM is
+  left out. On six TMTpro acquisitions
   of the two-proteome mixture PXD021661 (MS2 and MS3, with and without FAIMS),
   compared with the unweighted median of the PSMs with a purity of at least 0.7,
   it quantifies 5 to 9% more proteins at 1% protein FDR and finds more of the

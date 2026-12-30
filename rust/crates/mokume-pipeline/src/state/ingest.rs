@@ -253,12 +253,16 @@ impl FeatureToProteinState {
             intensity,
             transferred: feature.transferred,
             row: self.feature_rows,
-            run: self
-                .vref_runs
-                .as_ref()
-                .map_or(RunId(0), |runs| runs.current),
+            run: self.row_run(),
             measures: feature.measures,
         })
+    }
+
+    /// Run of the current source row, which only vref-median tracks.
+    fn row_run(&self) -> RunId {
+        self.vref_runs
+            .as_ref()
+            .map_or(RunId(0), |runs| runs.current)
     }
 
     fn accept_ingest_record(

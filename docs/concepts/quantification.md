@@ -416,7 +416,7 @@ shift s[r] = median_c ( d[r, c] - q[c] ),  q[c] = wmedian_r ( d[r, c] - s[r] ), 
 profile p[c] = imedian_r ( d[r, c] - s[r] )
 protein value in channel c = 2 ^ ( p[c] + imedian_r ( s[r] + mean_c' log2 x[r, c'] ) )
 wmedian: weighted median, the value of one PSM
-imedian: weighted median, interpolated between the two middle PSMs
+imedian: wmedian for two PSMs, from three on interpolated between the two middle ones
          (without scan measures, below, all PSMs weigh the same and both are the ordinary median)
 ```
 
@@ -424,13 +424,12 @@ imedian: weighted median, interpolated between the two middle PSMs
    (a virtual reference), so its absolute intensity cancels and one bright PSM
    cannot outweigh the others, as it does in `sum`.
 2. The protein value in a channel is the weighted median of the centred values
-   over the protein's PSMs that observe that channel. It is interpolated: each PSM
-   stands at the middle of its own weight in the cumulative weight, and the value
-   at half the total lies between the two PSMs around it. Two PSMs therefore give
-   their weighted mean. Compared with the value of the heavier one, unchanged
-   proteins vary less and more of the changed ones are found. The price is paid by
-   a protein with few PSMs: one with co-isolated peptides lowers a large change
-   more, and one with a wrong ratio and a high weight moves the protein further.
+   over the protein's PSMs that observe that channel. From three PSMs on it is
+   interpolated: each PSM stands at the middle of its own weight in the cumulative
+   weight, and the value at half the total lies between the two PSMs around it, so
+   slightly more changed proteins are found. Of two PSMs the heavier one gives the
+   value: averaging them would let the one with more co-isolated signal lower a
+   large change. Two PSMs of equal weight give their mean.
 3. The mean of a PSM depends on which channels it observes, and one nearly empty
    channel can move it far. So each PSM is shifted by its median distance to the
    protein's values, and the values are taken again from the shifted PSMs, up to

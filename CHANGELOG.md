@@ -81,16 +81,13 @@ removed (see Removed).
   error is 0 to 22% lower, most with SPS-MS3, and no fewer changed proteins are
   found; on PXD036799 nothing changes. Files that lack the measure are unchanged.
 - The weighted median of `features2proteins --quant-method vref-median` is
-  interpolated between the two middle PSMs instead of returning one of them, so a
-  protein with two PSMs takes their weighted mean; the PSMs are aligned as before.
-  On the eight TMTpro acquisitions of one sample of the two-proteome mixture
-  PXD043660 (MS2 and real-time-search MS3), which were not used to develop it, 3.4%
-  more comparisons of changed proteins are found (95% interval 2.7 to 4.4%), as many
-  as with equal weights, at the same ratio error (MS2 +0.9%, MS3 -1.2%); on PXD036799
-  1.4% more are found, on PXD027248 neither changes. A large change seen in few PSMs
-  can come out smaller: on PXD021661 the ratio error is 2 to 11% higher and as many
-  changed proteins are found. With equal weights the values change only by
-  rounding, and the MaxLFQ methods are unchanged.
+  interpolated between the two middle PSMs where at least three observe a channel;
+  of two PSMs the heavier one still gives the value, and the PSMs are aligned as
+  before. On four SPS-MS3 acquisitions of the two-proteome mixtures PXD008259, which
+  were not used to develop it, 0.6% more comparisons of changed proteins are found
+  (95% interval 0.1 to 1.2%) at the same ratio error (+0.9%, -0.2 to 1.7%); on
+  PXD043660 1.2% more are found, on PXD036799 as many. With equal weights the values
+  change only by rounding, and the MaxLFQ methods are unchanged.
 - The unique-peptide filter (`--min-unique` in `features2proteins` and
   `features2peptides`, `min_unique_peptides` in filter configs and the Python
   API) defaults to 0, no filtering; it was 2. Proteins with one peptide in a

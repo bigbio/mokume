@@ -443,6 +443,28 @@ fn site_ratio_is_median_of_feature_ratios() -> TestResult {
 }
 
 #[test]
+fn channels_that_the_sdrf_omits_are_skipped() -> TestResult {
+    let fixture = Fixture::new()?;
+    std::fs::write(
+        &fixture.sdrf,
+        concat!(
+            "source name\tcharacteristics[pooled sample]\tcomment[data file]\tcomment[label]\n",
+            "S1\tnot pooled\tplex1.raw\tTMT127N\n",
+            "ref1\tpooled\tplex1.raw\tTMT127C\n",
+            "S3\tnot pooled\tplex2.raw\tTMT127N\n",
+            "ref2\tpooled\tplex2.raw\tTMT127C\n",
+        ),
+    )?;
+    let (summary, table) = run(&fixture.config(&["plex1", "plex2"], "none", "sites.tsv"))?;
+    assert_eq!((summary.features, summary.joined), (8, 7));
+    assert_cell(&table, S6, "S1", (2.0, 3))?;
+    assert_cell(&table, S16, "S1", (2.0, 1))?;
+    assert_cell(&table, S6, "S3", (3.0, 1))?;
+    assert!(table.iter().all(|row| row[6] == "S1" || row[6] == "S3"));
+    Ok(())
+}
+
+#[test]
 fn samples_are_median_centred() -> TestResult {
     let fixture = Fixture::new()?;
     let (_, table) = run(&fixture.config(&["plex1", "plex2"], "median", "sites.tsv"))?;

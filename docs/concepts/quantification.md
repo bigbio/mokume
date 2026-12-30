@@ -412,10 +412,12 @@ feature row is one PSM with all of its reporter channels.
 
 ```text
 for each PSM row r and observed channel c:   d[r, c] = log2 x[r, c] - mean_c' log2 x[r, c']
-profile p[c] = wmedian_r ( d[r, c] - s[r] ),  shift s[r] = median_c ( d[r, c] - p[c] ),  c observed by at least two PSMs
-protein value in channel c = 2 ^ ( p[c] + wmedian_r ( s[r] + mean_c' log2 x[r, c'] ) )
-wmedian: weighted median, interpolated between the two middle PSMs; without scan
-         measures (below) all PSMs weigh the same and it is the ordinary median
+shift s[r] = median_c ( d[r, c] - q[c] ),  q[c] = wmedian_r ( d[r, c] - s[r] ),  c observed by at least two PSMs
+profile p[c] = imedian_r ( d[r, c] - s[r] )
+protein value in channel c = 2 ^ ( p[c] + imedian_r ( s[r] + mean_c' log2 x[r, c'] ) )
+wmedian: weighted median, the value of one PSM
+imedian: weighted median, interpolated between the two middle PSMs
+         (without scan measures, below, all PSMs weigh the same and both are the ordinary median)
 ```
 
 1. Each PSM is centred on the mean log2 intensity of the channels it observes
@@ -425,15 +427,17 @@ wmedian: weighted median, interpolated between the two middle PSMs; without scan
    over the protein's PSMs that observe that channel. It is interpolated: each PSM
    stands at the middle of its own weight in the cumulative weight, and the value
    at half the total lies between the two PSMs around it. Two PSMs therefore give
-   their weighted mean, not the value of the heavier one: unchanged proteins vary
-   less and more of the changed ones are found. The price is paid by a protein with
-   a large change and two or three PSMs, whose ratio a PSM with co-isolated peptides
-   lowers more than if the best PSM were picked.
+   their weighted mean. Compared with the value of the heavier one, unchanged
+   proteins vary less and more of the changed ones are found. The price is paid by
+   a protein with few PSMs: one with co-isolated peptides lowers a large change
+   more, and one with a wrong ratio and a high weight moves the protein further.
 3. The mean of a PSM depends on which channels it observes, and one nearly empty
    channel can move it far. So each PSM is shifted by its median distance to the
    protein's values, and the values are taken again from the shifted PSMs, up to
    ten times or until the shifts settle: a median polish (Tukey, Exploratory Data
-   Analysis, Addison-Wesley 1977). Only channels that at least two PSMs of the
+   Analysis, Addison-Wesley 1977). These passes use the weighted median without
+   interpolation, because with it the shifts do not settle; the aligned PSMs are
+   then interpolated once. Only channels that at least two PSMs of the
    protein observe enter the distance; a PSM that shares no channel with another
    one keeps its mean.
 4. The protein's median PSM level (mean log2 intensity plus shift) is added back,

@@ -294,8 +294,8 @@ impl SampleColumns {
 /// Weighted median with the midpoint convention: the value at which the
 /// cumulative weight first exceeds half the total, or the mean of two values
 /// when half the total falls exactly between them. Equal weights take
-/// [`median`] itself, so they reproduce the unweighted result bit for bit.
-fn weighted_median(pairs: &mut [(f64, f64)], values: &mut Vec<f64>) -> Option<f64> {
+/// the plain median, so they reproduce the unweighted result bit for bit.
+pub fn weighted_median(pairs: &mut [(f64, f64)], values: &mut Vec<f64>) -> Option<f64> {
     let first = pairs.first()?.1;
     if pairs.iter().all(|&(_, weight)| weight == first) {
         values.clear();

@@ -8,14 +8,15 @@
 //! channels in the row takes the mean of their centred values. A protein's
 //! value in a channel is the weighted median of those centred values over the
 //! protein's rows that observe the channel, with the weights of [`RowWeights`].
-//! It lies between the two middle rows, so that a protein with few rows uses
-//! all of them.
+//! It is interpolated between the two middle rows.
 //!
 //! The mean of a row depends on which channels it observes and on nearly empty
 //! ones, so each row is then shifted by its median distance to the protein's
 //! values, which are taken again from the shifted rows: a median polish (Tukey,
 //! Exploratory Data Analysis, 1977). Only samples that other rows observe too
-//! enter the distance. The protein's weighted median row level is added back so
+//! enter the distance. The values of the polish are not interpolated: with
+//! interpolated ones the shifts do not settle, and plexes without a common
+//! sample move apart. The protein's weighted median row level is added back so
 //! the output stays on an intensity scale.
 
 use crate::aggregation::AggregationMeasurement;
@@ -23,7 +24,7 @@ use crate::aggregation::weights::RowWeights;
 use crate::state::CellKey;
 use crate::{
     HashMap, HashSet, PeptideId, ProteinId, Result, RunId, SampleId, ScanMeasures, invalid_input,
-    median_finite,
+    median_finite, weighted_median,
 };
 
 /// Fewest observed samples a row needs; with one sample the centred value is
@@ -161,8 +162,12 @@ pub(crate) fn interpolated_median(pairs: &mut [(f64, f64)]) -> Option<f64> {
     below.map(|(value, _)| value)
 }
 
-/// Weighted median value of each sample over the shifted rows.
-fn sample_medians(rows: &[WeightedRow<'_>], shifts: &[f64]) -> HashMap<SampleId, f64> {
+/// The `median` of each sample over the shifted rows.
+fn sample_medians(
+    rows: &[WeightedRow<'_>],
+    shifts: &[f64],
+    mut median: impl FnMut(&mut [(f64, f64)]) -> Option<f64>,
+) -> HashMap<SampleId, f64> {
     let mut centred = HashMap::<SampleId, Vec<(f64, f64)>>::new();
     for ((row, weight), shift) in rows.iter().zip(shifts) {
         for (sample, value) in row.samples.iter().zip(row.centred) {
@@ -174,7 +179,7 @@ fn sample_medians(rows: &[WeightedRow<'_>], shifts: &[f64]) -> HashMap<SampleId,
     }
     centred
         .into_iter()
-        .filter_map(|(sample, mut values)| Some((sample, interpolated_median(&mut values)?)))
+        .filter_map(|(sample, mut values)| Some((sample, median(&mut values)?)))
         .collect()
 }
 
@@ -194,7 +199,9 @@ fn shared_samples(rows: &[WeightedRow<'_>]) -> HashSet<SampleId> {
 pub(crate) fn protein_profile(rows: &[WeightedRow<'_>]) -> Option<HashMap<SampleId, f64>> {
     let shared = shared_samples(rows);
     let mut shifts = vec![0.0; rows.len()];
-    let mut profile = sample_medians(rows, &shifts);
+    let mut scratch = Vec::new();
+    let mut picked = |values: &mut [(f64, f64)]| weighted_median(values, &mut scratch);
+    let mut polished = sample_medians(rows, &shifts, &mut picked);
     for _ in 0..MAX_SHIFTS {
         let mut settled = true;
         for ((row, _), shift) in rows.iter().zip(&mut shifts) {
@@ -203,7 +210,7 @@ pub(crate) fn protein_profile(rows: &[WeightedRow<'_>]) -> Option<HashMap<Sample
                 .iter()
                 .zip(row.centred)
                 .filter(|(sample, _)| shared.contains(sample))
-                .filter_map(|(sample, value)| Some(value - profile.get(sample)?))
+                .filter_map(|(sample, value)| Some(value - polished.get(sample)?))
                 .collect::<Vec<_>>();
             let distance = median_finite(&mut distances).unwrap_or(0.0);
             settled &= (distance - *shift).abs() < TOLERANCE;
@@ -212,8 +219,9 @@ pub(crate) fn protein_profile(rows: &[WeightedRow<'_>]) -> Option<HashMap<Sample
         if settled {
             break;
         }
-        profile = sample_medians(rows, &shifts);
+        polished = sample_medians(rows, &shifts, &mut picked);
     }
+    let mut profile = sample_medians(rows, &shifts, interpolated_median);
     let mut levels = rows
         .iter()
         .zip(&shifts)

@@ -315,10 +315,11 @@ mod cases {
     #[test]
     fn a_median_lies_at_half_the_weight() {
         type Pairs<'a> = &'a [(f64, f64)];
-        let cases: [(Pairs<'_>, Option<f64>); 8] = [
+        let cases: [(Pairs<'_>, Option<f64>); 9] = [
             (&[], None),
             (&[(7.0, 0.3)], Some(7.0)),
-            (&[(1.0, 1.0), (0.0, 3.0)], Some(0.25)),
+            (&[(1.0, 1.0), (0.0, 3.0)], Some(0.0)),
+            (&[(1.0, 2.0), (0.0, 2.0)], Some(0.5)),
             (&[(5.0, 0.2), (1.0, 0.2), (2.0, 0.2)], Some(2.0)),
             (&[(9.0, 2.0), (0.0, 2.0), (5.0, 2.0), (1.0, 2.0)], Some(3.0)),
             (&[(0.0, 1.0), (1.0, 10.0), (2.0, 1.0)], Some(1.0)),
@@ -349,17 +350,27 @@ mod cases {
     }
 
     #[test]
-    fn two_rows_share_a_value_by_their_weights() -> mokume_core::Result<()> {
+    fn the_cleaner_of_two_rows_gives_the_value() -> mokume_core::Result<()> {
         let shares = [0.0, 0.6];
         let equal = change(&shares.map(|share| (share, ScanMeasures::default())))?;
         assert_close(equal.log2(), f64::midpoint(2.0, kept(0.6).log2()));
         let weighted = change(&shares.map(|share| (share, interference(share))))?;
+        assert_close(weighted, 4.0);
+        Ok(())
+    }
+
+    #[test]
+    fn three_rows_share_a_value_by_their_weights() -> mokume_core::Result<()> {
+        let shares = [0.0, 0.6, 0.6];
+        let actual = change(&shares.map(|share| (share, interference(share))))?;
         // The interference is the added share itself: weights 1 and 0.4 squared.
-        let expected = (2.0 + 0.16 * kept(0.6).log2()) / 1.16;
+        // Half of 1.32 lies 0.16 beyond the middle of the clean row, 0.58 before
+        // the middle of the next one.
+        let expected = 2.0 + (kept(0.6).log2() - 2.0) * 0.16 / 0.58;
         assert!(
-            (weighted.log2() - expected).abs() < 1e-3,
+            (actual.log2() - expected).abs() < 1e-3,
             "{} vs {expected}",
-            weighted.log2()
+            actual.log2()
         );
         Ok(())
     }
@@ -385,6 +396,16 @@ mod cases {
     }
 
     #[test]
+    fn the_heavier_row_decides_a_channel_that_two_of_three_rows_observe() {
+        let values = profile(&[
+            (1.0, 0, [12.0, 10.0, 10.0, 10.0]),
+            (0.4, 0, [11.0, 10.0, 10.0, 10.0]),
+            (0.4, 1, [10.0, 10.0, 10.0, 10.0]),
+        ]);
+        assert_close(values[0] - values[1], 2.0);
+    }
+
+    #[test]
     fn plexes_without_a_common_sample_keep_the_levels_of_their_rows() {
         let values = profile(&[
             (0.3, 0, [10.0, 9.5, 10.5, 10.0]),
@@ -407,8 +428,9 @@ mod cases {
         let values = profile(&[
             (1.0, 0, [9.0, 10.0, 10.0, 11.0]),
             (0.25, 0, [11.0, 12.0, 12.0, 13.0]),
+            (0.25, 0, [13.0, 14.0, 14.0, 15.0]),
         ]);
-        for (value, expected) in values.into_iter().zip([9.4, 10.4, 10.4, 11.4]) {
+        for (value, expected) in values.into_iter().zip([9.8, 10.8, 10.8, 11.8]) {
             assert_close(value, expected);
         }
     }

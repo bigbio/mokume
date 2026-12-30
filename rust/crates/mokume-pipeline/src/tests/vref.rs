@@ -312,6 +312,22 @@ mod cases {
     }
 
     #[test]
+    fn two_rows_share_a_value_by_their_weights() -> mokume_core::Result<()> {
+        let shares = [0.0, 0.6];
+        let equal = change(&shares.map(|share| (share, ScanMeasures::default())))?;
+        assert_close(equal.log2(), f64::midpoint(2.0, kept(0.6).log2()));
+        let weighted = change(&shares.map(|share| (share, interference(share))))?;
+        // The interference is the added share itself: weights 1 and 0.4 squared.
+        let expected = (2.0 + 0.16 * kept(0.6).log2()) / 1.16;
+        assert!(
+            (weighted.log2() - expected).abs() < 1e-3,
+            "{} vs {expected}",
+            weighted.log2()
+        );
+        Ok(())
+    }
+
+    #[test]
     fn only_the_order_of_the_explained_current_counts() -> mokume_core::Result<()> {
         let shares = [0.0, 0.1, 0.25, 0.4, 0.6, 0.7];
         let linear = mixed(&shares.map(|share| (share, explained(1.0 - share))))?;
@@ -341,11 +357,14 @@ mod cases {
     fn a_row_without_interference_takes_the_median_of_the_study() -> mokume_core::Result<()> {
         let rows = [
             (0.0, interference(0.0)),
+            (0.0, interference(0.0)),
+            (0.6, interference(0.6)),
             (0.6, interference(0.6)),
             (0.6, interference(0.6)),
             (0.3, ScanMeasures::default()),
         ];
-        // Weights near 1, 0.16, 0.16 and 0.16.
+        // Weights near 1 and 1, 0.16 for the others. If the last row weighed 1,
+        // half the weight would lie between it and the clean rows.
         assert_close(change(&rows)?, 4.0);
         Ok(())
     }

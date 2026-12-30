@@ -213,37 +213,50 @@ mod cases {
     /// the profile that co-isolated peptides add.
     const PROFILES: [[f64; 4]; 2] = [[0.1, 0.1, 0.4, 0.4], [0.4, 0.4, 0.1, 0.1]];
 
-    /// A study of the two proteins of [`PROFILES`], one row per entry of `rows`:
-    /// the share of its signal that co-isolated peptides add, and its measures.
-    fn mixed(rows: &[(f64, ScanMeasures)]) -> mokume_core::Result<HashMap<CellKey, f64>> {
+    /// The rows of each protein in one run: the share of their signal that
+    /// co-isolated peptides add, and their measures.
+    type Mixtures<'a> = &'a [(f64, ScanMeasures)];
+
+    /// A study of the two proteins of [`PROFILES`] in one plex.
+    fn study(runs: &[Mixtures<'_>]) -> mokume_core::Result<HashMap<CellKey, f64>> {
         let mut aggregation = VrefMedianAggregation::default();
         let mut allowed = HashSet::new();
         let mut row = 0;
         for (protein, profile) in (0..).map(ProteinId).zip(PROFILES) {
-            for &(share, measures) in rows {
-                row += 1;
-                for (sample, own) in (0..).zip(profile) {
-                    let intensity = 1000.0 * ((1.0 - share) * own + share * 0.25);
-                    aggregation.push(AggregationMeasurement {
-                        protein,
-                        measures,
-                        ..channel(row, sample, 0, intensity)
-                    });
-                    allowed.insert(CellKey {
-                        protein,
-                        sample: SampleId(sample),
-                    });
+            for (run, &rows) in (0..).map(RunId).zip(runs) {
+                for &(share, measures) in rows {
+                    row += 1;
+                    for (sample, own) in (0..).zip(profile) {
+                        let intensity = 1000.0 * ((1.0 - share) * own + share * 0.25);
+                        aggregation.push(AggregationMeasurement {
+                            protein,
+                            run,
+                            measures,
+                            ..channel(row, sample, 0, intensity)
+                        });
+                        allowed.insert(CellKey {
+                            protein,
+                            sample: SampleId(sample),
+                        });
+                    }
                 }
             }
         }
         aggregation.finalize(&allowed)
     }
 
+    fn mixed(rows: Mixtures<'_>) -> mokume_core::Result<HashMap<CellKey, f64>> {
+        study(&[rows])
+    }
+
     /// Protein 0's ratio of sample 2 to sample 0, 4 without co-isolation.
-    fn change(rows: &[(f64, ScanMeasures)]) -> mokume_core::Result<f64> {
-        let values = mixed(rows)?;
-        let value = |sample| cell(&values, 0, sample).unwrap_or(f64::NAN);
-        Ok(value(2) / value(0))
+    fn ratio(values: &HashMap<CellKey, f64>) -> f64 {
+        let value = |sample| cell(values, 0, sample).unwrap_or(f64::NAN);
+        value(2) / value(0)
+    }
+
+    fn change(rows: Mixtures<'_>) -> mokume_core::Result<f64> {
+        Ok(ratio(&mixed(rows)?))
     }
 
     fn interference(share: f64) -> ScanMeasures {
@@ -334,6 +347,32 @@ mod cases {
         ];
         // Weights near 1, 0.16, 0.16 and 0.16.
         assert_close(change(&rows)?, 4.0);
+        Ok(())
+    }
+
+    #[test]
+    fn the_explained_current_is_compared_within_a_run() -> mokume_core::Result<()> {
+        let shares = [0.0, 0.6, 0.6];
+        let strong = shares.map(|share| (share, explained(1.0 - share)));
+        let weak = shares.map(|share| (share, explained(0.1 * (1.0 - share))));
+        assert_close(ratio(&study(&[&strong, &weak])?), 4.0);
+        Ok(())
+    }
+
+    #[test]
+    fn a_measure_with_one_value_changes_nothing() -> mokume_core::Result<()> {
+        let shares = [0.0, 0.05, 0.1, 0.3, 0.45, 0.6, 0.7];
+        let without = mixed(&shares.map(|share| (share, purity(1.0 - share))))?;
+        for interference in [0.1, 0.2, 0.3, 0.6, 0.7] {
+            let with = mixed(&shares.map(|share| {
+                let measures = ScanMeasures {
+                    interference: Some(interference),
+                    ..purity(1.0 - share)
+                };
+                (share, measures)
+            }))?;
+            assert_eq!(with, without, "{interference}");
+        }
         Ok(())
     }
 

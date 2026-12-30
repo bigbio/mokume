@@ -428,14 +428,16 @@ wmedian: weighted median; without scan measures (below) all PSMs weigh the same
 
 PSM weights: peptides isolated together with the identified one add the mean
 channel profile of their plex to its reporter ions, which pulls its ratios
-towards 1. For each PSM, andes writes two measures of its isolation window:
-`precursor_purity`, the share of the MS1 signal that belongs to the precursor,
-and `interference`, the modelled share of the reporter signal that co-isolated
-peptides add. No PSM is left out for them. mokume learns how much each measure
-tells in the data at hand and weighs every PSM by it:
+towards 1. Two measures of a PSM's isolation window tell how much: its purity,
+the share of the MS1 signal in the window that belongs to the precursor (the
+QPX feature column `parent_ion_fraction`; `precursor_purity` in a file of
+andes), and its interference, the share of the reporter signal that
+co-isolated peptides add (the QPX score `reporter_interference`; `interference`
+in a file of andes). No PSM is left out for them. mokume learns how much each
+measure tells in the data at hand and weighs every PSM by it:
 
 ```text
-E = a * interference + c * (1 - precursor_purity),  at most 0.95;   weight = (1 - E)^2
+E = a * interference + c * (1 - purity),  at most 0.95;   weight = (1 - E)^2
 ```
 
 The PSMs of one protein in one plex should show one profile. `a` and `c` (not

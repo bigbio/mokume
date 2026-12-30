@@ -29,7 +29,7 @@ use mokume_normalization::{
 use mokume_quant::{
     DirectLfqIon, DirectLfqNormalizedIon, DirectLfqResult, DirectLfqRetain, PeptideMeasurement,
     ProfileResiduals, cell_precisions, direct_lfq_aligned, direct_lfq_aligned_with,
-    profile_residuals, solve_max_lfq_with_stabilization, weighted_median,
+    profile_residuals, solve_max_lfq_with_stabilization,
 };
 use rayon::iter::{
     IntoParallelIterator, IntoParallelRefIterator, IntoParallelRefMutIterator, ParallelIterator,

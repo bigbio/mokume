@@ -1,4 +1,5 @@
 use super::*;
+use crate::aggregation::vref::interpolated_median;
 use crate::aggregation::{AggregationMeasurement, VrefMedianAggregation};
 
 mod cases {
@@ -312,6 +313,42 @@ mod cases {
     }
 
     #[test]
+    fn a_median_lies_at_half_the_weight() {
+        type Pairs<'a> = &'a [(f64, f64)];
+        let cases: [(Pairs<'_>, Option<f64>); 8] = [
+            (&[], None),
+            (&[(7.0, 0.3)], Some(7.0)),
+            (&[(1.0, 1.0), (0.0, 3.0)], Some(0.25)),
+            (&[(5.0, 0.2), (1.0, 0.2), (2.0, 0.2)], Some(2.0)),
+            (&[(9.0, 2.0), (0.0, 2.0), (5.0, 2.0), (1.0, 2.0)], Some(3.0)),
+            (&[(0.0, 1.0), (1.0, 10.0), (2.0, 1.0)], Some(1.0)),
+            (&[(0.0, 10.0), (1.0, 1.0), (2.0, 1.0)], Some(1.0 / 5.5)),
+            (
+                &[(0.0, 1.0), (1.0, 1.0), (2.0, 10.0)],
+                Some(2.0 - 1.0 / 5.5),
+            ),
+        ];
+        for (pairs, expected) in cases {
+            let actual = interpolated_median(&mut pairs.to_vec());
+            match (actual, expected) {
+                (Some(actual), Some(expected)) => assert_close(actual, expected),
+                _ => assert_eq!(actual, expected, "{pairs:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn a_median_does_not_depend_on_the_order_of_its_values() {
+        let pairs = [(0.0, 1.0), (1.0, 0.4), (1.0, 0.9), (3.0, 0.2)];
+        let mut reversed = pairs;
+        reversed.reverse();
+        assert_eq!(
+            interpolated_median(&mut pairs.to_vec()),
+            interpolated_median(&mut reversed)
+        );
+    }
+
+    #[test]
     fn two_rows_share_a_value_by_their_weights() -> mokume_core::Result<()> {
         let shares = [0.0, 0.6];
         let equal = change(&shares.map(|share| (share, ScanMeasures::default())))?;
@@ -390,7 +427,12 @@ mod cases {
                 };
                 (share, measures)
             }))?;
-            assert_eq!(with, without, "{interference}");
+            assert_eq!(with.len(), without.len());
+            for (cell, value) in &with {
+                let change = value / without[cell] - 1.0;
+                // The fit of the weights settles within this.
+                assert!(change.abs() < 1e-4, "{interference}: {change}");
+            }
         }
         Ok(())
     }

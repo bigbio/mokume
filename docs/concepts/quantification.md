@@ -414,14 +414,21 @@ feature row is one PSM with all of its reporter channels.
 for each PSM row r and observed channel c:   d[r, c] = log2 x[r, c] - mean_c' log2 x[r, c']
 profile p[c] = wmedian_r ( d[r, c] - s[r] ),  shift s[r] = median_c ( d[r, c] - p[c] ),  c observed by at least two PSMs
 protein value in channel c = 2 ^ ( p[c] + wmedian_r ( s[r] + mean_c' log2 x[r, c'] ) )
-wmedian: weighted median; without scan measures (below) all PSMs weigh the same
+wmedian: weighted median, interpolated between the two middle PSMs; without scan
+         measures (below) all PSMs weigh the same and it is the ordinary median
 ```
 
 1. Each PSM is centred on the mean log2 intensity of the channels it observes
    (a virtual reference), so its absolute intensity cancels and one bright PSM
    cannot outweigh the others, as it does in `sum`.
 2. The protein value in a channel is the weighted median of the centred values
-   over the protein's PSMs that observe that channel.
+   over the protein's PSMs that observe that channel. It is interpolated: each PSM
+   stands at the middle of its own weight in the cumulative weight, and the value
+   at half the total lies between the two PSMs around it. Two PSMs therefore give
+   their weighted mean, not the value of the heavier one. This finds more changed
+   proteins, above all those with small changes; for a protein with a large change
+   and two or three PSMs, a co-isolated PSM can lower the ratio more than it would
+   if the best PSM were picked.
 3. The mean of a PSM depends on which channels it observes, and one nearly empty
    channel can move it far. So each PSM is shifted by its median distance to the
    protein's values, and the values are taken again from the shifted PSMs, up to

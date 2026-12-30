@@ -72,6 +72,38 @@ mod cases {
         assert_learned(proteins, [1.0, 1.0]);
     }
 
+    /// A row that misses a channel shares its signal among the others, which
+    /// is no deviation towards the plex mean.
+    #[test]
+    fn rows_that_miss_a_channel_stay_out_of_the_fit() {
+        let flat = [0.25; 4];
+        let mut proteins = vec![ProteinRows::default(), ProteinRows::default()];
+        let profiles = [[0.1, 0.1, 0.4, 0.4], [0.4, 0.4, 0.1, 0.1]];
+        for (rows, own) in proteins.iter_mut().zip(&profiles) {
+            let mut complete = ProteinRows::default();
+            add_rows(&mut complete, 0, 0, (own, &flat), &SHARES);
+            for row in complete.iter() {
+                rows.push(
+                    row.run,
+                    row.measures,
+                    0.0,
+                    row.samples.iter().copied().zip(row.centred.iter().copied()),
+                );
+                rows.push(
+                    row.run,
+                    row.measures,
+                    0.0,
+                    row.samples
+                        .iter()
+                        .copied()
+                        .zip(row.centred.iter().copied())
+                        .skip(1),
+                );
+            }
+        }
+        assert_learned(proteins, [1.0, 1.0]);
+    }
+
     #[test]
     fn single_rows_teach_nothing() {
         let mut rows = ProteinRows::default();

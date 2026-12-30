@@ -444,11 +444,13 @@ The PSMs of one protein in one plex should show one profile. `a` and `c` (not
 negative) are the least squares fit, over all proteins, of how far each PSM
 deviates from the weighted mean of the protein's other PSMs towards the mean
 profile of the plex, repeated until the coefficients settle; the experimental
-design is not used. The log reports both. A measure that does not follow the
-deviations gets a coefficient near 0. A PSM without `interference` takes the
-median of the PSMs that have it, and one without `precursor_purity` counts as
-pure. Files without either measure give the unweighted median. The other
-methods do not use these weights.
+design is not used. Only PSMs that observe every channel of their plex enter
+the fit: a PSM that misses a channel shares its signal among the others, which
+would read as a deviation. The log reports both coefficients, and warns when
+they have not settled after 30 rounds. A measure that does not follow the
+deviations gets a coefficient near 0. A PSM without a measure takes the median
+of the PSMs that have it. Files without either measure give the unweighted
+median. The other methods do not use these weights.
 
 Missing channels: a PSM with missing channels is centred on the channels it
 observes, and it does not contribute to the missing ones; a protein channel

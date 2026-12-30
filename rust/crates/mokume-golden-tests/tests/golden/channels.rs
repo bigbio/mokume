@@ -148,3 +148,41 @@ fn an_irs_reference_that_the_sdrf_omits_is_still_rejected() -> Result<(), Box<dy
     assert!(error.contains("label `TMT126`"), "{error}");
     Ok(())
 }
+
+#[test]
+fn an_omitted_channel_still_corrects_the_impurities_of_the_others() -> Result<(), Box<dyn Error>> {
+    let (_tempdir, root) = temp_root()?;
+    create_dir_all(&root)?;
+    let parquet = root.join("full.parquet");
+    write_plex(&parquet, &[0, 1, 2, 3])?;
+    let impurities = root.join("impurities.tsv");
+    std::fs::write(
+        &impurities,
+        "126\t0\t0\t5\t0\n127N\t0\t0\t4\t0\n127C\t0\t2\t3\t0\n128N\t0\t1\t0\t0\n",
+    )?;
+    let quantify = |labels: &[&str], correct: bool| -> Result<CsvTable, Box<dyn Error>> {
+        let (sdrf, output) = (root.join("plex.sdrf.tsv"), root.join("protein.csv"));
+        write_sheet(&sdrf, labels)?;
+        let mut config = default_sum_config(parquet.clone(), sdrf, output.clone());
+        config.filtering.min_unique_peptides = 0;
+        config.tmt.impurity_table = correct.then(|| impurities.clone());
+        run_features_to_proteins(&config)?;
+        read_csv(&output)
+    };
+    let values = |table: &CsvTable| -> Vec<Vec<String>> {
+        PLEX[1..]
+            .iter()
+            .filter_map(|label| {
+                let sample = format!("S-{label}");
+                let column = table.headers.iter().position(|header| *header == sample)?;
+                Some(table.rows.iter().map(|row| row[column].clone()).collect())
+            })
+            .collect()
+    };
+    let every_channel = values(&quantify(&PLEX, true)?);
+    let listed = values(&quantify(&PLEX[1..], true)?);
+    assert_eq!(every_channel.len(), 3);
+    assert_eq!(listed, every_channel);
+    assert_ne!(listed, values(&quantify(&PLEX[1..], false)?));
+    Ok(())
+}

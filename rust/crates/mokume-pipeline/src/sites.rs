@@ -16,7 +16,7 @@ use mokume_io::{
 
 use crate::accessions::register_id;
 use crate::aggregation::{AggregationMeasurement, RatioAggregation};
-use crate::qpx_stream::stream_qpx_features;
+use crate::qpx_stream::stream_listed_features;
 use crate::state::CellKey;
 use crate::technical_replicates::ReplicatedSamples;
 use crate::{
@@ -89,7 +89,8 @@ pub fn run_features_to_sites(config: &FeatureToSitesConfig) -> Result<SitesSumma
     // Every site with a ratio is reported, however few precursors it has.
     let ratio = RatioAggregation::from_options(&config.irs, &config.ratio, 0, &sdrf, &raw_sdrf)?;
     let mut join = SiteJoin::new(&sites, &sdrf, ratio);
-    stream_qpx_features(&config.parquet, &MemoryPlan::unlimited(), None, |feature| {
+    let memory = MemoryPlan::unlimited();
+    stream_listed_features(&config.parquet, Some(&sdrf), &memory, None, |feature| {
         join.push(&feature)
     })?;
     if join.features > 0 && join.with_feature_id == 0 {

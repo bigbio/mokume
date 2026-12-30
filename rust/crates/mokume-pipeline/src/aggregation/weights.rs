@@ -7,7 +7,7 @@
 //! `E = a * interference + c * (1 - purity) + u * unexplained`, and the row
 //! weighs `(1 - E)^2`. How much of an MS2 scan a peptide explains depends on the
 //! instrument, so `unexplained` is 1 minus the percentile rank of the row's
-//! explained ion current among all rows.
+//! explained ion current among the rows of its run.
 //!
 //! The rows of one protein in one plex should show one profile, so what a row
 //! deviates from the weighted mean of the protein's other rows, towards the plex
@@ -20,7 +20,7 @@
 use crate::aggregation::vref::{CentredRow, ProteinRows};
 use crate::{
     BTreeMap, BTreeSet, HashMap, IntoParallelRefIterator, ParallelIterator, ProteinId, RunId,
-    SampleId, ScanMeasures, info, median_finite, warn,
+    SampleId, info, median_finite, warn,
 };
 
 /// Largest added share, so that every row keeps some weight.
@@ -29,7 +29,7 @@ const MAX_SHARE: f64 = 0.95;
 const MIN_REFERENCE_WEIGHT: f64 = 1e-3;
 const MAX_ROUNDS: usize = 30;
 const TOLERANCE: f64 = 1e-4;
-/// Part of a term's own variation that the other terms must leave.
+/// Part of a term's squares that must be variation the other terms leave.
 const SINGULAR: f64 = 1e-12;
 
 const TERMS: usize = 3;
@@ -44,8 +44,8 @@ pub(crate) struct RowWeights {
     /// Taken by a row without interference or purity: the median of the rows
     /// that have it.
     typical: [f64; 2],
-    /// Explained ion currents of all rows, sorted.
-    explained: Vec<f64>,
+    /// Explained ion currents of each run, sorted.
+    explained: HashMap<RunId, Vec<f64>>,
 }
 
 impl RowWeights {
@@ -96,10 +96,21 @@ impl RowWeights {
         let mut impure: Vec<f64> = rows()
             .filter_map(|row| row.measures.purity.map(impurity))
             .collect();
-        let mut explained: Vec<f64> = rows().filter_map(|row| row.measures.explained).collect();
-        explained.sort_unstable_by(f64::total_cmp);
-        let measured = [&interference, &impure, &explained]
-            .map(|values| if values.is_empty() { 0.0 } else { 1.0 });
+        let mut explained = HashMap::<RunId, Vec<f64>>::new();
+        for row in rows() {
+            if let Some(value) = row.measures.explained {
+                explained.entry(row.run).or_default().push(value);
+            }
+        }
+        for values in explained.values_mut() {
+            values.sort_unstable_by(f64::total_cmp);
+        }
+        let measured = [
+            interference.is_empty(),
+            impure.is_empty(),
+            explained.is_empty(),
+        ]
+        .map(|missing| if missing { 0.0 } else { 1.0 });
         let parts = measured.iter().sum::<f64>().max(1.0);
         Self {
             coefficients: measured.map(|part| part / parts),
@@ -109,30 +120,28 @@ impl RowWeights {
         }
     }
 
-    pub(crate) fn weight(&self, measures: ScanMeasures) -> f64 {
-        weight_of(&self.terms(measures), &self.coefficients)
+    pub(crate) fn weight(&self, row: &CentredRow<'_>) -> f64 {
+        weight_of(&self.terms(row), &self.coefficients)
     }
 
-    fn terms(&self, measures: ScanMeasures) -> Terms {
+    fn terms(&self, row: &CentredRow<'_>) -> Terms {
+        let measures = row.measures;
         [
             measures.interference.unwrap_or(self.typical[0]),
             measures.purity.map_or(self.typical[1], impurity),
-            self.unexplained(measures.explained),
+            self.unexplained(row.run, measures.explained),
         ]
     }
 
-    /// 1 minus the percentile rank of `value`; equal values share their mean rank,
-    /// and a row without a value takes the middle one.
-    fn unexplained(&self, value: Option<f64>) -> f64 {
-        if self.explained.is_empty() {
-            return 0.0;
-        }
-        let Some(value) = value else {
+    /// 1 minus the percentile rank of `value` in its run; equal values share the
+    /// middle of their ranks, and a row without a value takes the middle one.
+    fn unexplained(&self, run: RunId, value: Option<f64>) -> f64 {
+        let (Some(run), Some(value)) = (self.explained.get(&run), value) else {
             return 0.5;
         };
-        let below = self.explained.partition_point(|other| *other < value);
-        let up_to = self.explained.partition_point(|other| *other <= value);
-        1.0 - (below + up_to + 1) as f64 / (2 * self.explained.len()) as f64
+        let below = run.partition_point(|other| *other < value);
+        let up_to = run.partition_point(|other| *other <= value);
+        1.0 - (below + up_to) as f64 / (2 * run.len()) as f64
     }
 
     fn fit(&self, rows: &ProteinRows, plexes: &Plexes) -> LeastSquares {
@@ -142,7 +151,7 @@ impl RowWeights {
             let Some(shares) = plexes.profile(plex, &row) else {
                 continue;
             };
-            let terms = self.terms(row.measures);
+            let terms = self.terms(&row);
             by_plex.entry(plex).or_default().push(Profile {
                 weight: weight_of(&terms, &self.coefficients),
                 terms,
@@ -255,6 +264,8 @@ fn add_scaled(sums: &mut [f64], values: &[f64], scale: f64) {
 struct LeastSquares {
     squares: [Terms; TERMS],
     right: Terms,
+    /// Squares of the terms themselves, against which their variation is measured.
+    scale: Terms,
 }
 
 impl LeastSquares {
@@ -296,6 +307,8 @@ impl LeastSquares {
                 add_scaled(squares, &excess, confidence * pull * own);
             }
             add_scaled(&mut self.right, &excess, confidence * deviation);
+            let squares = profile.terms.map(|term| term * term);
+            add_scaled(&mut self.scale, &squares, confidence * pull);
         }
     }
 
@@ -304,6 +317,7 @@ impl LeastSquares {
             add_scaled(squares, others, 1.0);
         }
         add_scaled(&mut self.right, &other.right, 1.0);
+        add_scaled(&mut self.scale, &other.scale, 1.0);
         self
     }
 
@@ -326,14 +340,14 @@ impl LeastSquares {
         best.1
     }
 
-    /// The coefficients of `members` alone; none when they do not vary
-    /// independently.
+    /// The coefficients of `members` alone; none when one of them does not vary
+    /// or they do not vary independently.
     fn solve_for(&self, members: &[usize]) -> Option<Terms> {
         let mut squares = self.squares;
         let mut right = self.right;
         for (index, &pivot) in members.iter().enumerate() {
             let own = squares[pivot];
-            if own[pivot] <= SINGULAR * self.squares[pivot][pivot] {
+            if own[pivot] <= SINGULAR * self.scale[pivot] {
                 return None;
             }
             for &term in &members[index + 1..] {

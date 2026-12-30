@@ -288,7 +288,7 @@ impl VrefMedianAggregation {
             let rows = rows
                 .iter()
                 .map(|row| {
-                    let weight = weights.weight(row.measures);
+                    let weight = weights.weight(&row);
                     (row, weight)
                 })
                 .collect::<Vec<_>>();

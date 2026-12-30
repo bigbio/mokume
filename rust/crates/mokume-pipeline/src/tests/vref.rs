@@ -1,5 +1,5 @@
 use super::*;
-use crate::aggregation::vref::interpolated_median;
+use crate::aggregation::vref::{ProteinRows, interpolated_median, protein_profile};
 use crate::aggregation::{AggregationMeasurement, VrefMedianAggregation};
 
 mod cases {
@@ -361,6 +361,70 @@ mod cases {
             "{} vs {expected}",
             weighted.log2()
         );
+        Ok(())
+    }
+
+    /// Log2 values of a protein from rows of a weight, their first sample and the
+    /// log2 intensities from there on.
+    fn profile(rows: &[(f64, u32, [f64; 4])]) -> Vec<f64> {
+        let mut protein = ProteinRows::default();
+        for &(_, first, values) in rows {
+            let mean = values.iter().sum::<f64>() / 4.0;
+            let samples = (first..).map(SampleId);
+            let centred = samples.zip(values.map(|value| value - mean));
+            protein.push(RunId(first), ScanMeasures::default(), mean, centred);
+        }
+        let weighted = protein
+            .iter()
+            .zip(rows)
+            .map(|(row, &(weight, ..))| (row, weight));
+        let values = protein_profile(&weighted.collect::<Vec<_>>()).unwrap_or_default();
+        let mut values = values.into_iter().collect::<Vec<_>>();
+        values.sort_unstable_by_key(|(sample, _)| *sample);
+        values.into_iter().map(|(_, value)| value).collect()
+    }
+
+    #[test]
+    fn plexes_without_a_common_sample_keep_the_levels_of_their_rows() {
+        let values = profile(&[
+            (0.3, 0, [10.0, 9.5, 10.5, 10.0]),
+            (0.7, 0, [10.0, 11.0, 10.3, 10.2]),
+            (1.0, 0, [10.0, 9.9, 9.5, 10.3]),
+            (1.0, 4, [10.0; 4]),
+            (1.0, 4, [10.0; 4]),
+        ]);
+        let levels = values
+            .chunks(4)
+            .map(|plex| plex.iter().sum::<f64>() / 4.0)
+            .collect::<Vec<_>>();
+        let difference = levels[1] - levels[0];
+        // The rows of the first plex lie at 9.925 to 10.375, the others at 10.
+        assert!((-0.375..=0.075).contains(&difference), "{difference}");
+    }
+
+    #[test]
+    fn rows_share_the_level_of_a_protein_by_their_weights() {
+        let values = profile(&[
+            (1.0, 0, [9.0, 10.0, 10.0, 11.0]),
+            (0.25, 0, [11.0, 12.0, 12.0, 13.0]),
+        ]);
+        for (value, expected) in values.into_iter().zip([9.4, 10.4, 10.4, 11.4]) {
+            assert_close(value, expected);
+        }
+    }
+
+    #[test]
+    fn rows_that_miss_different_channels_show_one_profile() -> mokume_core::Result<()> {
+        let values = aggregate(&[
+            (1, 0, &[100.0, 100.0, 800.0, 800.0, 200.0]),
+            (2, 0, &[10.0, 10.0, 0.0, 80.0, 0.0]),
+            (3, 0, &[0.0, 0.0, 8000.0, 8000.0, 2000.0]),
+            (4, 0, &[0.0, 40.0, 320.0, 320.0, 0.0]),
+        ])?;
+        let value = |sample| cell(&values, 0, sample).unwrap_or(f64::NAN);
+        for (sample, change) in [(1, 1.0), (2, 8.0), (3, 8.0), (4, 2.0)] {
+            assert_close(value(sample) / value(0), change);
+        }
         Ok(())
     }
 

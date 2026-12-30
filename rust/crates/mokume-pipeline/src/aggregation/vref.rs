@@ -191,7 +191,7 @@ fn shared_samples(rows: &[WeightedRow<'_>]) -> HashSet<SampleId> {
 
 /// The log2 value of each sample of a protein. A row that shares no sample with
 /// another keeps its mean.
-fn protein_profile(rows: &[WeightedRow<'_>]) -> Option<HashMap<SampleId, f64>> {
+pub(crate) fn protein_profile(rows: &[WeightedRow<'_>]) -> Option<HashMap<SampleId, f64>> {
     let shared = shared_samples(rows);
     let mut shifts = vec![0.0; rows.len()];
     let mut profile = sample_medians(rows, &shifts);

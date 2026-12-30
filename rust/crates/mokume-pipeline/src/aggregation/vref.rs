@@ -8,7 +8,8 @@
 //! channels in the row takes the mean of their centred values. A protein's
 //! value in a channel is the weighted median of those centred values over the
 //! protein's rows that observe the channel, with the weights of [`RowWeights`].
-//! It is interpolated between the two middle rows.
+//! From three rows on it is interpolated between the two middle ones; of two rows
+//! the heavier gives the value.
 //!
 //! The mean of a row depends on which channels it observes and on nearly empty
 //! ones, so each row is then shifted by its median distance to the protein's
@@ -140,9 +141,13 @@ type WeightedRow<'a> = (CentredRow<'a>, f64);
 
 /// The value at half the weight of `(value, weight)` pairs. Each value stands at
 /// the middle of its own weight and the median is interpolated between the two
-/// around it: equal weights give the ordinary median, two values their weighted
-/// mean.
+/// around it. Of two values the heavier is taken: a mean of the two would let the
+/// one with more foreign signal pull a changed protein towards no change. Equal
+/// weights give the ordinary median.
 pub(crate) fn interpolated_median(pairs: &mut [(f64, f64)]) -> Option<f64> {
+    if let [_, _] = pairs {
+        return weighted_median(pairs, &mut Vec::new());
+    }
     pairs.sort_unstable_by(|left, right| {
         left.0.total_cmp(&right.0).then(left.1.total_cmp(&right.1))
     });

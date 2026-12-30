@@ -77,6 +77,32 @@ mod cases {
     }
 
     #[test]
+    fn a_channel_that_one_row_observes_does_not_hold_its_offset() -> mokume_core::Result<()> {
+        let values = aggregate(&[
+            (1, 0, &[64.0, 64.0, 128.0, 128.0, 128.0]),
+            (2, 0, &[32.0, 32.0, 0.0, 0.0, 0.0]),
+            (3, 0, &[32.0, 32.0, 0.0, 0.0, 0.0]),
+        ])?;
+        let value = |sample| cell(&values, 0, sample).unwrap_or(f64::NAN);
+        for (sample, change) in [(1, 1.0), (2, 2.0), (3, 2.0), (4, 2.0)] {
+            assert_close(value(sample) / value(0), change);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn rows_without_a_common_sample_keep_their_ratios() -> mokume_core::Result<()> {
+        let values = aggregate(&[
+            (1, 0, &[64.0, 128.0, 0.0, 0.0]),
+            (2, 0, &[0.0, 0.0, 30.0, 90.0]),
+        ])?;
+        let value = |sample| cell(&values, 0, sample).unwrap_or(f64::NAN);
+        assert_close(value(1) / value(0), 2.0);
+        assert_close(value(3) / value(2), 3.0);
+        Ok(())
+    }
+
+    #[test]
     fn single_feature_protein_keeps_its_intensities() -> mokume_core::Result<()> {
         let values = aggregate(&[(7, 3, &[50.0, 100.0, 200.0, 400.0])])?;
         for (sample, expected) in [(0, 50.0), (1, 100.0), (2, 200.0), (3, 400.0)] {

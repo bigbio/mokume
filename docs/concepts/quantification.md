@@ -425,10 +425,10 @@ wmedian: weighted median, interpolated between the two middle PSMs; without scan
    over the protein's PSMs that observe that channel. It is interpolated: each PSM
    stands at the middle of its own weight in the cumulative weight, and the value
    at half the total lies between the two PSMs around it. Two PSMs therefore give
-   their weighted mean, not the value of the heavier one. This finds more changed
-   proteins, above all those with small changes; for a protein with a large change
-   and two or three PSMs, a co-isolated PSM can lower the ratio more than it would
-   if the best PSM were picked.
+   their weighted mean, not the value of the heavier one: unchanged proteins vary
+   less and more of the changed ones are found. The price is paid by a protein with
+   a large change and two or three PSMs, whose ratio a PSM with co-isolated peptides
+   lowers more than if the best PSM were picked.
 3. The mean of a PSM depends on which channels it observes, and one nearly empty
    channel can move it far. So each PSM is shifted by its median distance to the
    protein's values, and the values are taken again from the shifted PSMs, up to

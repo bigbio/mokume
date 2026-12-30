@@ -436,25 +436,29 @@ wmedian: weighted median; without scan measures (below) all PSMs weigh the same
 
 PSM weights: peptides isolated together with the identified one add the mean
 channel profile of their plex to its reporter ions, which pulls its ratios
-towards 1. For each PSM, andes writes two measures of its isolation window:
-`precursor_purity`, the share of the MS1 signal that belongs to the precursor,
-and `interference`, the modelled share of the reporter signal that co-isolated
-peptides add. No PSM is left out for them. mokume learns how much each measure
-tells in the data at hand and weighs every PSM by it:
+towards 1. Two measures of a PSM's isolation window tell how much: its purity,
+the share of the MS1 signal in the window that belongs to the precursor (the
+QPX feature column `parent_ion_fraction`; `precursor_purity` in a file of
+andes), and its interference, the share of the reporter signal that
+co-isolated peptides add (the QPX score `reporter_interference`; `interference`
+in a file of andes). No PSM is left out for them. mokume learns how much each
+measure tells in the data at hand and weighs every PSM by it:
 
 ```text
-E = a * interference + c * (1 - precursor_purity),  at most 0.95;   weight = (1 - E)^2
+E = a * interference + c * (1 - purity),  at most 0.95;   weight = (1 - E)^2
 ```
 
 The PSMs of one protein in one plex should show one profile. `a` and `c` (not
 negative) are the least squares fit, over all proteins, of how far each PSM
 deviates from the weighted mean of the protein's other PSMs towards the mean
 profile of the plex, repeated until the coefficients settle; the experimental
-design is not used. The log reports both. A measure that does not follow the
-deviations gets a coefficient near 0. A PSM without `interference` takes the
-median of the PSMs that have it, and one without `precursor_purity` counts as
-pure. Files without either measure give the unweighted median. The other
-methods do not use these weights.
+design is not used. Only PSMs that observe every channel of their plex enter
+the fit: a PSM that misses a channel shares its signal among the others, which
+would read as a deviation. The log reports both coefficients, and warns when
+they have not settled after 30 rounds. A measure that does not follow the
+deviations gets a coefficient near 0. A PSM without a measure takes the median
+of the PSMs that have it. Files without either measure give the unweighted
+median. The other methods do not use these weights.
 
 Plexes: PSMs are aligned through the samples they have in common, so the values
 of a protein in two plexes without a common sample are not brought to one scale.

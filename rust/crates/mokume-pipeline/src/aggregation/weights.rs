@@ -11,12 +11,14 @@
 //! deviates from the weighted mean of the protein's other rows, towards the plex
 //! mean, tells how much of it is added: `a` and `c` are the least squares fit of
 //! that deviation over all proteins, repeated with the weights it gives until it
-//! settles. No quantity known from the experimental design is used.
+//! settles. Only rows that observe every sample of their plex take part: a row
+//! that misses one shares its signal among the others, which would read as a
+//! deviation. No quantity known from the experimental design is used.
 
 use crate::aggregation::vref::{CentredRow, ProteinRows};
 use crate::{
     BTreeMap, BTreeSet, HashMap, IntoParallelRefIterator, ParallelIterator, ProteinId, RunId,
-    SampleId, ScanMeasures, info, median_finite,
+    SampleId, ScanMeasures, info, median_finite, warn,
 };
 
 /// Largest added share, so that every row keeps some weight.
@@ -32,8 +34,8 @@ type Terms = [f64; 2];
 #[derive(Debug)]
 pub(crate) struct RowWeights {
     pub(crate) coefficients: Terms,
-    /// Taken by a row without interference: the median of the rows that have it.
-    interference: f64,
+    /// Taken by a row without a measure: the median of the rows that have it.
+    typical: Terms,
 }
 
 impl RowWeights {
@@ -45,7 +47,7 @@ impl RowWeights {
             return weights;
         }
         let plexes = Plexes::new(proteins);
-        for _ in 0..MAX_ROUNDS {
+        let rounds = (1..=MAX_ROUNDS).find(|_| {
             let parts = proteins
                 .par_iter()
                 .map(|(_, rows)| weights.fit(rows, &plexes))
@@ -60,38 +62,43 @@ impl RowWeights {
                 .zip(next)
                 .all(|(old, new)| (old - new).abs() < TOLERANCE);
             weights.coefficients = next;
-            if settled {
-                break;
-            }
-        }
+            settled
+        });
         let [interference, impurity] = weights.coefficients;
-        info!(
-            interference,
-            impurity,
-            "vref-median weighs a PSM by (1 - share)^2, share = interference and impurity (1 - precursor purity) times these learned coefficients"
-        );
+        let message = "vref-median weighs a PSM by (1 - share)^2, share = interference and impurity (1 - precursor purity) times these learned coefficients";
+        match rounds {
+            Some(rounds) => info!(interference, impurity, rounds, "{message}"),
+            None => warn!(
+                interference,
+                impurity, "{message}, which still changed after {MAX_ROUNDS} rounds"
+            ),
+        }
         weights
     }
 
     /// The weights before the first fit: the measures that the rows have explain
-    /// the added share in equal parts.
+    /// the added share in equal parts, and a row without a measure takes the
+    /// median of the rows that have it.
     fn start(proteins: &[(ProteinId, ProteinRows)]) -> Self {
-        let measures = || {
-            proteins
-                .iter()
-                .flat_map(|(_, rows)| rows.iter().map(|row| row.measures))
-        };
-        let mut interference = measures()
-            .filter_map(|measures| measures.interference)
-            .collect::<Vec<_>>();
-        let measured = [
-            !interference.is_empty(),
-            measures().any(|measures| measures.purity.is_some()),
+        let rows = || proteins.iter().flat_map(|(_, rows)| rows.iter());
+        let mut measured: [Vec<f64>; 2] = [
+            rows().filter_map(|row| row.measures.interference).collect(),
+            rows()
+                .filter_map(|row| row.measures.purity.map(impurity))
+                .collect(),
         ];
-        let part = if measured == [true, true] { 0.5 } else { 1.0 };
+        let part = if measured.iter().all(|values| !values.is_empty()) {
+            0.5
+        } else {
+            1.0
+        };
         Self {
-            coefficients: measured.map(|measured| if measured { part } else { 0.0 }),
-            interference: median_finite(&mut interference).unwrap_or(0.0),
+            coefficients: measured
+                .each_ref()
+                .map(|values| if values.is_empty() { 0.0 } else { part }),
+            typical: measured
+                .each_mut()
+                .map(|values| median_finite(values).unwrap_or(0.0)),
         }
     }
 
@@ -101,10 +108,8 @@ impl RowWeights {
 
     fn terms(&self, measures: ScanMeasures) -> Terms {
         [
-            measures.interference.unwrap_or(self.interference),
-            measures
-                .purity
-                .map_or(0.0, |purity| (1.0 - purity).clamp(0.0, 1.0)),
+            measures.interference.unwrap_or(self.typical[0]),
+            measures.purity.map_or(self.typical[1], impurity),
         ]
     }
 
@@ -112,11 +117,14 @@ impl RowWeights {
         let mut by_plex = BTreeMap::<usize, Vec<Profile>>::new();
         for row in rows.iter() {
             let plex = plexes.by_run[&row.run];
+            let Some(shares) = plexes.profile(plex, &row) else {
+                continue;
+            };
             let terms = self.terms(row.measures);
             by_plex.entry(plex).or_default().push(Profile {
                 weight: weight_of(&terms, &self.coefficients),
                 terms,
-                shares: plexes.profile(plex, &row),
+                shares,
             });
         }
         let mut sums = LeastSquares::default();
@@ -125,6 +133,10 @@ impl RowWeights {
         }
         sums
     }
+}
+
+fn impurity(purity: f64) -> f64 {
+    (1.0 - purity).clamp(0.0, 1.0)
 }
 
 fn share_of(terms: &Terms, coefficients: &Terms) -> f64 {
@@ -142,7 +154,8 @@ struct Profile {
     shares: Vec<f64>,
 }
 
-/// The runs that measure the same samples, and the mean profile of their rows.
+/// The runs that measure the same samples, and the mean profile of their rows
+/// that observe every sample.
 struct Plexes {
     by_run: HashMap<RunId, usize>,
     samples: Vec<Vec<SampleId>>,
@@ -176,9 +189,10 @@ impl Plexes {
         let mut counts = vec![0.0; plexes.samples.len()];
         for row in rows() {
             let plex = plexes.by_run[&row.run];
-            let profile = plexes.profile(plex, &row);
-            add_scaled(&mut plexes.means[plex], &profile, 1.0);
-            counts[plex] += 1.0;
+            if let Some(profile) = plexes.profile(plex, &row) {
+                add_scaled(&mut plexes.means[plex], &profile, 1.0);
+                counts[plex] += 1.0;
+            }
         }
         for (mean, count) in plexes.means.iter_mut().zip(counts) {
             mean.iter_mut().for_each(|share| *share /= count);
@@ -186,8 +200,12 @@ impl Plexes {
         plexes
     }
 
-    fn profile(&self, plex: usize, row: &CentredRow<'_>) -> Vec<f64> {
+    /// A row's profile, `None` when it misses a sample of its plex.
+    fn profile(&self, plex: usize, row: &CentredRow<'_>) -> Option<Vec<f64>> {
         let samples = &self.samples[plex];
+        if row.samples.len() < samples.len() {
+            return None;
+        }
         let mut shares = vec![0.0; samples.len()];
         for (sample, centred) in row.samples.iter().zip(row.centred) {
             if let Ok(index) = samples.binary_search(sample) {
@@ -196,7 +214,7 @@ impl Plexes {
         }
         let total = shares.iter().sum::<f64>();
         shares.iter_mut().for_each(|share| *share /= total);
-        shares
+        Some(shares)
     }
 }
 

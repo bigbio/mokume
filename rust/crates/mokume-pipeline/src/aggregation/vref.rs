@@ -11,8 +11,10 @@
 //!
 //! The mean of a row depends on which channels it observes and on nearly empty
 //! ones, so each row is then shifted by its median distance to the protein's
-//! values, which are taken again from the shifted rows. The protein's weighted
-//! median row level is added back so the output stays on an intensity scale.
+//! values, which are taken again from the shifted rows: a median polish (Tukey,
+//! Exploratory Data Analysis, 1977). Only samples that other rows observe too
+//! enter the distance. The protein's weighted median row level is added back so
+//! the output stays on an intensity scale.
 
 use crate::aggregation::AggregationMeasurement;
 use crate::aggregation::weights::RowWeights;
@@ -153,8 +155,21 @@ fn sample_medians(rows: &[WeightedRow<'_>], shifts: &[f64]) -> HashMap<SampleId,
         .collect()
 }
 
-/// The log2 value of each sample of a protein.
+/// Samples that at least two rows observe. In the others a row is the protein's
+/// value itself, so its distance is zero whatever its offset is.
+fn shared_samples(rows: &[WeightedRow<'_>]) -> HashSet<SampleId> {
+    let mut seen = HashSet::new();
+    rows.iter()
+        .flat_map(|(row, _)| row.samples)
+        .filter(|sample| !seen.insert(**sample))
+        .copied()
+        .collect()
+}
+
+/// The log2 value of each sample of a protein. A row that shares no sample with
+/// another keeps its mean.
 fn protein_profile(rows: &[WeightedRow<'_>]) -> Option<HashMap<SampleId, f64>> {
+    let shared = shared_samples(rows);
     let mut shifts = vec![0.0; rows.len()];
     let mut profile = sample_medians(rows, &shifts);
     for _ in 0..MAX_SHIFTS {
@@ -164,9 +179,10 @@ fn protein_profile(rows: &[WeightedRow<'_>]) -> Option<HashMap<SampleId, f64>> {
                 .samples
                 .iter()
                 .zip(row.centred)
+                .filter(|(sample, _)| shared.contains(sample))
                 .filter_map(|(sample, value)| Some(value - profile.get(sample)?))
                 .collect::<Vec<_>>();
-            let distance = median_finite(&mut distances)?;
+            let distance = median_finite(&mut distances).unwrap_or(0.0);
             settled &= (distance - *shift).abs() < TOLERANCE;
             *shift = distance;
         }

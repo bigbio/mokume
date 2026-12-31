@@ -32,6 +32,7 @@ use crate::{
     BTreeMap, BTreeSet, HashMap, HashSet, PeptideId, ProteinId, Result, RunId, SampleId,
     ScanMeasures, invalid_input, median_finite, weighted_median,
 };
+use std::cmp::Reverse;
 
 /// Fewest observed samples a row needs; with one sample the centred value is
 /// always zero and carries no information.
@@ -314,6 +315,31 @@ fn size(rows: &[WeightedRow<'_>], shape: &BTreeMap<SampleId, f64>) -> f64 {
     interpolated_median(&mut slopes).unwrap_or(1.0)
 }
 
+/// The samples of a protein in each of its plexes and the weight of its rows there.
+/// A plex whose samples are all in another, as a run that misses a channel, belongs
+/// to that one.
+fn samples_by_plex(rows: &[WeightedRow<'_>], plexes: &Plexes) -> Vec<(BTreeSet<SampleId>, f64)> {
+    let mut by_plex = BTreeMap::<usize, (BTreeSet<SampleId>, f64)>::new();
+    for row in rows {
+        let (samples, weight) = by_plex.entry(plexes.whole_of(row.row.run)).or_default();
+        samples.extend(row.row.samples);
+        *weight += row.weight;
+    }
+    let mut by_size = by_plex.into_values().collect::<Vec<_>>();
+    by_size.sort_by_key(|(samples, _)| Reverse(samples.len()));
+    let mut joined = Vec::<(BTreeSet<SampleId>, f64)>::new();
+    for (samples, weight) in by_size {
+        match joined
+            .iter_mut()
+            .find(|(larger, _)| samples.is_subset(larger))
+        {
+            Some((_, total)) => *total += weight,
+            None => joined.push((samples, weight)),
+        }
+    }
+    joined
+}
+
 /// The log2 value of each sample of a protein: the shape, which each plex takes to
 /// the size of the protein about the mean of its samples. A sample of several
 /// plexes takes the median over them.
@@ -324,14 +350,8 @@ pub(crate) fn protein_profile(
     align(rows);
     let shape = sample_medians(&*rows, shared_median);
     let size = size(rows, &shape);
-    let mut by_plex = BTreeMap::<usize, (BTreeSet<SampleId>, f64)>::new();
-    for row in &*rows {
-        let (samples, weight) = by_plex.entry(plexes.whole_of(row.row.run)).or_default();
-        samples.extend(row.row.samples);
-        *weight += row.weight;
-    }
     let mut values = BTreeMap::<SampleId, Vec<(f64, f64)>>::new();
-    for (samples, weight) in by_plex.into_values() {
+    for (samples, weight) in samples_by_plex(rows, plexes) {
         let centre = mean(samples.iter().map(|sample| shape[sample]));
         for sample in samples {
             let value = centre + (shape[&sample] - centre) * size;

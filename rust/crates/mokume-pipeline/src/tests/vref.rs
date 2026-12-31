@@ -472,6 +472,18 @@ mod cases {
     }
 
     #[test]
+    fn a_run_that_misses_samples_belongs_to_the_plex_that_has_them() {
+        let values = profile(&[
+            (0.5, 0, &[14.0, 12.0, 10.0, 10.0, 10.0]),
+            (1.0, 1, &[11.0, 10.0, 10.0]),
+        ]);
+        // The shape is 3.667, 1, -0.333, -0.333, -0.333, taken to its size about
+        // one centre.
+        assert_close(values[0] - values[1], 2.0 * (values[1] - values[2]));
+        assert_close(values[3], values[4]);
+    }
+
+    #[test]
     fn a_row_of_two_channels_does_not_set_the_size_of_five() {
         let values = profile(&[
             (0.5, 0, &[8.0, 8.1, 11.0, 11.0, 11.0]),

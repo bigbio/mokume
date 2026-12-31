@@ -444,7 +444,8 @@ smedian, imedian: from three effective PSMs on, n = (sum w)^2 / sum w^2, the mea
       large change. A PSM that misses channels counts by the part of the shape that
       it observes.
     - The plexes of a protein share one size. Sizes of their own differ mostly by
-      noise, which would stretch the plexes against each other.
+      noise, which would stretch the plexes against each other. A run that misses a
+      channel belongs to the plex that has it.
 
    A PSM's pull vanishes with its weight, so one with almost none does not decide
    between two heavier ones. PSMs of equal weight, as in a file without the measures

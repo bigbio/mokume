@@ -278,10 +278,17 @@ $$R = \sum_q \sum a^2 \left(\bar{E}_q^2 s_m^2 + S_q s_p^2\right)$$
 
 The mean over the proteins of the contrast, or 0 if it is negative, is added to
 every protein, because the value of one protein says little about its own error.
-The degrees of freedom are those of the sum of both variances ([Satterthwaite
-1946 *Biometrics Bulletin* 2:110](https://doi.org/10.2307/3002019)), with the
-added one taken as known. The log reports the added error as a standard
-deviation in log2 units for each contrast.
+The added variance is taken as known, while limma and DEqMS know the variance
+$\sigma^2$ of a protein only as well as its degrees of freedom $d$ say: it is
+$s^2 d / \chi^2_d$ with the moderated variance $s^2$ ([Smyth 2004 *Stat Appl Genet
+Mol Biol* 3:3](https://doi.org/10.2202/1544-6115.1027)). The p-value is the mean
+of the normal one over these variances. With $c^2$ as the squared unscaled
+standard error, $v$ as the added variance and $\Delta$ as the log2 fold change,
+
+$$p = \operatorname{E}\left[2\,\Phi\left(-\frac{|\Delta|}{\sqrt{c^2\sigma^2 + v}}\right)\right]$$
+
+which is the p-value of the moderated t-test when $v = 0$. The log reports the
+added error as a standard deviation in log2 units for each contrast.
 
 - More replicates lower the variance between them but not this error, and more
   plexes lower only its second term, so it matters most in well-replicated
@@ -295,7 +302,8 @@ deviation in log2 units for each contrast.
   limma and DEqMS members include it.
 - `mokume.differential_expression` works on a protein matrix, which has no scan
   measures, so it does not include it either.
-- limma's `B` has no counterpart with such an error and is left empty.
+- limma's `B` has no counterpart with such an error and is left empty. A contrast
+  without such an error keeps its result.
 
 ## ROTS
 

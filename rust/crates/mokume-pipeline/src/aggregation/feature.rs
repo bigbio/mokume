@@ -48,7 +48,9 @@ impl FeatureAggregation {
             QuantMethod::Ratio => Ok(Self::Ratio(RatioAggregation::from_config(
                 config, sdrf, raw_sdrf,
             )?)),
-            QuantMethod::VrefMedian => Ok(Self::VrefMedian(VrefMedianAggregation::default())),
+            QuantMethod::VrefMedian => Ok(Self::VrefMedian(VrefMedianAggregation::new(
+                config.differential_expression.enabled,
+            ))),
             QuantMethod::TopN => Self::top_n(config),
             QuantMethod::MaxLfq | QuantMethod::DirectLfq => Ok(Self::Lfq {
                 method: config.quantification,

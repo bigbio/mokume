@@ -442,7 +442,7 @@ fn run_member(
 ) -> Result<(Vec<DeResult>, Option<DeqmsFallback>)> {
     let (mut results, fallback) = run_method_bh(method, prepared, config)?;
     log_deqms_fallback(fallback);
-    if let Some(variance) = prepared.shared_variance {
+    if let Some(variance) = prepared.shared_variance.filter(|variance| *variance > 0.0) {
         let standard_deviation = variance.sqrt();
         if matches!(method, MemberMethod::Limma | MemberMethod::Deqms) {
             add_shared_variance(&mut results, variance);

@@ -102,4 +102,20 @@ mod cases {
         assert_eq!(rows[2][3], 15.0 + LOADING[3]);
         Ok(())
     }
+
+    #[test]
+    fn a_blank_channel_does_not_move_the_levels() -> Result<(), Box<dyn std::error::Error>> {
+        let blank = |value| [Some(value), Some(value), Some(value), Some(value - 9.0)];
+        let rows = centred(
+            &[
+                ("P1", blank(10.0)),
+                ("P2", blank(12.0)),
+                ("P3", blank(15.0)),
+            ],
+            true,
+        )?;
+        rows.iter().for_each(|row| assert_level(row));
+        assert!((9.7..=10.5).contains(&rows[0][0]), "{:?}", rows[0]);
+        Ok(())
+    }
 }

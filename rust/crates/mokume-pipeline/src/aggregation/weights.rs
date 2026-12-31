@@ -120,6 +120,11 @@ impl RowWeights {
         }
     }
 
+    /// Whether the measures explain any of the rows' deviations.
+    pub(crate) fn find_added_signal(&self) -> bool {
+        self.coefficients != Terms::default()
+    }
+
     pub(crate) fn weight(&self, row: &CentredRow<'_>) -> f64 {
         weight_of(&self.terms(row), &self.coefficients)
     }
@@ -191,14 +196,14 @@ struct Profile {
 
 /// The runs that measure the same samples, and the mean profile of their rows
 /// that observe every sample.
-struct Plexes {
-    by_run: HashMap<RunId, usize>,
-    samples: Vec<Vec<SampleId>>,
-    means: Vec<Vec<f64>>,
+pub(super) struct Plexes {
+    pub(super) by_run: HashMap<RunId, usize>,
+    pub(super) samples: Vec<Vec<SampleId>>,
+    pub(super) means: Vec<Vec<f64>>,
 }
 
 impl Plexes {
-    fn new(proteins: &[(ProteinId, ProteinRows)]) -> Self {
+    pub(super) fn new(proteins: &[(ProteinId, ProteinRows)]) -> Self {
         let rows = || proteins.iter().flat_map(|(_, rows)| rows.iter());
         let mut runs = BTreeMap::<RunId, BTreeSet<SampleId>>::new();
         for row in rows() {

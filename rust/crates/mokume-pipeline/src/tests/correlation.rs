@@ -56,6 +56,7 @@ B1\tB1.raw\tB\nB2\tB2.raw\tB\n"
             excluded_samples: HashSet::new(),
             peptide_counts: HashMap::new(),
             precision: HashMap::new(),
+            coisolation: None,
             values: ProteinValues::Cells(cells),
             values_are_log2: true,
         };
@@ -114,6 +115,7 @@ B1\tB1.raw\tB\nB2\tB2.raw\tB\n"
             excluded_samples: HashSet::new(),
             peptide_counts: HashMap::new(),
             precision: HashMap::new(),
+            coisolation: None,
             values: ProteinValues::Cells(cells),
             values_are_log2: false,
         };
@@ -168,6 +170,7 @@ B1\tB1.raw\tB\nB2\tB2.raw\tB\n"
             excluded_samples: HashSet::new(),
             peptide_counts: HashMap::new(),
             precision: HashMap::new(),
+            coisolation: None,
             values: ProteinValues::Rows(rows),
             values_are_log2: false,
         };

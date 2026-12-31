@@ -239,6 +239,64 @@ In both designs, a sample whose factor value is `not applicable` or
 `not available`, as on an empty TMT channel, has no condition and stays out of
 the fit.
 
+## Co-isolated peptides in TMT data
+
+Peptides isolated together with the identified one add their signal to all
+reporter channels of a scan. The channels of a plex are measured in the same
+scans, so what of this signal differs between two groups is the same in all
+replicates: their variance does not show it, and a protein that does not change
+can look significant. With `--quant-method vref-median` and an input that has
+the scan measures behind the [PSM
+weights](quantification.md#virtual-reference-median-tmt), limma and DEqMS add
+this error to the squared standard error of every log2 fold change. There is no
+option to set, and without these measures the tests stay as they are.
+
+For a contrast in which a sample has the coefficient $a$, one over the number of
+samples in group A and minus one over that in group B, the variance a protein
+misses is
+
+$$\left(\log_2 e\right)^2 \left[\left(\sum_q \bar{E}_q D_q\right)^2 + \sum_q S_q V_q - R\right],
+\qquad D_q = \sum a\,\frac{m}{u},
+\qquad V_q = \operatorname{Var}\left(\sum a\,\frac{p}{u}\right)$$
+
+over the plexes $q$ that quantify the protein. $m$ is the mean channel profile
+of the plex, $u$ that of a protein that does not change (the median over the
+proteins) and $p$ that of a single protein; $V_q$ is taken over the proteins,
+each counted by its PSMs. $\bar{E}_q$ is the weighted mean of the share $E$ of
+added signal of the protein's PSMs, and
+$S_q = \sum (wE)^2 / (\sum w)^2$ with their weights $w$. The first term is the
+pull of the mean profile, the second what single co-isolated peptides leave of
+their own profiles.
+
+$R$ is the part of both terms that the replicates do show. The profiles also
+differ between the samples of one group, for example between patients, and this
+scatter is in their variance already. With $s_m^2$ and $s_p^2$, the variances of
+$m/u$ and, as a mean over the proteins, of $p/u$ between the samples of one group
+in one plex (between the plexes for a group with one sample in each),
+
+$$R = \sum_q \sum a^2 \left(\bar{E}_q^2 s_m^2 + S_q s_p^2\right)$$
+
+The mean over the proteins of the contrast, or 0 if it is negative, is added to
+every protein, because the value of one protein says little about its own error.
+The degrees of freedom are those of the sum of both variances ([Satterthwaite
+1946 *Biometrics Bulletin* 2:110](https://doi.org/10.2307/3002019)), with the
+added one taken as known. The log reports the added error as a standard
+deviation in log2 units for each contrast.
+
+- More replicates lower the variance between them but not this error, and more
+  plexes lower only its second term, so it matters most in well-replicated
+  contrasts.
+- It is small when few peptides are co-isolated and when most proteins do not
+  change between the groups. Between two random halves of one group it is about 0.
+- In a large study it can exceed the standard error of precisely measured
+  proteins, so fewer small changes are reported.
+- LimROTS, ROTS and proDA do not include it, nor do limma and DEqMS with
+  `--de-covariate` or `--de-block`; mokume warns about it then. In an ensemble the
+  limma and DEqMS members include it.
+- `mokume.differential_expression` works on a protein matrix, which has no scan
+  measures, so it does not include it either.
+- limma's `B` has no counterpart with such an error and is left empty.
+
 ## ROTS
 
 **ROTS** (Suomi et al., 2017) optimizes a test statistic for maximal reproducibility across bootstrap resamples. Unlike LimROTS (which also incorporates limma empirical Bayes), ROTS uses only the bootstrap-optimized statistic without shrinkage priors.

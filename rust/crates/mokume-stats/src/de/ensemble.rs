@@ -284,6 +284,7 @@ mod tests {
             mean_b: f64::NAN,
             n_a: 0,
             n_b: 0,
+            standard_error: None,
             significance: sig,
         }
     }

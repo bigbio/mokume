@@ -52,9 +52,10 @@ use mokume_core::{DifferentialExpressionConfig, MokumeError, Result, SampleId};
 use mokume_io::{PendingOutput, SdrfRawTable, SdrfTable, normalize_file_key};
 use mokume_stats::de::{
     AdaptiveFdrMethod, AppliedFdrMethod, DeResult, DeqmsFallback, EffectSizeGateMethod,
-    EnsembleResult, PrecisionRows, Significance, adaptive_adjust, combine_de_results,
-    deqms_two_group, deqms_two_group_weighted, estimate_effect_size_gate, ihw_correction,
-    limma_two_group, limrots_two_group, proda_two_group, rots_ensemble_member, rots_two_group,
+    EnsembleResult, PrecisionRows, Significance, adaptive_adjust, add_shared_variance,
+    combine_de_results, deqms_two_group, deqms_two_group_weighted, estimate_effect_size_gate,
+    ihw_correction, limma_two_group, limrots_two_group, proda_two_group, rots_ensemble_member,
+    rots_two_group,
 };
 
 use crate::{ProteinMatrix, invalid_input};
@@ -182,6 +183,7 @@ pub fn differential_expression_matrix(
             rows: &row_refs,
             peptide_counts: counts,
             precision: inputs.precision,
+            shared_variance: None,
             n_a,
             n_b,
         };
@@ -354,6 +356,13 @@ fn run_one_contrast(
         rows: &row_refs,
         peptide_counts: &peptide_counts,
         precision: precision.as_deref(),
+        shared_variance: coisolation_variance(
+            matrix,
+            &proteins,
+            &row_refs,
+            &ordered,
+            samples_a.len(),
+        ),
         n_a: samples_a.len(),
         n_b: samples_b.len(),
     };
@@ -370,6 +379,25 @@ fn run_one_contrast(
             })
         }
     }
+}
+
+/// The variance that co-isolated peptides leave in the contrast of the first
+/// `n_a` of `samples` with the others.
+fn coisolation_variance(
+    matrix: &ProteinMatrix,
+    proteins: &[String],
+    rows: &[&[f64]],
+    samples: &[SampleId],
+    n_a: usize,
+) -> Option<f64> {
+    let rows = proteins
+        .iter()
+        .zip(rows)
+        .filter_map(|(name, row)| Some((matrix.proteins.get(name)?, *row)));
+    matrix
+        .coisolation
+        .as_ref()?
+        .contrast_variance(samples, n_a, rows)
 }
 
 /// Samples of `condition`, in matrix order; an error when it has none.
@@ -390,12 +418,15 @@ fn condition_samples(
 
 /// The per-contrast inputs shared by every single-method run: the
 /// contrast-ordered protein names, the log2 rows, the deqms count vector, the
-/// cell precisions of precision-weighted DEqMS, and the two group sizes.
+/// cell precisions of precision-weighted DEqMS, the variance that limma and
+/// DEqMS add, and the two group sizes.
 struct Prepared<'a> {
     proteins: &'a [String],
     rows: &'a [&'a [f64]],
     peptide_counts: &'a [f64],
     precision: Option<&'a [Vec<f64>]>,
+    /// Variance of the log2 fold changes that the replicates do not show.
+    shared_variance: Option<f64>,
     n_a: usize,
     n_b: usize,
 }
@@ -409,8 +440,23 @@ fn run_member(
     prepared: &Prepared<'_>,
     config: &DifferentialExpressionConfig,
 ) -> Result<(Vec<DeResult>, Option<DeqmsFallback>)> {
-    let (results, fallback) = run_method_bh(method, prepared, config)?;
+    let (mut results, fallback) = run_method_bh(method, prepared, config)?;
     log_deqms_fallback(fallback);
+    if let Some(variance) = prepared.shared_variance {
+        let standard_deviation = variance.sqrt();
+        if matches!(method, MemberMethod::Limma | MemberMethod::Deqms) {
+            add_shared_variance(&mut results, variance);
+            tracing::info!(
+                standard_deviation,
+                "the test adds the error of the log2 fold changes that co-isolated peptides cause in all replicates"
+            );
+        } else {
+            tracing::warn!(
+                standard_deviation,
+                "co-isolated peptides cause an error of the log2 fold changes in all replicates; only limma and DEqMS add it to their test"
+            );
+        }
+    }
     Ok((finalize_member_results(method, results, config)?, fallback))
 }
 
@@ -1575,6 +1621,7 @@ mod tests {
             // (< 10 valid points -> eBayes).
             peptide_counts: HashMap::new(),
             precision: HashMap::new(),
+            coisolation: None,
             values: ProteinValues::Cells(values),
             values_are_log2: false,
         })
@@ -1597,6 +1644,7 @@ mod tests {
             mean_b: 7.0,
             n_a: 3,
             n_b: 3,
+            standard_error: None,
             significance: Significance::Up,
         }];
         let contrast = Contrast {
@@ -1608,6 +1656,7 @@ mod tests {
             rows: &[],
             peptide_counts: &[],
             precision: None,
+            shared_variance: None,
             n_a: 3,
             n_b: 3,
         };
@@ -1657,6 +1706,7 @@ mod tests {
             excluded_samples: HashSet::new(),
             peptide_counts,
             precision: HashMap::new(),
+            coisolation: None,
             values: ProteinValues::Cells(HashMap::new()),
             values_are_log2: false,
         };
@@ -1718,6 +1768,7 @@ mod tests {
                 mean_b: 0.0,
                 n_a: 3,
                 n_b: 3,
+                standard_error: None,
                 significance: Significance::Unchanged,
             })
             .collect::<Vec<_>>();

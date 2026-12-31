@@ -91,6 +91,22 @@ removed (see Removed).
   6.2%) at the same ratio error (+0.1%, -0.2 to +0.4%); on PXD007683 (SPS-MS3)
   0.3% more (0.1 to 0.7%), the ratio error +0.7% (-0.3 to +2.1%). With equal
   weights the values change only by rounding, and the MaxLFQ methods are unchanged.
+- limma and DEqMS add the error that co-isolated peptides cause in all replicates
+  to the standard error of every log2 fold change, when `features2proteins
+  --quant-method vref-median` has the scan measures it weighs the PSMs by. What
+  of the added signal differs between two groups is the same in their replicates,
+  so their variance does not show it. On eight sets of two-proteome mixtures
+  (PXD007683, PXD020815 with MS2 and with MS3 reporters, PXD021661, PXD027248,
+  PXD040449, PXD043660 and PXD062540) the unchanged proteins, or changed ones with
+  the wrong sign, among those that DEqMS reports at an adjusted p-value of 0.05
+  fall from 15% to 7% on average, and on every set. 1.7% more changed proteins are
+  found at the same number of unchanged ones, and the list holds 0.7% fewer. In a
+  tumour study (PDC000735, metastasis against primary in eight plexes) DEqMS
+  reports 13% fewer proteins, 2% fewer among those with a log2 fold change of at
+  least 0.5, and random halves of the samples get almost no added error. LimROTS,
+  ROTS, proDA and designs with `--de-covariate` or `--de-block` do not include the
+  error and warn about it. Other quantification methods, and inputs without these
+  measures, are unchanged.
 - The unique-peptide filter (`--min-unique` in `features2proteins` and
   `features2peptides`, `min_unique_peptides` in filter configs and the Python
   API) defaults to 0, no filtering; it was 2. Proteins with one peptide in a

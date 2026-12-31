@@ -527,6 +527,7 @@ fn spectral_count_matrix(
         excluded_samples: HashSet::new(),
         peptide_counts,
         precision: HashMap::new(),
+        coisolation: None,
         values: ProteinValues::Cells(values),
         values_are_log2: false,
     })

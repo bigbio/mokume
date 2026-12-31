@@ -2,7 +2,7 @@ use crate::accessions::rename_contaminant_twins;
 use crate::aggregation::{
     AggregationMeasurement, FeatureAggregation, FeatureWeights, MaxLfqFeatureAggregation,
     PeptideCells, PeptideIntensities, PibaqAggregation, PibaqFeatureAggregation, RatioAggregation,
-    VrefMedianAggregation,
+    RolledUp, VrefMedianAggregation,
 };
 use crate::from_peptides::PibaqDigest;
 use crate::peptide_normalization::{
@@ -331,7 +331,6 @@ impl FeatureAggregation {
         )
     }
 
-    /// The protein values and, for `cell_precision`, each cell's precision.
     pub(crate) fn finalize(
         self,
         allowed_cells: &HashSet<CellKey>,
@@ -339,7 +338,8 @@ impl FeatureAggregation {
         peptide_to_canonical: &HashMap<PeptideId, PeptideId>,
         canonical_peptides: &StringIdRegistry<PeptideId>,
         samples: &StringIdRegistry<SampleId>,
-    ) -> Result<(ProteinValues, HashMap<CellKey, f64>)> {
+    ) -> Result<RolledUp> {
+        let mut coisolation = None;
         let rollup = CellRollup::new(allowed_cells, peptide_to_canonical);
         let values = match self {
             Self::Sum(cells) => rollup.sum(cells.cells),
@@ -348,7 +348,11 @@ impl FeatureAggregation {
             Self::PeptideCount(cells) => rollup.canonical(cells.cells, canonical_count),
             Self::Pibaq(pibaq) => pibaq.finalize(proteins)?,
             Self::Ratio(ratio) => ratio.finalize()?,
-            Self::VrefMedian(vref) => vref.finalize(allowed_cells)?,
+            Self::VrefMedian(vref) => {
+                let (values, errors) = vref.finalize(allowed_cells)?;
+                coisolation = errors;
+                values
+            }
             Self::TopN {
                 topn,
                 cells,
@@ -376,10 +380,20 @@ impl FeatureAggregation {
                     directlfq_normalize_samples,
                     cached_directlfq,
                 };
-                return lfq.finish(traces, allowed_cells, proteins, canonical_peptides, samples);
+                let (values, precision) =
+                    lfq.finish(traces, allowed_cells, proteins, canonical_peptides, samples)?;
+                return Ok(RolledUp {
+                    values,
+                    precision,
+                    coisolation,
+                });
             }
         };
-        Ok((ProteinValues::Cells(values), HashMap::new()))
+        Ok(RolledUp {
+            values: ProteinValues::Cells(values),
+            precision: HashMap::new(),
+            coisolation,
+        })
     }
 }
 

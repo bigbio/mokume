@@ -24,6 +24,7 @@
 //! reparameterised prior df using the bounded Brent minimizer from SciPy's
 //! `minimize_scalar(method="bounded")`.
 
+use super::StandardError;
 use super::special::{tetragamma, trigamma};
 use super::student_t::{student_t_log_isf, student_t_log_sf, student_t_sf};
 
@@ -48,10 +49,11 @@ pub(crate) struct LimmaStats {
     pub mean_b: f64,
     pub n_a: usize,
     pub n_b: usize,
+    pub standard_error: StandardError,
 }
 
 /// Minimum finite observations required per group to test a protein.
-pub(super) const MIN_PER_GROUP: usize = 2;
+pub const MIN_PER_GROUP: usize = 2;
 
 /// Per-protein cell-means fit and moderated statistics used by DEqMS.
 /// LimROTS uses its own QR fit and shares only the variance-moderation helper.
@@ -68,6 +70,7 @@ pub(crate) struct LimmaModeration {
     pub stdev_unscaled: f64,
     pub t_statistic: f64,
     pub p_value: f64,
+    pub standard_error: StandardError,
     /// limma's B statistic, see [`set_log_odds`].
     pub log_odds: f64,
 }
@@ -131,8 +134,8 @@ fn moderate(fits: Vec<(usize, GroupFit)>) -> (Vec<(usize, LimmaModeration)>, f64
         .iter()
         .zip(var_post)
         .map(|((index, fit), var_post)| {
-            let s_post = var_post.sqrt();
-            let t_statistic = fit.log2_fold_change / (fit.stdev_unscaled * s_post);
+            let standard_error = fit.stdev_unscaled * var_post.sqrt();
+            let t_statistic = fit.log2_fold_change / standard_error;
             let df_total = (fit.df_residual + df_prior).min(df_pooled);
             let p_value = 2.0 * student_t_sf(t_statistic.abs(), df_total);
             (
@@ -149,6 +152,10 @@ fn moderate(fits: Vec<(usize, GroupFit)>) -> (Vec<(usize, LimmaModeration)>, f64
                     stdev_unscaled: fit.stdev_unscaled,
                     t_statistic,
                     p_value,
+                    standard_error: StandardError {
+                        value: standard_error,
+                        df: df_total,
+                    },
                     log_odds: f64::NAN,
                 },
             )
@@ -263,6 +270,7 @@ pub(crate) fn run_limma(rows: &[&[f64]], n_a: usize, n_b: usize) -> Vec<(usize, 
                     mean_b: moderation.mean_b,
                     n_a: moderation.count_a,
                     n_b: moderation.count_b,
+                    standard_error: moderation.standard_error,
                 },
             )
         })

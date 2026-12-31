@@ -13,11 +13,13 @@ use crate::median_finite;
 const TOLERANCE: f64 = 1e-6;
 const MAX_ROUNDS: usize = 100;
 
-/// The offsets of the columns of `rows`, NaN where a protein is missing, with a
-/// mean of 0. Proteins in one sample say nothing about it; a sample that shares
-/// no protein gets the offset 0.
+/// The offsets of the columns of `rows`, NaN where a protein is missing. Their
+/// median is 0, so a blank channel does not move the other samples. Proteins in
+/// one sample say nothing about it; a sample that shares no protein gets the
+/// offset 0.
 pub(super) fn sample_offsets(rows: &[Vec<f64>], samples: usize) -> Vec<f64> {
     let mut offsets = vec![0.0; samples];
+    let mut largest = 0.0;
     for _ in 0..MAX_ROUNDS {
         let mut left = vec![Vec::new(); samples];
         for row in rows {
@@ -37,21 +39,26 @@ pub(super) fn sample_offsets(rows: &[Vec<f64>], samples: usize) -> Vec<f64> {
             }
         }
         let medians = left.iter_mut().map(median_finite).collect::<Vec<_>>();
-        let shared = medians.iter().flatten().count().max(1) as f64;
-        let mean = medians.iter().flatten().sum::<f64>() / shared;
+        let mut shared = medians.iter().flatten().copied().collect::<Vec<_>>();
+        let typical = median_finite(&mut shared).unwrap_or(0.0);
         let next = medians
             .iter()
-            .map(|median| median.map_or(0.0, |median| median - mean))
+            .map(|median| median.map_or(0.0, |median| median - typical))
             .collect::<Vec<_>>();
         let moves = next
             .iter()
             .zip(&offsets)
             .map(|(new, old)| (new - old).abs());
-        let settled = moves.fold(0.0, f64::max) < TOLERANCE;
+        largest = moves.fold(0.0, f64::max);
         offsets = next;
-        if settled {
-            break;
+        if largest < TOLERANCE {
+            return offsets;
         }
     }
+    tracing::warn!(
+        rounds = MAX_ROUNDS,
+        last_change = largest,
+        "The sample offsets did not settle; some samples may share too few proteins"
+    );
     offsets
 }

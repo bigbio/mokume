@@ -548,6 +548,12 @@ values.
 - A changing protein moves the median of the ratios by one rank, whatever its
   level. The median level moves with every changing protein that crosses it, and
   with every weak protein that a sample misses.
+- One rank is worth more where the samples scatter more, so the gain over the
+  median level is largest between similar samples and small between very different
+  ones.
+- The offsets have a median of 0, so an empty channel does not move the other
+  samples. If they do not settle, because some samples share few proteins, a
+  warning says so.
 - It assumes that most proteins do not change in one direction. If a third of
   them go up together, the others come out slightly low; if more than half do, no
   centring on all proteins is right. Name proteins that stay constant with

@@ -118,7 +118,7 @@ removed (see Removed).
   with MS3 reporters, PXD021661, PXD027248, PXD040449, PXD043660 and PXD062540)
   the median log2 ratio of the unchanged proteins is off by 0.02 instead of 0.16
   on average. Of the proteins that DEqMS reports at an adjusted p-value of 0.05,
-  6% instead of 24% are unchanged or have the wrong sign, and 12% more changed
+  5% instead of 21% are unchanged or have the wrong sign, and 12% more changed
   proteins are reported. In 16 CPTAC proteomes the
   spread of a protein within a plex is lower in every one (0.9 to 10.4%), and the
   members of protein complexes vary together more clearly in 14, less clearly in

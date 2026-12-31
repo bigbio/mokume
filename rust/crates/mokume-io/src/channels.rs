@@ -49,12 +49,13 @@ impl ListedChannels {
         let Some(sdrf) = sdrf else {
             return Ok(());
         };
-        let mut found = HashSet::new();
+        let mut found = HashMap::<&str, HashSet<String>>::new();
         let mut skipped: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
         for (run, labels) in &self.known {
+            let run_found = found.entry(run).or_default();
             for (label, listed) in labels {
                 if *listed {
-                    found.insert(normalize_label_key(label));
+                    run_found.insert(normalize_label_key(label));
                 } else {
                     skipped.entry(label).or_default().insert(run);
                 }
@@ -62,7 +63,7 @@ impl ListedChannels {
         }
         for (label, runs) in &skipped {
             for run in runs {
-                sdrf.check_omitted_channel(run, label, &found)?;
+                sdrf.check_omitted_channel(run, label, &found[run])?;
             }
             warn!(
                 channel = label,
@@ -132,6 +133,26 @@ mod tests {
         let error = error.unwrap_or_default();
         assert!(error.contains("run `plex` and label `TMT128`"), "{error}");
         assert!(error.contains("no feature has `tmt128n`"), "{error}");
+        Ok(())
+    }
+
+    #[test]
+    fn a_channel_of_another_run_does_not_stand_in_for_a_missing_one() -> Result<()> {
+        let sheet = concat!(
+            "source name\tcomment[data file]\tcomment[label]\n",
+            "A\tplex.raw\tTMT127N\n",
+            "B\tplex.raw\tTMT131\n",
+            "C\tother.raw\tTMT127N\n",
+            "D\tother.raw\tTMT131\n",
+        );
+        let sdrf = SdrfTable::from_reader(sheet.as_bytes())?;
+        let mut channels = ListedChannels::default();
+        keep(&mut channels, row("plex", &["TMT127N", "TMT131N"]), &sdrf);
+        keep(&mut channels, row("other", &["TMT127N", "TMT131"]), &sdrf);
+        let error = channels.finish(Some(&sdrf)).err().map(|e| e.to_string());
+        let error = error.unwrap_or_default();
+        assert!(error.contains("run `plex` and label `TMT131N`"), "{error}");
+        assert!(error.contains("no feature has `tmt131`"), "{error}");
         Ok(())
     }
 

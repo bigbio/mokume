@@ -453,6 +453,7 @@ It is unavailable for DirectLFQ, Ratio, peptide-count, and spectral-count.
     normalization is actually applied.
 
 - `hierarchical` is the default for MaxLFQ, `top<N>`, `sum` and `median`. It aligns the peptides that samples share, so detection depth and match-between-runs transfers do not move it.
+- `vref-median` uses no sample normalization of the intensities by default and centres its protein values by their ratios (`--protein-median-center`).
 - `global-median` remains the default for piBAQ, `abd` and `intensity`, and whenever `--normalization-proteins` is given. Its sample median moves with the number of weak features each run detects or receives by transfer.
 
 ## IRS Normalization (Multi-Plex TMT)

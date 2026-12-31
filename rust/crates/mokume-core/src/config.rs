@@ -385,8 +385,8 @@ pub struct NormalizationConfig {
     pub sample_method: String,
     pub normalization_proteins: Option<PathBuf>,
     /// After protein aggregation (and IRS, when enabled), shift each sample so
-    /// its median over the quantified proteins equals the median of all sample
-    /// medians (`--protein-median-center`).
+    /// that the median log2 ratio of its proteins to their mean over the samples
+    /// is 0 (`--protein-median-center`).
     #[serde(default)]
     pub protein_median_center: bool,
 }

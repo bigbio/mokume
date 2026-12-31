@@ -496,6 +496,7 @@ pub(crate) mod shared {
 mod accessions;
 mod aggregation;
 mod batch;
+mod centring;
 mod coisolation;
 mod correlation;
 mod covariates;

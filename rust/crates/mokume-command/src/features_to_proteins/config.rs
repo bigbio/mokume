@@ -28,6 +28,7 @@ struct QuantificationOptions {
     topn_peptides: usize,
     run_normalization: String,
     sample_normalization: String,
+    centre_proteins: bool,
 }
 
 struct ResolvedOptions {
@@ -109,6 +110,7 @@ fn resolve_quantification(
         topn_peptides: topn.unwrap_or(DEFAULT_TOPN_PEPTIDES),
         run_normalization,
         sample_normalization,
+        centre_proteins: args.protein_median_center || centres_proteins_by_default(args, method),
     })
 }
 
@@ -117,7 +119,8 @@ fn resolve_quantification(
 /// match-between-runs transfers and spike-in composition, so MaxLFQ, top-N, sum
 /// and median default to the hierarchical (DirectLFQ) alignment of shared
 /// peptide species unless normalization proteins ask for a median over those
-/// proteins. The other intensity methods keep global-median.
+/// proteins. vref-median centres its protein values instead. The other intensity
+/// methods keep global-median.
 fn default_normalization(
     args: &Features2ProteinsArgs,
     method: QuantMethod,
@@ -133,9 +136,19 @@ fn default_normalization(
     );
     if hierarchical && args.normalization_proteins.is_none() {
         (defaults.run_method, "hierarchical".to_owned())
+    } else if centres_proteins_by_default(args, method) {
+        (defaults.run_method, "none".to_owned())
     } else {
         (defaults.run_method, defaults.sample_method)
     }
+}
+
+/// Without a sample normalization of the user's choice, the samples of
+/// vref-median are centred by the ratios of its proteins.
+fn centres_proteins_by_default(args: &Features2ProteinsArgs, method: QuantMethod) -> bool {
+    method == QuantMethod::VrefMedian
+        && args.sample_normalization.is_none()
+        && args.normalization_proteins.is_none()
 }
 
 fn validate_input_for_quantification(
@@ -475,7 +488,7 @@ fn build_config(
             run_method: quantification.run_normalization,
             sample_method: quantification.sample_normalization,
             normalization_proteins: args.normalization_proteins.clone(),
-            protein_median_center: args.protein_median_center,
+            protein_median_center: quantification.centre_proteins,
         },
         quantification: quantification.method,
         topn_peptides: quantification.topn_peptides,

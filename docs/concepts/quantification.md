@@ -416,7 +416,8 @@ shift s[r] = median_c ( d[r, c] - q[c] ),  q[c] = wmedian_r ( d[r, c] - s[r] ), 
 profile p[c] = imedian_r ( d[r, c] - s[r] )
 protein value in channel c = 2 ^ ( p[c] + imedian_r ( s[r] + mean_c' log2 x[r, c'] ) )
 wmedian: weighted median, the value of one PSM
-imedian: wmedian for two PSMs, from three on interpolated between the two middle ones
+imedian: wmedian up to two effective PSMs, n = (sum w)^2 / sum w^2; from three on the mean of
+         the values over the middle 1/n of the cumulative weight; linear in between
          (without scan measures, below, all PSMs weigh the same and both are the ordinary median)
 ```
 
@@ -424,12 +425,16 @@ imedian: wmedian for two PSMs, from three on interpolated between the two middle
    (a virtual reference), so its absolute intensity cancels and one bright PSM
    cannot outweigh the others, as it does in `sum`.
 2. The protein value in a channel is the weighted median of the centred values
-   over the protein's PSMs that observe that channel. From three PSMs on it is
-   interpolated: each PSM stands at the middle of its own weight in the cumulative
-   weight, and the value at half the total lies between the two PSMs around it, so
-   slightly more changed proteins are found. Of two PSMs the heavier one gives the
-   value: averaging them would let the one with more co-isolated signal lower a
-   large change. Two PSMs of equal weight give their mean.
+   over the protein's PSMs that observe that channel, interpolated by how many
+   PSMs the weights effectively hold, `n = (sum of weights)^2 / sum of squared
+   weights` (Kish, Survey Sampling, Wiley 1965). Up to two the heavier PSM gives
+   the value: averaging them would let the one with more co-isolated signal lower
+   a large change. Two PSMs of equal weight give their mean. From three on the
+   value is the weighted Hyndman–Fan type 7 median (Akinshin, Weighted quantile
+   estimators, 2023, arXiv:2304.07265), the mean of the PSM values over the middle
+   `1/n` of the cumulative weight, so slightly more changed proteins are found.
+   Between two and three the two are blended linearly. A PSM's pull vanishes with
+   its weight, so one with almost none does not decide between two heavier ones.
 3. The mean of a PSM depends on which channels it observes, and one nearly empty
    channel can move it far. So each PSM is shifted by its median distance to the
    protein's values, and the values are taken again from the shifted PSMs, up to

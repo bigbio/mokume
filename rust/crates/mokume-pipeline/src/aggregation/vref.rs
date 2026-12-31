@@ -8,8 +8,9 @@
 //! channels in the row takes the mean of their centred values. A protein's
 //! value in a channel is the weighted median of those centred values over the
 //! protein's rows that observe the channel, with the weights of [`RowWeights`].
-//! From three rows on it is interpolated between the two middle ones; of two rows
-//! the heavier gives the value.
+//! Where the weights effectively hold three rows or more it is interpolated over
+//! the rows around the middle of the weight; up to two the heavier row gives the
+//! value.
 //!
 //! The mean of a row depends on which channels it observes and on nearly empty
 //! ones, so each row is then shifted by its median distance to the protein's
@@ -139,32 +140,36 @@ impl ProteinRows {
 /// A row and its weight.
 type WeightedRow<'a> = (CentredRow<'a>, f64);
 
-/// The value at half the weight of `(value, weight)` pairs. Each value stands at
-/// the middle of its own weight and the median is interpolated between the two
-/// around it. Of two values the heavier is taken: a mean of the two would let the
-/// one with more foreign signal pull a changed protein towards no change. Equal
-/// weights give the ordinary median.
+/// The median of `(value, weight)` pairs, interpolated by how many values the
+/// weights effectively hold, `n = (sum of weights)^2 / sum of squared weights`
+/// (Kish, Survey Sampling, 1965). Up to two it is the weighted median, the value
+/// of one PSM: a mean of two would let the one with more foreign signal pull a
+/// changed protein towards no change. From three on it is the weighted
+/// Hyndman-Fan type 7 median (Akinshin, Weighted quantile estimators, 2023,
+/// arXiv:2304.07265): the mean of the values over the middle `1/n` of the
+/// cumulative weight. In between the two are blended linearly. A value's pull
+/// vanishes with its weight, and equal weights give the ordinary median.
 pub(crate) fn interpolated_median(pairs: &mut [(f64, f64)]) -> Option<f64> {
-    if let [_, _] = pairs {
-        return weighted_median(pairs, &mut Vec::new());
-    }
-    pairs.sort_unstable_by(|left, right| {
-        left.0.total_cmp(&right.0).then(left.1.total_cmp(&right.1))
-    });
-    let half = pairs.iter().map(|&(_, weight)| weight).sum::<f64>() / 2.0;
+    pairs.sort_unstable_by(|left, right| left.0.total_cmp(&right.0));
+    let picked = weighted_median(pairs, &mut Vec::new())?;
+    let total = pairs.iter().map(|&(_, weight)| weight).sum::<f64>();
+    let squares = pairs
+        .iter()
+        .map(|&(_, weight)| weight * weight)
+        .sum::<f64>();
+    let effective = total * total / squares;
+    let lower = (effective - 1.0) / (2.0 * effective);
+    let upper = (effective + 1.0) / (2.0 * effective);
     let mut cumulative = 0.0;
-    let mut below = None;
+    let mut middle = 0.0;
     for &(value, weight) in &*pairs {
-        let middle = cumulative + weight / 2.0;
-        if middle >= half {
-            return Some(below.map_or(value, |(lower, start)| {
-                lower + (value - lower) * (half - start) / (middle - start)
-            }));
-        }
-        below = Some((value, middle));
+        let start = cumulative / total;
         cumulative += weight;
+        let covered = (cumulative / total).min(upper) - start.max(lower);
+        middle += value * covered.max(0.0);
     }
-    below.map(|(value, _)| value)
+    let middle = middle / (upper - lower);
+    Some(picked + (effective - 2.0).clamp(0.0, 1.0) * (middle - picked))
 }
 
 /// The `median` of each sample over the shifted rows.

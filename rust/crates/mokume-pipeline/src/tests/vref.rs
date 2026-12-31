@@ -315,7 +315,7 @@ mod cases {
     #[test]
     fn a_median_lies_at_half_the_weight() {
         type Pairs<'a> = &'a [(f64, f64)];
-        let cases: [(Pairs<'_>, Option<f64>); 9] = [
+        let cases: [(Pairs<'_>, Option<f64>); 11] = [
             (&[], None),
             (&[(7.0, 0.3)], Some(7.0)),
             (&[(1.0, 1.0), (0.0, 3.0)], Some(0.0)),
@@ -323,10 +323,19 @@ mod cases {
             (&[(5.0, 0.2), (1.0, 0.2), (2.0, 0.2)], Some(2.0)),
             (&[(9.0, 2.0), (0.0, 2.0), (5.0, 2.0), (1.0, 2.0)], Some(3.0)),
             (&[(0.0, 1.0), (1.0, 10.0), (2.0, 1.0)], Some(1.0)),
-            (&[(0.0, 10.0), (1.0, 1.0), (2.0, 1.0)], Some(1.0 / 5.5)),
+            // Weights that hold fewer than two values give the weighted median.
+            (&[(0.0, 10.0), (1.0, 1.0), (2.0, 1.0)], Some(0.0)),
+            (&[(0.0, 1.0), (1.0, 1.0), (2.0, 10.0)], Some(2.0)),
+            // The weighted type 7 example of Akinshin (arXiv:2304.07265).
             (
-                &[(0.0, 1.0), (1.0, 1.0), (2.0, 10.0)],
-                Some(2.0 - 1.0 / 5.5),
+                &[(1.0, 0.3), (2.0, 0.1), (3.0, 0.0), (4.0, 0.1), (5.0, 0.4)],
+                Some(11.0 / 3.0),
+            ),
+            // 81/29 effective values: the weighted median 1 moves 23/29 of the way
+            // to the type 7 median, which takes 28/29 from 1 and 1/29 from 5.
+            (
+                &[(0.0, 1.0), (1.0, 2.0), (5.0, 1.5)],
+                Some(1.0 + 23.0 / 29.0 * (33.0 / 29.0 - 1.0)),
             ),
         ];
         for (pairs, expected) in cases {
@@ -334,6 +343,26 @@ mod cases {
             match (actual, expected) {
                 (Some(actual), Some(expected)) => assert_close(actual, expected),
                 _ => assert_eq!(actual, expected, "{pairs:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn a_value_of_little_weight_barely_moves_the_median() {
+        type Pairs<'a> = &'a [(f64, f64)];
+        let groups: [Pairs<'_>; 2] = [
+            &[(0.0, 1.0), (1.0, 0.99)],
+            &[(0.0, 1.0), (1.0, 1.1), (2.0, 0.9), (3.0, 1.0)],
+        ];
+        // The least weight a row gets, (1 - 0.95)^2.
+        let light = 0.0025;
+        for pairs in groups {
+            let without = interpolated_median(&mut pairs.to_vec()).unwrap_or(f64::NAN);
+            for value in [-1.0, 0.0, 0.5, 1.0, 1.5, 4.0] {
+                let mut with = pairs.to_vec();
+                with.push((value, light));
+                let moved = interpolated_median(&mut with).unwrap_or(f64::NAN) - without;
+                assert!(moved.abs() < 0.01, "{pairs:?} with {value}: {moved}");
             }
         }
     }
@@ -360,17 +389,13 @@ mod cases {
     }
 
     #[test]
-    fn three_rows_share_a_value_by_their_weights() -> mokume_core::Result<()> {
+    fn two_light_rows_do_not_pull_a_heavy_one() -> mokume_core::Result<()> {
         let shares = [0.0, 0.6, 0.6];
-        let actual = change(&shares.map(|share| (share, interference(share))))?;
-        // The interference is the added share itself: weights 1 and 0.4 squared.
-        // Half of 1.32 lies 0.16 beyond the middle of the clean row, 0.58 before
-        // the middle of the next one.
-        let expected = 2.0 + (kept(0.6).log2() - 2.0) * 0.16 / 0.58;
-        assert!(
-            (actual.log2() - expected).abs() < 1e-3,
-            "{} vs {expected}",
-            actual.log2()
+        // The interference is the added share itself: weights 1, 0.16 and 0.16,
+        // which hold 1.66 rows, so the clean row gives the value.
+        assert_close(
+            change(&shares.map(|share| (share, interference(share))))?,
+            4.0,
         );
         Ok(())
     }
@@ -427,11 +452,15 @@ mod cases {
     fn rows_share_the_level_of_a_protein_by_their_weights() {
         let values = profile(&[
             (1.0, 0, [9.0, 10.0, 10.0, 11.0]),
-            (0.25, 0, [11.0, 12.0, 12.0, 13.0]),
-            (0.25, 0, [13.0, 14.0, 14.0, 15.0]),
+            (0.5, 0, [11.0, 12.0, 12.0, 13.0]),
+            (0.5, 0, [12.0, 13.0, 13.0, 14.0]),
+            (0.5, 0, [15.0, 16.0, 16.0, 17.0]),
         ]);
-        for (value, expected) in values.into_iter().zip([9.8, 10.8, 10.8, 11.8]) {
-            assert_close(value, expected);
+        // The weights hold 25/7 rows; the middle 7/25 of the weight takes 1/7 from
+        // the rows at 10 and 13 and 5/7 from the one at 12.
+        let level = 83.0 / 7.0;
+        for (value, offset) in values.into_iter().zip([-1.0, 0.0, 0.0, 1.0]) {
+            assert_close(value, level + offset);
         }
     }
 

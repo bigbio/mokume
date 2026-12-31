@@ -44,6 +44,8 @@ pub(crate) struct VrefMedianAggregation {
     /// Canonical peptides of the rows centred for each cell.
     peptides: HashMap<CellKey, HashSet<PeptideId>>,
     rows_seen: usize,
+    /// Whether a test follows that can use the error of co-isolated peptides.
+    finds_error: bool,
 }
 
 /// The row being read.
@@ -244,6 +246,13 @@ pub(crate) fn protein_profile(rows: &[WeightedRow<'_>]) -> Option<HashMap<Sample
 }
 
 impl VrefMedianAggregation {
+    pub(crate) fn new(finds_error: bool) -> Self {
+        Self {
+            finds_error,
+            ..Self::default()
+        }
+    }
+
     /// Add one channel of a feature row. Channels of one row arrive together,
     /// so a new `(row, protein)` closes the previous row.
     pub(crate) fn push(&mut self, measurement: AggregationMeasurement<'_>) {
@@ -311,7 +320,8 @@ impl VrefMedianAggregation {
     }
 
     /// Protein values for the cells in `allowed_cells`, and the error that
-    /// co-isolated peptides leave in them when the weights find any.
+    /// co-isolated peptides leave in them when a test follows and the weights
+    /// find any.
     pub(crate) fn finalize(
         mut self,
         allowed_cells: &HashSet<CellKey>,
@@ -326,8 +336,7 @@ impl VrefMedianAggregation {
         let mut proteins = self.proteins.into_iter().collect::<Vec<_>>();
         proteins.sort_unstable_by_key(|(protein, _)| *protein);
         let weights = RowWeights::learn(&proteins);
-        let mut errors = weights
-            .find_added_signal()
+        let mut errors = (self.finds_error && weights.find_added_signal())
             .then(|| CoisolationBuilder::new(&proteins));
         let mut values = HashMap::new();
         for (protein, rows) in proteins {

@@ -99,11 +99,12 @@ removed (see Removed).
   (PXD007683, PXD020815 with MS2 and with MS3 reporters, PXD021661, PXD027248,
   PXD040449, PXD043660 and PXD062540) the unchanged proteins, or changed ones with
   the wrong sign, among those that DEqMS reports at an adjusted p-value of 0.05
-  fall from 15% to 7% on average, and on every set. 1.7% more changed proteins are
-  found at the same number of unchanged ones, and the list holds 0.7% fewer. In a
-  tumour study (PDC000735, metastasis against primary in eight plexes) DEqMS
-  reports 13% fewer proteins, 2% fewer among those with a log2 fold change of at
-  least 0.5, and random halves of the samples get almost no added error. LimROTS,
+  fall from 15% to 6% on average, and on every set. 1.9% more changed proteins are
+  found at the same number of unchanged ones, and the list holds 2.7% fewer of them.
+  In a tumour study (PDC000735, metastasis against primary in eight plexes) DEqMS
+  reports 14% fewer proteins, 3% fewer among those with a log2 fold change of at
+  least 0.5; random halves of the samples get no added error in five of ten draws and
+  at most four fifths of that of the real contrast in the others. LimROTS,
   ROTS, proDA and designs with `--de-covariate` or `--de-block` do not include the
   error and warn about it. Other quantification methods, and inputs without these
   measures, are unchanged.

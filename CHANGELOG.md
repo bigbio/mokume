@@ -96,6 +96,17 @@ removed (see Removed).
   6.2%) at the same ratio error (+0.1%, -0.2 to +0.4%); on PXD007683 (SPS-MS3)
   0.3% more (0.1 to 0.7%), the ratio error +0.7% (-0.3 to +2.1%). With equal
   weights the values change only by rounding, and the MaxLFQ methods are unchanged.
+- `features2proteins --quant-method vref-median` takes the profile of a protein in
+  two parts: its shape from all PSMs and its size from the clean ones, one size for
+  all plexes of the protein. Co-isolated peptides shrink the profile of a PSM and
+  mostly keep its shape, so of two PSMs the lighter one now adds to the shape and no
+  longer counts for nothing, and a large change is still not averaged down. On 16
+  known-ratio sets of nine public datasets, all used during development, 1.2% more
+  changed proteins are found (95% interval 1.0 to 1.5%) at a 1.4% lower ratio error
+  (1.0 to 1.8%), and none of the sets gets worse. A test on two runs of a set not
+  used for development (PXD012285) did not decide: found +0.7% (-0.7 to 2.4%), error
+  0.9% lower (2.4% lower to 0.2% higher). Files without scan measures, where all PSMs
+  weigh the same, are unchanged.
 - limma and DEqMS add the error that co-isolated peptides cause in all replicates
   to the standard error of every log2 fold change, when `features2proteins
   --quant-method vref-median` has the scan measures it weighs the PSMs by. What

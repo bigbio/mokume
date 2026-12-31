@@ -446,6 +446,10 @@ smedian, imedian: from three effective PSMs on, n = (sum w)^2 / sum w^2, the mea
     - The plexes of a protein share one size. Sizes of their own differ mostly by
       noise, which would stretch the plexes against each other. A run that misses a
       channel belongs to the plex that has it.
+    - What a channel adds to all proteins, as when more peptide was labelled in it,
+      stays in the shape and in the PSMs. It brings the size of a protein that hardly
+      changes close to 1, so that its PSMs are averaged, and a large change keeps its
+      size.
 
    A PSM's pull vanishes with its weight, so one with almost none does not decide
    between two heavier ones. PSMs of equal weight, as in a file without the measures

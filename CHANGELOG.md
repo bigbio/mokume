@@ -103,10 +103,10 @@ removed (see Removed).
   longer counts for nothing, and a large change is still not averaged down. On 16
   known-ratio sets of nine public datasets, all used during development, 1.2% more
   changed proteins are found (95% interval 1.0 to 1.5%) at a 1.4% lower ratio error
-  (1.0 to 1.8%), and none of the sets gets worse. A test on two runs of a set not
-  used for development (PXD012285) did not decide: found +0.7% (-0.7 to 2.4%), error
-  0.9% lower (2.4% lower to 0.2% higher). Files without scan measures, where all PSMs
-  weigh the same, are unchanged.
+  (1.0 to 1.8%), and none of the sets gets worse. On sets not used for development
+  the gain is smaller: 0.3% more on PXD013277 (0.1 to 0.5%) at the same ratio error,
+  and two runs of PXD012285 did not decide (+0.7%, -0.7 to 2.4%). Files without scan
+  measures, where all PSMs weigh the same, are unchanged.
 - limma and DEqMS add the error that co-isolated peptides cause in all replicates
   to the standard error of every log2 fold change, when `features2proteins
   --quant-method vref-median` has the scan measures it weighs the PSMs by. What

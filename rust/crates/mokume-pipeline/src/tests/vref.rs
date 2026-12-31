@@ -1,5 +1,6 @@
 use super::*;
-use crate::aggregation::vref::{ProteinRows, interpolated_median, protein_profile};
+use crate::aggregation::vref::{ProteinRows, WeightedRow, interpolated_median, protein_profile};
+use crate::aggregation::weights::Plexes;
 use crate::aggregation::{AggregationMeasurement, VrefMedianAggregation};
 
 mod cases {
@@ -402,30 +403,103 @@ mod cases {
 
     /// Log2 values of a protein from rows of a weight, their first sample and the
     /// log2 intensities from there on.
-    fn profile(rows: &[(f64, u32, [f64; 4])]) -> Vec<f64> {
+    fn profile(rows: &[(f64, u32, &[f64])]) -> Vec<f64> {
         let mut protein = ProteinRows::default();
         for &(_, first, values) in rows {
-            let mean = values.iter().sum::<f64>() / 4.0;
+            let mean = values.iter().sum::<f64>() / values.len() as f64;
             let samples = (first..).map(SampleId);
-            let centred = samples.zip(values.map(|value| value - mean));
+            let centred = samples.zip(values.iter().map(|value| value - mean));
             protein.push(RunId(first), ScanMeasures::default(), mean, centred);
         }
-        let weighted = protein
-            .iter()
-            .zip(rows)
-            .map(|(row, &(weight, ..))| (row, weight));
-        let values = protein_profile(&weighted.collect::<Vec<_>>()).unwrap_or_default();
-        let mut values = values.into_iter().collect::<Vec<_>>();
-        values.sort_unstable_by_key(|(sample, _)| *sample);
-        values.into_iter().map(|(_, value)| value).collect()
+        let proteins = [(ProteinId(0), protein)];
+        let weighted = proteins[0].1.iter().zip(rows);
+        let weighted = weighted.map(|(row, &(weight, ..))| WeightedRow::new(row, weight));
+        let mut weighted = weighted.collect::<Vec<_>>();
+        let values = protein_profile(&mut weighted, &Plexes::new(&proteins));
+        values.unwrap_or_default().into_values().collect()
+    }
+
+    #[test]
+    fn two_rows_share_the_shape_and_the_heavier_gives_the_size() {
+        let values = profile(&[
+            (3.0, 0, &[11.0, 11.0, 9.0, 9.0]),
+            (1.0, 0, &[11.0, 9.0, 11.0, 9.0]),
+        ]);
+        // The shape is 1, 0.5, -0.5, -1 around 10, on which the heavier row has a
+        // slope of 3 / 2.5.
+        for (value, expected) in values.into_iter().zip([11.2, 10.6, 9.4, 8.8]) {
+            assert_close(value, expected);
+        }
+    }
+
+    #[test]
+    fn a_row_of_little_weight_barely_changes_the_shape() {
+        let clean: &[f64] = &[12.0, 10.0, 10.0, 12.0];
+        let two = [(1.0, 0, clean), (0.9, 0, &[12.0, 12.0, 10.0, 10.0])];
+        let with = [two[0], two[1], (0.0025, 0, clean)];
+        for (value, without) in profile(&with).into_iter().zip(profile(&two)) {
+            assert!((value - without).abs() < 0.01, "{value} vs {without}");
+        }
+    }
+
+    #[test]
+    fn a_sample_of_two_plexes_takes_the_median_of_all_its_rows() {
+        let values = profile(&[
+            (0.5, 0, &[10.0, 10.0, 10.0, 10.0, 10.0]),
+            (0.5, 0, &[10.0, 10.0, 10.0, 10.0, 11.0]),
+            (0.5, 0, &[10.0, 10.0, 10.0, 10.0, 12.0]),
+            (0.5, 2, &[10.0, 10.0, 14.0, 10.0, 10.0, 10.0]),
+            (0.5, 2, &[10.0, 10.0, 14.0, 10.0, 10.0, 10.0]),
+        ]);
+        // The fifth sample is highest in the rows of the second plex, so its median
+        // is the 12 of the first one, 1.6 above the mean of that row; the first
+        // sample has the middle of 0, -0.2 and -0.4.
+        assert_close(values[4] - values[0], 1.8);
+    }
+
+    #[test]
+    fn the_plexes_of_a_protein_share_one_size() {
+        let values = profile(&[
+            (1.0, 0, &[12.0, 10.0, 10.0, 10.0]),
+            (0.5, 0, &[11.0, 10.0, 10.0, 10.0]),
+            (1.0, 4, &[14.0, 10.0, 10.0, 10.0]),
+            (0.5, 4, &[14.0, 10.0, 10.0, 10.0]),
+        ]);
+        // The second plex shows more of the profile and its rows agree, so the size
+        // is 1 and the first plex keeps its shape, (2 * 2 + 1) / 3.
+        assert_close(values[0] - values[1], 5.0 / 3.0);
+        assert_close(values[4] - values[5], 4.0);
+    }
+
+    #[test]
+    fn a_row_of_two_channels_does_not_set_the_size_of_five() {
+        let values = profile(&[
+            (0.5, 0, &[8.0, 8.1, 11.0, 11.0, 11.0]),
+            (1.0, 0, &[8.0, 9.1]),
+        ]);
+        // The slopes on the shape are 0.976 and 1.435; the row of five gives 2.95.
+        let change = values[2] - f64::midpoint(values[0], values[1]);
+        assert!((change - 2.95 * 0.976).abs() < 0.01, "{change}");
+    }
+
+    #[test]
+    fn rows_of_equal_weight_keep_the_size_of_their_shape() {
+        let values = profile(&[
+            (0.5, 0, &[11.0, 8.0, 9.0, 12.0]),
+            (0.5, 0, &[11.0, 9.0, 9.0, 11.0]),
+            (0.5, 0, &[12.0, 9.0, 8.0, 11.0]),
+        ]);
+        for (value, expected) in values.into_iter().zip([11.0, 9.0, 9.0, 11.0]) {
+            assert_close(value, expected);
+        }
     }
 
     #[test]
     fn the_heavier_row_decides_a_channel_that_two_of_three_rows_observe() {
         let values = profile(&[
-            (1.0, 0, [12.0, 10.0, 10.0, 10.0]),
-            (0.4, 0, [11.0, 10.0, 10.0, 10.0]),
-            (0.4, 1, [10.0, 10.0, 10.0, 10.0]),
+            (1.0, 0, &[12.0, 10.0, 10.0, 10.0]),
+            (0.4, 0, &[11.0, 10.0, 10.0, 10.0]),
+            (0.4, 1, &[10.0, 10.0, 10.0, 10.0]),
         ]);
         assert_close(values[0] - values[1], 2.0);
     }
@@ -433,11 +507,11 @@ mod cases {
     #[test]
     fn plexes_without_a_common_sample_keep_the_levels_of_their_rows() {
         let values = profile(&[
-            (0.3, 0, [10.0, 9.5, 10.5, 10.0]),
-            (0.7, 0, [10.0, 11.0, 10.3, 10.2]),
-            (1.0, 0, [10.0, 9.9, 9.5, 10.3]),
-            (1.0, 4, [10.0; 4]),
-            (1.0, 4, [10.0; 4]),
+            (0.3, 0, &[10.0, 9.5, 10.5, 10.0]),
+            (0.7, 0, &[10.0, 11.0, 10.3, 10.2]),
+            (1.0, 0, &[10.0, 9.9, 9.5, 10.3]),
+            (1.0, 4, &[10.0; 4]),
+            (1.0, 4, &[10.0; 4]),
         ]);
         let levels = values
             .chunks(4)
@@ -451,10 +525,10 @@ mod cases {
     #[test]
     fn rows_share_the_level_of_a_protein_by_their_weights() {
         let values = profile(&[
-            (1.0, 0, [9.0, 10.0, 10.0, 11.0]),
-            (0.5, 0, [11.0, 12.0, 12.0, 13.0]),
-            (0.5, 0, [12.0, 13.0, 13.0, 14.0]),
-            (0.5, 0, [15.0, 16.0, 16.0, 17.0]),
+            (1.0, 0, &[9.0, 10.0, 10.0, 11.0]),
+            (0.5, 0, &[11.0, 12.0, 12.0, 13.0]),
+            (0.5, 0, &[12.0, 13.0, 13.0, 14.0]),
+            (0.5, 0, &[15.0, 16.0, 16.0, 17.0]),
         ]);
         // The weights hold 25/7 rows; the middle 7/25 of the weight takes 1/7 from
         // the rows at 10 and 13 and 5/7 from the one at 12.

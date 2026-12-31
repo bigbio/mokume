@@ -1,6 +1,6 @@
 use super::*;
 use crate::aggregation::vref::ProteinRows;
-use crate::aggregation::weights::RowWeights;
+use crate::aggregation::weights::{Plexes, RowWeights};
 
 mod cases {
     use super::*;
@@ -37,7 +37,7 @@ mod cases {
 
     fn assert_learned(proteins: Vec<ProteinRows>, expected: [f64; 3]) {
         let proteins = (0..).map(ProteinId).zip(proteins).collect::<Vec<_>>();
-        let learned = RowWeights::learn(&proteins).coefficients;
+        let learned = RowWeights::learn(&proteins, &Plexes::new(&proteins)).coefficients;
         for (actual, expected) in learned.into_iter().zip(expected) {
             assert!((actual - expected).abs() < 1e-3, "{learned:?}");
         }

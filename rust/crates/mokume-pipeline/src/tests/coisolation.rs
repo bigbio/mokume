@@ -177,16 +177,31 @@ mod cases {
         assert_eq!(variance(&[0, 1, 2], &[0, 2], &[1, 3], None), Some(0.0));
     }
 
-    /// The result table of `method` as header and rows, by protein.
+    fn matrix() -> ProteinMatrix {
+        let rows = ["P0", "P1", "P2"]
+            .into_iter()
+            .zip(PROFILES)
+            .map(|(name, profile)| {
+                let values = std::array::from_fn(|sample| Some(profile[sample].exp2()));
+                (name, values)
+            })
+            .collect::<Vec<_>>();
+        batch_test_matrix(&rows).0
+    }
+
+    /// The result table of `method` for the samples 0 to 3 in `groups`, as header
+    /// and rows, by protein.
     fn differential_expression(
         matrix: &ProteinMatrix,
         method: &str,
+        groups: [&str; 4],
     ) -> Result<Vec<HashMap<String, String>>, Box<dyn std::error::Error>> {
         let directory = tempfile::tempdir()?;
         let output = directory.path().join("de.csv");
-        let sheet = "source name\tcomment[data file]\tfactor value[phenotype]\n\
-                     A-1\tr.raw\tgroupA\nA-2\tr.raw\tgroupA\n\
-                     B-1\tr.raw\tgroupB\nB-2\tr.raw\tgroupB\n";
+        let mut sheet = "source name\tcomment[data file]\tfactor value[phenotype]\n".to_owned();
+        for (sample, group) in ["A-1", "A-2", "B-1", "B-2"].into_iter().zip(groups) {
+            sheet.push_str(&format!("{sample}\tr.raw\tgroup{group}\n"));
+        }
         let config = DifferentialExpressionConfig {
             enabled: true,
             contrasts: Some(vec!["groupA vs groupB".to_owned()]),
@@ -203,22 +218,28 @@ mod cases {
         Ok(rows)
     }
 
+    /// The groups of `a_contrast_without_a_group_difference_has_no_error`.
+    #[test]
+    fn a_contrast_without_an_error_keeps_its_test() -> Result<(), Box<dyn std::error::Error>> {
+        let mut matrix = matrix();
+        let groups = ["A", "B", "B", "A"];
+        let before = differential_expression(&matrix, "limma", groups)?;
+        matrix.coisolation = Some(study());
+        let after = differential_expression(&matrix, "limma", groups)?;
+        assert!(before.iter().all(|row| !row["B"].is_empty()));
+        assert_eq!(before, after);
+        Ok(())
+    }
+
     #[test]
     fn limma_and_deqms_add_the_error_to_their_test() -> Result<(), Box<dyn std::error::Error>> {
-        let rows = ["P0", "P1", "P2"]
-            .into_iter()
-            .zip(PROFILES)
-            .map(|(name, profile)| {
-                let values = std::array::from_fn(|sample| Some(profile[sample].exp2()));
-                (name, values)
-            })
-            .collect::<Vec<_>>();
-        let (mut matrix, ..) = batch_test_matrix(&rows);
+        let mut matrix = matrix();
+        let groups = ["A", "A", "B", "B"];
         for (method, statistic) in [("limma", "t_stat"), ("deqms", "sca_t"), ("proda", "t_stat")] {
             matrix.coisolation = None;
-            let before = differential_expression(&matrix, method)?;
+            let before = differential_expression(&matrix, method, groups)?;
             matrix.coisolation = Some(study());
-            let after = differential_expression(&matrix, method)?;
+            let after = differential_expression(&matrix, method, groups)?;
             assert_eq!(after.len(), 3);
             if method == "proda" {
                 assert_eq!(before, after);

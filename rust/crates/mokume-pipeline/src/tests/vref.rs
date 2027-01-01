@@ -483,6 +483,37 @@ mod cases {
         assert_close(values[3], values[4]);
     }
 
+    /// Another protein shows all four channels in run 0, and none shows the last
+    /// one in run 1.
+    #[test]
+    fn rows_that_miss_different_channels_of_a_plex_share_its_centre() {
+        let sizes = |second: u32| {
+            let mut proteins = [ProteinRows::default(), ProteinRows::default()];
+            let mut add = |protein: usize, run, first, values: [f64; 3]| {
+                let mean = values.iter().sum::<f64>() / 3.0;
+                let centred = (first..)
+                    .map(SampleId)
+                    .zip(values.map(|value| value - mean));
+                proteins[protein].push(RunId(run), ScanMeasures::default(), mean, centred);
+            };
+            add(0, 0, 1, [10.0, 12.0, 15.0]);
+            add(0, second, 0, [9.0, 11.0, 12.0]);
+            add(1, 0, 0, [10.0, 10.0, 10.0]);
+            add(1, 0, 1, [10.0, 10.0, 10.0]);
+            let proteins = proteins.map(|rows| (ProteinId(0), rows));
+            let rows = proteins[0].1.iter().zip([1.0, 0.5]);
+            let mut rows = rows
+                .map(|(row, weight)| WeightedRow::new(row, weight))
+                .collect::<Vec<_>>();
+            protein_profile(&mut rows, &Plexes::new(&proteins)).unwrap_or_default()
+        };
+        let (one_run, two_runs) = (sizes(0), sizes(1));
+        assert_eq!(one_run.len(), 4);
+        for (value, expected) in two_runs.values().zip(one_run.values()) {
+            assert_close(*value, *expected);
+        }
+    }
+
     #[test]
     fn a_row_of_two_channels_does_not_set_the_size_of_five() {
         let values = profile(&[

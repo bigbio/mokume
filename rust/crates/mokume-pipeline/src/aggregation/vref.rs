@@ -316,7 +316,7 @@ fn size(rows: &[WeightedRow<'_>], shape: &BTreeMap<SampleId, f64>) -> f64 {
 }
 
 /// The samples of a protein in each of its plexes and the weight of its rows there.
-/// A plex whose samples are all in another, as a run that misses a channel, belongs
+/// A plex in which it shows only samples of another, as a common reference, counts
 /// to that one.
 fn samples_by_plex(rows: &[WeightedRow<'_>], plexes: &Plexes) -> Vec<(BTreeSet<SampleId>, f64)> {
     let mut by_plex = BTreeMap::<usize, (BTreeSet<SampleId>, f64)>::new();

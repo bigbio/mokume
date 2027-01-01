@@ -22,7 +22,7 @@ use mokume_core::{MokumeError, Result};
 use super::correct::bh_adjust;
 use super::limma::{LimmaModeration, MIN_PER_GROUP, set_log_odds, squeeze_var};
 use super::student_t::student_t_sf;
-use super::{DeResult, classify};
+use super::{DeResult, StandardError, classify};
 
 /// `lm.fit`'s rank tolerance.
 const LM_TOL: f64 = 1e-7;
@@ -103,6 +103,7 @@ pub fn limma_design(
                 mean_b: fit.mean_b,
                 n_a: fit.count_a,
                 n_b: fit.count_b,
+                standard_error: Some(fit.standard_error),
                 significance: classify(
                     adj_p_value,
                     fit.log2_fold_change,
@@ -199,6 +200,10 @@ fn moderate(
 ) -> LimmaModeration {
     let (coefficient, stdev_unscaled) = contrast(fit, spec.weights, correlation);
     let t_statistic = coefficient / stdev_unscaled / var_post.sqrt();
+    let standard_error = StandardError {
+        value: stdev_unscaled * var_post.sqrt(),
+        df: df_total,
+    };
     let (sum_a, count_a) = sum_count(row, spec.group_a.iter().copied());
     let (sum_b, count_b) = sum_count(row, spec.group_b.iter().copied());
     let (sum_all, count_all) = sum_count(row, 0..row.len());
@@ -214,6 +219,7 @@ fn moderate(
         stdev_unscaled,
         t_statistic,
         p_value: 2.0 * student_t_sf(t_statistic.abs(), df_total),
+        standard_error,
         log_odds: f64::NAN,
     }
 }

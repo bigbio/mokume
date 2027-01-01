@@ -53,7 +53,9 @@ mod cases {
             if let super::FeatureAggregation::Lfq { cell_precision, .. } = &mut aggregation {
                 *cell_precision = true;
             }
-            let (values, precision) = aggregation.finalize(
+            let crate::aggregation::RolledUp {
+                values, precision, ..
+            } = aggregation.finalize(
                 &fixture.allowed_cells,
                 &mut StringIdRegistry::<ProteinId>::new(),
                 &HashMap::new(),

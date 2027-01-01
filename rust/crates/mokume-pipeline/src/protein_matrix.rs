@@ -4,6 +4,7 @@ pub(crate) mod covariates;
 mod irs;
 use mokume_io::PendingOutput;
 
+use crate::aggregation::coisolation::Coisolation;
 use crate::plex::{condition_by_sample, is_reference_condition};
 use crate::state::CellKey;
 use crate::{
@@ -51,6 +52,9 @@ pub(crate) struct ProteinMatrix {
     /// Per-(protein, sample) quantification precision (1/SE^2) of MaxLFQ and
     /// DirectLFQ cells, filled only for `--de-precision-weights`.
     pub(crate) precision: HashMap<CellKey, f64>,
+    /// The error that co-isolated peptides leave in the values, for
+    /// `vref-median` with the scan measures of the search engine.
+    pub(crate) coisolation: Option<Coisolation>,
     pub(crate) values: ProteinValues,
     /// Whether `values` are log2 (ratio, abd) rather than linear intensities.
     pub(crate) values_are_log2: bool,

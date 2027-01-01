@@ -636,6 +636,7 @@ fn rots_two_group_seeded(
             mean_b,
             n_a: count_a,
             n_b: count_b,
+            standard_error: None,
             significance,
         });
     }

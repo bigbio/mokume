@@ -21,7 +21,7 @@ mod cases {
                 });
             }
         }
-        aggregation.finalize(&allowed)
+        Ok(aggregation.finalize(&allowed)?.0)
     }
 
     fn cell(values: &HashMap<CellKey, f64>, protein: u32, sample: u32) -> Option<f64> {
@@ -162,7 +162,7 @@ mod cases {
                 sample: SampleId(sample),
             })
             .collect();
-        let values = aggregation.finalize(&allowed)?;
+        let (values, _) = aggregation.finalize(&allowed)?;
         for sample in 0..2 {
             let actual = cell(&values, 0, sample).unwrap_or(f64::NAN);
             assert!((actual - 200.0).abs() < 1e-9, "{sample}: {actual}");
@@ -204,7 +204,7 @@ mod cases {
             protein: ProteinId(0),
             sample: SampleId(1),
         }]);
-        let values = aggregation.finalize(&allowed)?;
+        let (values, _) = aggregation.finalize(&allowed)?;
         assert_eq!(values.len(), 1);
         assert!(cell(&values, 0, 1).is_some_and(|value| (value - 200.0).abs() < 1e-9));
         Ok(())
@@ -243,7 +243,7 @@ mod cases {
                 }
             }
         }
-        aggregation.finalize(&allowed)
+        Ok(aggregation.finalize(&allowed)?.0)
     }
 
     fn mixed(rows: Mixtures<'_>) -> mokume_core::Result<HashMap<CellKey, f64>> {

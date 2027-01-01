@@ -18,7 +18,7 @@ use super::limma::{LimmaModeration, run_limma_moderation};
 use super::limma_design::{DesignContrast, reportable, run_design_moderation};
 use super::special::{digamma, trigamma};
 use super::student_t::{student_t_sf, student_t_two_sided_log_pvalue};
-use super::{DeResult, classify};
+use super::{DeResult, StandardError, classify};
 
 pub use weighted::{PrecisionRows, deqms_two_group_weighted};
 
@@ -171,6 +171,7 @@ fn deqms_results(
                 mean_b: moderation.mean_b,
                 n_a: moderation.count_a,
                 n_b: moderation.count_b,
+                standard_error: Some(stat.standard_error),
                 significance,
             })
         })
@@ -186,6 +187,7 @@ struct ScaStat {
     sca_t: f64,
     sca_pvalue: f64,
     log_pvalue: f64,
+    standard_error: StandardError,
 }
 
 struct SpectraInputs {
@@ -325,13 +327,18 @@ fn moderated_sca_stats(
             let s02 = (egpred[i] + d0_shift).exp();
             let post_var = (d0 * s02 + inputs.df[i] * inputs.sigma2[i]) / (d0 + inputs.df[i]);
             let post_df = d0 + inputs.df[i];
-            let sca_t = fit.log2_fold_change / (fit.stdev_unscaled * post_var.sqrt());
+            let standard_error = fit.stdev_unscaled * post_var.sqrt();
+            let sca_t = fit.log2_fold_change / standard_error;
             let sca_pvalue = 2.0 * student_t_sf(sca_t.abs(), post_df);
             let log_pvalue = student_t_two_sided_log_pvalue(sca_t, post_df);
             ScaStat {
                 sca_t,
                 sca_pvalue,
                 log_pvalue,
+                standard_error: StandardError {
+                    value: standard_error,
+                    df: post_df,
+                },
             }
         })
         .collect()
@@ -353,6 +360,7 @@ fn fallback(moderations: &[(usize, LimmaModeration)], df_prior: f64) -> Vec<ScaS
                 fit.t_statistic,
                 (fit.df_residual + df_prior).min(df_pooled),
             ),
+            standard_error: fit.standard_error,
         })
         .collect()
 }

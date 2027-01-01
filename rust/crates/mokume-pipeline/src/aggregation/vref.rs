@@ -22,6 +22,7 @@
 //! the output stays on an intensity scale.
 
 use crate::aggregation::AggregationMeasurement;
+use crate::aggregation::coisolation::{Coisolation, CoisolationBuilder};
 use crate::aggregation::weights::RowWeights;
 use crate::state::CellKey;
 use crate::{
@@ -43,6 +44,8 @@ pub(crate) struct VrefMedianAggregation {
     /// Canonical peptides of the rows centred for each cell.
     peptides: HashMap<CellKey, HashSet<PeptideId>>,
     rows_seen: usize,
+    /// Whether a test follows that can use the error of co-isolated peptides.
+    finds_error: bool,
 }
 
 /// The row being read.
@@ -138,7 +141,7 @@ impl ProteinRows {
 }
 
 /// A row and its weight.
-type WeightedRow<'a> = (CentredRow<'a>, f64);
+pub(crate) type WeightedRow<'a> = (CentredRow<'a>, f64);
 
 /// The median of `(value, weight)` pairs, interpolated by how many values the
 /// weights effectively hold, `n = (sum of weights)^2 / sum of squared weights`
@@ -243,6 +246,13 @@ pub(crate) fn protein_profile(rows: &[WeightedRow<'_>]) -> Option<HashMap<Sample
 }
 
 impl VrefMedianAggregation {
+    pub(crate) fn new(finds_error: bool) -> Self {
+        Self {
+            finds_error,
+            ..Self::default()
+        }
+    }
+
     /// Add one channel of a feature row. Channels of one row arrive together,
     /// so a new `(row, protein)` closes the previous row.
     pub(crate) fn push(&mut self, measurement: AggregationMeasurement<'_>) {
@@ -309,11 +319,13 @@ impl VrefMedianAggregation {
         std::mem::take(&mut self.peptides)
     }
 
-    /// Protein values for the cells in `allowed_cells`.
+    /// Protein values for the cells in `allowed_cells`, and the error that
+    /// co-isolated peptides leave in them when a test follows and the weights
+    /// find any.
     pub(crate) fn finalize(
         mut self,
         allowed_cells: &HashSet<CellKey>,
-    ) -> Result<HashMap<CellKey, f64>> {
+    ) -> Result<(HashMap<CellKey, f64>, Option<Coisolation>)> {
         self.close_row();
         if self.rows_seen > 0 && self.proteins.is_empty() {
             return Err(invalid_input(
@@ -324,6 +336,8 @@ impl VrefMedianAggregation {
         let mut proteins = self.proteins.into_iter().collect::<Vec<_>>();
         proteins.sort_unstable_by_key(|(protein, _)| *protein);
         let weights = RowWeights::learn(&proteins);
+        let mut errors = (self.finds_error && weights.find_added_signal())
+            .then(|| CoisolationBuilder::new(&proteins));
         let mut values = HashMap::new();
         for (protein, rows) in proteins {
             let rows = rows
@@ -333,13 +347,17 @@ impl VrefMedianAggregation {
                     (row, weight)
                 })
                 .collect::<Vec<_>>();
-            for (sample, value) in protein_profile(&rows).into_iter().flatten() {
+            let profile = protein_profile(&rows).unwrap_or_default();
+            if let Some(errors) = &mut errors {
+                errors.add(protein, &rows, &profile);
+            }
+            for (sample, value) in profile {
                 let cell = CellKey { protein, sample };
                 if allowed_cells.contains(&cell) {
                     values.insert(cell, value.exp2());
                 }
             }
         }
-        Ok(values)
+        Ok((values, errors.map(CoisolationBuilder::finish)))
     }
 }

@@ -609,3 +609,83 @@ fn assert_de_columns_equal(
     );
     Ok(())
 }
+
+/// Three of the five PSMs of every protein carry a flat co-isolated signal. When
+/// the file has their precursor purity, limma adds the error that this signal
+/// leaves and has no `B` for it.
+#[test]
+fn features2proteins_limma_adds_the_error_of_co_isolated_peptides() -> Result<(), Box<dyn Error>> {
+    let (_tempdir, root) = temp_root()?;
+    create_dir_all(&root)?;
+    let sdrf = root.join("coisolated.sdrf.tsv");
+    let labels = ["TMT126", "TMT127N", "TMT127C", "TMT128N"];
+    let mut sheet = String::from(
+        "source name\tassay name\tcomment[data file]\tcomment[label]\tfactor value[group]\n",
+    );
+    for (label, sample) in labels.iter().zip(["A1", "A2", "B1", "B2"]) {
+        sheet.push_str(&format!(
+            "{sample}\t{sample}\tplex1\t{label}\tgroup{}\n",
+            &sample[..1]
+        ));
+    }
+    std::fs::write(&sdrf, sheet)?;
+    let proteins = [
+        ("P1", [100.0, 110.0, 400.0, 420.0]),
+        ("P2", [400.0, 380.0, 100.0, 104.0]),
+        ("P3", [240.0, 250.0, 260.0, 230.0]),
+        ("P4", [260.0, 270.0, 235.0, 255.0]),
+    ];
+    let psms = [
+        ("PEPTIDEAK", 1.0_f32),
+        ("APEPTIDECK", 1.0),
+        ("ASHAEDPEPK", 0.4),
+        ("THIDPEAK", 0.4),
+        ("SLNGPEAK", 0.4),
+    ];
+    let channels = proteins.map(|(_, profile)| {
+        psms.map(|(_, purity)| {
+            let mixed = profile.map(|own| purity * own + (1.0 - purity) * 250.0);
+            std::array::from_fn::<_, 4, _>(|channel| (labels[channel], mixed[channel]))
+        })
+    });
+    let mut rows = Vec::new();
+    for ((protein, _), channels) in proteins.iter().zip(&channels) {
+        for ((sequence, purity), channels) in psms.iter().zip(channels) {
+            let row = TmtRow {
+                sequence,
+                run_file_name: "plex1",
+                channels,
+                accessions: std::slice::from_ref(protein),
+            };
+            rows.push((row, f64::from(*purity)));
+        }
+    }
+    let measured = root.join("measured.features.parquet");
+    let plain = root.join("plain.features.parquet");
+    write_andes_tmt_rows(&measured, &rows)?;
+    let unmeasured = rows.iter().map(|(row, _)| *row).collect::<Vec<_>>();
+    write_qpx_tmt_rows(&plain, &unmeasured)?;
+    for (parquet, adds_error) in [(measured, true), (plain, false)] {
+        let de_output = root.join("coisolated.de.csv");
+        let output = root.join("coisolated.protein.csv");
+        let mut config = default_sum_config(parquet, sdrf.clone(), output);
+        config.quantification = QuantMethod::VrefMedian;
+        config.filtering.min_unique_peptides = 0;
+        config.differential_expression = DifferentialExpressionConfig {
+            enabled: true,
+            contrasts: Some(vec!["groupA vs groupB".to_owned()]),
+            method: "limma".to_owned(),
+            output: Some(de_output.clone()),
+            ..DifferentialExpressionConfig::default()
+        };
+        run_features_to_proteins(&config)?;
+        let table = read_csv(&de_output)?;
+        let log_odds = table.headers.iter().position(|header| header == "B");
+        let log_odds = log_odds.ok_or("missing B")?;
+        assert_eq!(table.rows.len(), proteins.len());
+        for row in &table.rows {
+            assert_eq!(row[log_odds].is_empty(), adds_error, "{row:?}");
+        }
+    }
+    Ok(())
+}

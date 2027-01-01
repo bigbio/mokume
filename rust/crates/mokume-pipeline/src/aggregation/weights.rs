@@ -22,6 +22,7 @@ use crate::{
     BTreeMap, BTreeSet, HashMap, IntoParallelRefIterator, ParallelIterator, ProteinId, RunId,
     SampleId, info, median_finite, warn,
 };
+use std::cmp::Reverse;
 
 /// Largest added share, so that every row keeps some weight.
 const MAX_SHARE: f64 = 0.95;
@@ -120,6 +121,11 @@ impl RowWeights {
         }
     }
 
+    /// Whether the measures explain any of the rows' deviations.
+    pub(crate) fn find_added_signal(&self) -> bool {
+        self.coefficients != Terms::default()
+    }
+
     pub(crate) fn weight(&self, row: &CentredRow<'_>) -> f64 {
         weight_of(&self.terms(row), &self.coefficients)
     }
@@ -191,14 +197,16 @@ struct Profile {
 
 /// The runs that measure the same samples, and the mean profile of their rows
 /// that observe every sample.
-struct Plexes {
+pub(super) struct Plexes {
     by_run: HashMap<RunId, usize>,
-    samples: Vec<Vec<SampleId>>,
-    means: Vec<Vec<f64>>,
+    pub(super) samples: Vec<Vec<SampleId>>,
+    pub(super) means: Vec<Vec<f64>>,
+    /// For each plex the largest one that has all its samples.
+    wholes: Vec<usize>,
 }
 
 impl Plexes {
-    fn new(proteins: &[(ProteinId, ProteinRows)]) -> Self {
+    pub(super) fn new(proteins: &[(ProteinId, ProteinRows)]) -> Self {
         let rows = || proteins.iter().flat_map(|(_, rows)| rows.iter());
         let mut runs = BTreeMap::<RunId, BTreeSet<SampleId>>::new();
         for row in rows() {
@@ -218,6 +226,7 @@ impl Plexes {
         let means = samples.iter().map(|samples| vec![0.0; samples.len()]);
         let mut plexes = Self {
             means: means.collect(),
+            wholes: wholes(&samples),
             by_run,
             samples,
         };
@@ -233,6 +242,13 @@ impl Plexes {
             mean.iter_mut().for_each(|share| *share /= count);
         }
         plexes
+    }
+
+    /// The plex that a run measures. The fit keeps a run in which no row shows
+    /// some channel apart, since its rows still compare with each other, but it
+    /// belongs to the plex that has this channel.
+    pub(super) fn whole_of(&self, run: RunId) -> usize {
+        self.wholes[self.by_run[&run]]
     }
 
     /// A row's profile, `None` when it misses a sample of its plex.
@@ -251,6 +267,21 @@ impl Plexes {
         shares.iter_mut().for_each(|share| *share /= total);
         Some(shares)
     }
+}
+
+fn wholes(samples: &[Vec<SampleId>]) -> Vec<usize> {
+    let sets = samples
+        .iter()
+        .map(|samples| samples.iter().collect::<BTreeSet<_>>())
+        .collect::<Vec<_>>();
+    sets.iter()
+        .map(|own| {
+            (0..sets.len())
+                .filter(|plex| own.is_subset(&sets[*plex]))
+                .max_by_key(|plex| (sets[*plex].len(), Reverse(*plex)))
+                .unwrap_or_default()
+        })
+        .collect()
 }
 
 fn add_scaled(sums: &mut [f64], values: &[f64], scale: f64) {

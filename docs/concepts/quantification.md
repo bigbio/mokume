@@ -492,6 +492,11 @@ The coefficients are shared by all plexes of the input. What a measure tells
 depends on the acquisition, so quantify plexes measured with different methods,
 such as MS2 and SPS-MS3 reporters, in separate calls.
 
+The weights do not remove the added signal, and all channels of a plex receive
+it in the same scans, so replicate channels agree on the error it leaves. limma
+and DEqMS therefore [add this error to their
+test](differential-expression.md#co-isolated-peptides-in-tmt-data).
+
 Plexes: PSMs are aligned through the samples they have in common, so the values
 of a protein in two plexes without a common sample are not brought to one scale.
 Use a reference channel and `--irs` for that.

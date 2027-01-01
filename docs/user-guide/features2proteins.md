@@ -733,6 +733,12 @@ values to choose from.
     concepts](../concepts/differential-expression.md) for a
     detailed comparison of methods.
 
+!!! note "TMT with `vref-median`"
+    When the input has the scan measures of the PSM weights, `limma` and `deqms`
+    add the [error that co-isolated peptides cause in all
+    replicates](../concepts/differential-expression.md#co-isolated-peptides-in-tmt-data).
+    `limrots`, which `auto` selects for a complete matrix, does not include it.
+
 ### Covariates and paired designs
 
 `--de-covariate` adds SDRF columns to a limma or DEqMS design

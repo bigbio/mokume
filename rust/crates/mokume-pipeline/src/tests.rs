@@ -306,6 +306,7 @@ pub(crate) mod shared {
             excluded_samples: HashSet::new(),
             peptide_counts: std::collections::HashMap::new(),
             precision: std::collections::HashMap::new(),
+            coisolation: None,
             values: ProteinValues::Cells(cells),
             values_are_log2: false,
         };
@@ -488,13 +489,14 @@ pub(crate) mod shared {
                 &fixture.canonical_peptides,
                 &StringIdRegistry::<SampleId>::new(),
             )?
-            .0
+            .values
             .protein_ids())
     }
 }
 mod accessions;
 mod aggregation;
 mod batch;
+mod coisolation;
 mod correlation;
 mod covariates;
 mod exports;

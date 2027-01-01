@@ -1,11 +1,14 @@
+pub(crate) mod coisolation;
 mod feature;
 pub(crate) mod maxlfq;
 pub(crate) mod vref;
 pub(crate) mod weights;
 use std::sync::Arc;
 
+use crate::aggregation::coisolation::Coisolation;
 use crate::peptide_normalization::push_peptide_max;
 use crate::plex::RunPlexes;
+use crate::protein_matrix::ProteinValues;
 use crate::solvers::DirectLfqCells;
 use crate::state::{CellKey, PeptideCellKey};
 use crate::technical_replicates::{ReplicateMaxima, TechnicalReplicate};
@@ -14,6 +17,14 @@ use crate::{
     QuantMethod, RunCellKey, RunId, RunNormalizationTransform, SampleId, ScanMeasures,
 };
 pub(crate) use vref::VrefMedianAggregation;
+
+/// What an aggregation hands over to the protein matrix.
+pub(crate) struct RolledUp {
+    pub(crate) values: ProteinValues,
+    /// Each cell's precision, for `cell_precision`.
+    pub(crate) precision: HashMap<CellKey, f64>,
+    pub(crate) coisolation: Option<Coisolation>,
+}
 
 #[derive(Debug)]
 pub(crate) enum FeatureAggregation {

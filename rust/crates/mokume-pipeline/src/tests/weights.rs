@@ -105,6 +105,20 @@ mod cases {
         assert_learned(proteins, [1.0, 1.0, 0.0]);
     }
 
+    /// Run 1 has no row with the last channel, so its rows compare only with
+    /// each other.
+    #[test]
+    fn a_run_without_a_channel_teaches_by_itself() {
+        let flat = [0.25; 4];
+        let mut proteins = vec![ProteinRows::default(), ProteinRows::default()];
+        let profiles = [[0.1, 0.25, 0.4, 0.25], [0.4, 0.25, 0.1, 0.25]];
+        for (rows, own) in proteins.iter_mut().zip(&profiles) {
+            add_rows(rows, 0, 0, (own, &flat), &SHARES[..1]);
+            add_rows(rows, 1, 0, (&own[..3], &flat[..3]), &SHARES);
+        }
+        assert_learned(proteins, [1.0, 1.0, 0.0]);
+    }
+
     #[test]
     fn single_rows_teach_nothing() {
         let mut rows = ProteinRows::default();

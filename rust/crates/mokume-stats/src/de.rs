@@ -17,6 +17,7 @@ mod limrots;
 mod port;
 mod proda;
 mod rots;
+mod shared_error;
 mod special;
 mod student_t;
 
@@ -28,6 +29,7 @@ pub use duplicate_correlation::{BlockCorrelationEstimate, duplicate_correlation}
 pub use effect_size::{EffectSizeGateMethod, estimate_effect_size_gate};
 pub use ensemble::{EnsembleResult, combine_de_results};
 pub use ihw::{IhwOptions, IhwResult, ihw_correction, ihw_with_options};
+pub use limma::MIN_PER_GROUP;
 use limma::run_limma;
 pub use limma_design::{DesignContrast, RandomBlock, limma_design, validate_design};
 pub use limrots::{
@@ -35,6 +37,7 @@ pub use limrots::{
 };
 use proda::proda_run;
 pub use rots::{rots_ensemble_member, rots_two_group};
+pub use shared_error::add_shared_variance;
 
 /// Direction call matching mokume's `significance` column.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,10 +48,18 @@ pub enum Significance {
     NotTested,
 }
 
+/// Standard error of a log2 fold change and the degrees of freedom of its
+/// variance, as the moderated t-tests use them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StandardError {
+    pub value: f64,
+    pub df: f64,
+}
+
 /// One differential-expression result row. `b` is limma's B statistic (log
 /// odds of differential expression) for the limma results and unused by the
 /// other methods; for limma, `ave_expr` is the mean expression over finite
-/// observations.
+/// observations. Only limma and DEqMS have a `standard_error`.
 #[derive(Debug, Clone)]
 pub struct DeResult {
     pub protein: String,
@@ -63,6 +74,7 @@ pub struct DeResult {
     pub mean_b: f64,
     pub n_a: usize,
     pub n_b: usize,
+    pub standard_error: Option<StandardError>,
     pub significance: Significance,
 }
 
@@ -117,6 +129,7 @@ pub fn limma_two_group(
                 mean_b: stat.mean_b,
                 n_a: stat.n_a,
                 n_b: stat.n_b,
+                standard_error: Some(stat.standard_error),
                 significance,
             })
         })
@@ -192,6 +205,7 @@ pub fn proda_two_group(
                 mean_b,
                 n_a: na,
                 n_b: nb,
+                standard_error: None,
                 significance,
             })
         })

@@ -1,4 +1,4 @@
-use crate::aggregation::FeatureAggregation;
+use crate::aggregation::{FeatureAggregation, RolledUp};
 use crate::exports::{CanonicalExportValues, PeptideExportNames, PeptideExportOptions};
 use crate::features_to_proteins::values_are_log2;
 use crate::peptide_normalization::{
@@ -158,7 +158,11 @@ impl FeatureToProteinState {
         } else {
             &self.index.peptide_to_contextual_canonical
         };
-        let (values, precision) = self.aggregation.finalize(
+        let RolledUp {
+            values,
+            precision,
+            coisolation,
+        } = self.aggregation.finalize(
             &allowed_cells,
             &mut self.proteins,
             collapse_mapping,
@@ -173,6 +177,7 @@ impl FeatureToProteinState {
             excluded_samples: HashSet::new(),
             peptide_counts,
             precision,
+            coisolation,
             values,
             values_are_log2: values_are_log2(config.quantification),
         })

@@ -32,7 +32,7 @@
 
 use crate::aggregation::vref::{ProteinRows, WeightedRow};
 use crate::aggregation::weights::Plexes;
-use crate::{BTreeMap, HashMap, HashSet, ProteinId, SampleId, median_finite};
+use crate::{BTreeMap, HashMap, HashSet, ProteinId, SampleId, median_finite, warn};
 use mokume_stats::de::MIN_PER_GROUP;
 use std::f64::consts::LOG2_E;
 
@@ -152,6 +152,9 @@ impl Coisolation {
         let mut shown = 0.0;
         for share in shares {
             let plex = &self.plexes[share.plex];
+            if plex.profiles.is_empty() {
+                continue;
+            }
             let mut own = plex
                 .samples
                 .iter()
@@ -256,7 +259,7 @@ impl CoisolationBuilder {
         for (row, weight) in rows {
             let share = 1.0 - weight.sqrt();
             let added = weight * share;
-            let sums = sums.entry(self.plexes.by_run[&row.run]).or_default();
+            let sums = sums.entry(self.plexes.whole_of(row.run)).or_default();
             for (sum, value) in sums.iter_mut().zip([1.0, *weight, added, added * added]) {
                 *sum += value;
             }
@@ -283,10 +286,22 @@ impl CoisolationBuilder {
     pub(crate) fn finish(self) -> Coisolation {
         let Plexes { samples, means, .. } = self.plexes;
         let plexes = samples.into_iter().zip(means).zip(self.profiles);
+        let plexes = plexes
+            .map(|((samples, mean), profiles)| PlexError::new(samples, &mean, profiles))
+            .collect::<Vec<_>>();
+        let shares = self.shares.values().flatten();
+        let unknown = shares
+            .map(|share| share.plex)
+            .filter(|plex| plexes[*plex].profiles.is_empty())
+            .collect::<HashSet<_>>();
+        if !unknown.is_empty() {
+            warn!(
+                plexes = unknown.len(),
+                "no PSM shows all channels of some plexes, so the test of differences leaves out the error of their co-isolated peptides"
+            );
+        }
         Coisolation {
-            plexes: plexes
-                .map(|((samples, mean), profiles)| PlexError::new(samples, &mean, profiles))
-                .collect(),
+            plexes,
             shares: self.shares,
         }
     }

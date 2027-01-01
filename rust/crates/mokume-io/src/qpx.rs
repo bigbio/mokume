@@ -1958,6 +1958,73 @@ mod tests {
     }
 
     #[test]
+    fn a_measure_that_is_not_a_number_counts_as_missing() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("measures.parquet");
+        let values = |value| Arc::new(Float64Array::from(vec![value])) as ArrayRef;
+        let field = |name: &str, value| {
+            (
+                Arc::new(Field::new(name, DataType::Float64, true)),
+                values(value),
+            )
+        };
+        let fixed = |purity, first, second| {
+            Arc::new(StructArray::from(vec![
+                field("precursor_purity", purity),
+                field("reporter_interference", first),
+                field("interference", second),
+            ])) as ArrayRef
+        };
+        let nan = f64::NAN;
+        let listed = list_scores(&[
+            ("precursor_purity", nan, true),
+            ("interference", 0.3, false),
+        ]);
+        for (column, scores, purity, interference) in [
+            ("parent_ion_fraction", values(Some(nan)), None, None),
+            (
+                "parent_ion_fraction",
+                values(Some(f64::INFINITY)),
+                None,
+                None,
+            ),
+            ("additional_scores", listed, None, Some(0.3)),
+            (
+                "additional_scores",
+                fixed(Some(nan), None, Some(0.3)),
+                None,
+                Some(0.3),
+            ),
+            (
+                "additional_scores",
+                fixed(Some(0.8), Some(nan), Some(0.3)),
+                Some(0.8),
+                Some(0.3),
+            ),
+            (
+                "additional_scores",
+                fixed(Some(0.8), Some(0.2), Some(0.3)),
+                Some(0.8),
+                Some(0.2),
+            ),
+        ] {
+            let batch = id_run_batch(None, labeled_intensities(&[("TMT126", 500.0)])?)?;
+            let batch = with_column(batch, column, scores)?;
+            write_created_by(&path, &batch, "andes")?;
+            let mut reader = QpxParquetReader::open(&path, 8, None, false, false)?;
+            let batch = reader.next_raw_batch().ok_or("missing batch")??;
+            let measures = flatten_qpx_batch(&batch)?[0].measures;
+            assert_eq!(
+                (measures.purity, measures.interference),
+                (purity, interference),
+                "{column}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn flat_columns_stand_in_for_scores_qpx_keeps_only_there()
     -> Result<(), Box<dyn std::error::Error>> {
         let dir = tempfile::tempdir()?;

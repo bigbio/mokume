@@ -297,6 +297,9 @@ added error as a standard deviation in log2 units for each contrast.
   change between the groups. Between two random halves of one group it is about 0.
 - In a large study it can exceed the standard error of precisely measured
   proteins, so fewer small changes are reported.
+- A run in which no PSM shows some channel counts to the plex that has this
+  channel. A plex in which no PSM shows all channels has no mean profile, so its
+  error is left out and mokume warns about it.
 - LimROTS, ROTS and proDA do not include it, nor do limma and DEqMS with
   `--de-covariate` or `--de-block`; mokume warns about it then. In an ensemble the
   limma and DEqMS members include it.

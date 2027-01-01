@@ -8,6 +8,11 @@ removed (see Removed).
 
 ### Changed
 
+- `features2proteins`, `features2peptides` and `features2sites` skip the
+  reporter channels that the SDRF does not list for a run, and warn about each.
+  They stopped with an error before, so an SDRF without the empty channels of a
+  plex could not be used. They still stop when the SDRF lists a channel of the
+  run that no feature has, since the two may be one channel under two names.
 - Sample-level peptide exports and quantification methods that merge runs by
   maximum take the maximum ion intensity within each technical replicate.
   They average those maxima across the replicates that measured the ion.

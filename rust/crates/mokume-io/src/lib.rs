@@ -1,3 +1,4 @@
+mod channels;
 pub mod feature_mapping;
 mod group_specificity;
 pub mod localization;
@@ -12,6 +13,7 @@ pub mod sdrf;
 pub mod sites;
 
 pub use arrow::record_batch::RecordBatch;
+pub use channels::ListedChannels;
 pub use feature_mapping::{
     QpxFeatureProteinGroup, QpxFeatureProteinGroupReader, flatten_feature_protein_groups,
 };

@@ -101,6 +101,14 @@ run view. The sample-level peptide exports use the same ion merge. With
 sum for each peptidoform and charge. The retained rows still go through the
 technical-replicate merge described above.
 
+An SDRF may leave out the channels of a plex that hold no sample. mokume skips
+the reporter intensities of such a channel and logs a warning that names it;
+`--tmt-impurity` still corrects the other channels with them. If the SDRF
+also lists a channel of that run that no feature has, such as `TMT131` where the
+features say `TMT131N`, the two may be the same channel under different names,
+and the command stops with an error. A run that is not in the SDRF, and an
+`--irs-channel` that the SDRF leaves out, are errors too.
+
 Sample-level normalization (such as the global median) and the cross-sample
 methods (MaxLFQ, DirectLFQ) use every sample, so merging runs into one sample
 also changes the values of the other samples. A duplicated source name in the

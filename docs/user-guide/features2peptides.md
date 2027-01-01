@@ -87,6 +87,9 @@ Step 10 sums the merged ion intensities by canonical peptide.
 uses every sample, so merging runs into one sample also changes the values
 of the other samples.
 
+Reporter channels that the SDRF leaves out are skipped with a warning, as in
+[features2proteins](features2proteins.md#runs-and-samples).
+
 mokume logs each source name that maps to more than one data file: at INFO
 level for runs that differ in `comment[technical replicate]` or
 `comment[fraction identifier]` (the normal replicate or fraction design), and as

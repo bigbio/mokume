@@ -2,7 +2,7 @@ use crate::accessions::{
     matches_sql_contaminant, protein_group_name, run_qc_key, sample_name, sdrf_record,
 };
 use crate::normalization_factors::{has_removed_accession, passes_feature_filter};
-use crate::qpx_stream::stream_qpx_features;
+use crate::qpx_stream::stream_prepass_qpx_features;
 use crate::state::RunQcKey;
 use crate::{
     FilterConfig, HashMap, HashSet, MemoryPlan, NamedScoreFilterConfig, Path, Result,
@@ -89,7 +89,8 @@ fn collect_run_qc_proteins(
 ) -> Result<HashMap<(String, String), RunQcProteinStats>> {
     let mut proteins: HashMap<(String, String), RunQcProteinStats> = HashMap::new();
     let mut sdrf_lookup = sdrf.map(SdrfLookupCache::new);
-    stream_qpx_features(parquet, &MemoryPlan::unlimited(), named_score, |feature| {
+    let memory = MemoryPlan::unlimited();
+    stream_prepass_qpx_features(parquet, sdrf, &memory, named_score, |feature| {
         if !passes_feature_filter(&feature, source.filtering, source.keep_shared_peptides) {
             return Ok(());
         }

@@ -5,7 +5,7 @@ use crate::{
     QpxParquetReader, QpxScoreValue, Result, SdrfRawTable, SdrfTable, TransferredFeatures, info,
     invalid_input, tmt, warn,
 };
-use mokume_io::{GroupSpecificPeptides, GroupSpecificity};
+use mokume_io::{GroupSpecificPeptides, GroupSpecificity, ListedChannels};
 
 /// Streams QPX features through `consume`, overlapping the parallelizable
 /// decode + flatten work with the serial consumer.
@@ -28,16 +28,46 @@ pub(crate) fn stream_qpx_features<F>(
 where
     F: FnMut(QpxFeatureRecord) -> Result<()>,
 {
-    stream_selected_qpx_features(parquet, memory, score, false, consume)
+    stream_selected_qpx_features(parquet, None, memory, score, false, consume)
+}
+
+/// [`stream_qpx_features`] without the channels that the SDRF does not list, for
+/// a pass before the one that gives the result.
+pub(crate) fn stream_prepass_qpx_features<F>(
+    parquet: &Path,
+    sdrf: Option<&SdrfTable>,
+    memory: &MemoryPlan,
+    score: Option<&NamedScoreFilterConfig>,
+    consume: F,
+) -> Result<()>
+where
+    F: FnMut(QpxFeatureRecord) -> Result<()>,
+{
+    stream_listed_features(parquet, sdrf, memory, score, false, consume)?.check(sdrf)
 }
 
 pub(crate) fn stream_selected_qpx_features<F>(
     parquet: &Path,
+    sdrf: Option<&SdrfTable>,
+    memory: &MemoryPlan,
+    score: Option<&NamedScoreFilterConfig>,
+    with_modifications: bool,
+    consume: F,
+) -> Result<()>
+where
+    F: FnMut(QpxFeatureRecord) -> Result<()>,
+{
+    stream_listed_features(parquet, sdrf, memory, score, with_modifications, consume)?.finish(sdrf)
+}
+
+fn stream_listed_features<F>(
+    parquet: &Path,
+    sdrf: Option<&SdrfTable>,
     memory: &MemoryPlan,
     score: Option<&NamedScoreFilterConfig>,
     with_modifications: bool,
     mut consume: F,
-) -> Result<()>
+) -> Result<ListedChannels>
 where
     F: FnMut(QpxFeatureRecord) -> Result<()>,
 {
@@ -49,12 +79,16 @@ where
         with_modifications,
     )?;
     let mut fixes = QpxFeatureFixes::open(parquet)?;
+    let mut channels = ListedChannels::default();
     stream_qpx_reader(&mut reader, memory, score, &mut |mut feature| {
         fixes.apply(&mut feature);
-        consume(feature)
+        if channels.keep(&mut feature, sdrf) {
+            consume(feature)?;
+        }
+        Ok(())
     })?;
     fixes.log();
-    Ok(())
+    Ok(channels)
 }
 
 /// The per-file corrections a QPX feature gets before it reaches a consumer:
@@ -409,7 +443,8 @@ where
     Ok(scored_rows)
 }
 
-/// Stream input features grouped by source row (all reporter channels of one row).
+/// Stream input features grouped by source row: all reporter channels of one
+/// row, those that the SDRF does not list included.
 fn stream_feature_rows<F>(
     input: &InputConfig,
     sdrf: Option<&SdrfTable>,
@@ -420,7 +455,7 @@ where
     F: FnMut(Vec<QpxFeatureRecord>) -> Result<()>,
 {
     let mut row = Vec::new();
-    stream_input_features(input, sdrf, memory, None, |feature| {
+    stream_every_channel(input, sdrf, memory, None, |feature| {
         if feature.row_start && !row.is_empty() {
             consume_row(std::mem::take(&mut row))?;
         }
@@ -433,7 +468,8 @@ where
     Ok(())
 }
 
-/// Stream input features through the TMT row corrections, one source row at a time.
+/// Stream input features through the TMT row corrections, one source row at a
+/// time. The processor keeps the skipped channels for the caller to report.
 pub(crate) fn stream_tmt_features<F>(
     input: &InputConfig,
     sdrf: Option<&SdrfTable>,
@@ -452,7 +488,7 @@ where
             .try_for_each(&mut consume)
     })?;
     processor.log_pass(pass);
-    Ok(())
+    processor.channels.check(sdrf)
 }
 
 /// Stream the normalization pre-pass features, through the TMT row corrections
@@ -477,7 +513,7 @@ where
             "normalization pre-pass",
             consume,
         ),
-        None => stream_input_features(input, sdrf, memory, named_score, consume),
+        None => stream_listed_input(input, sdrf, memory, named_score, consume)?.check(sdrf),
     }
 }
 
@@ -511,7 +547,41 @@ pub(crate) fn build_tmt_processor(
     Ok(Some(processor))
 }
 
+/// Stream the channels of the input that the SDRF lists.
 pub(crate) fn stream_input_features<F>(
+    input: &InputConfig,
+    sdrf: Option<&SdrfTable>,
+    memory: &MemoryPlan,
+    score: Option<&NamedScoreFilterConfig>,
+    consume: F,
+) -> Result<()>
+where
+    F: FnMut(QpxFeatureRecord) -> Result<()>,
+{
+    stream_listed_input(input, sdrf, memory, score, consume)?.finish(sdrf)
+}
+
+fn stream_listed_input<F>(
+    input: &InputConfig,
+    sdrf: Option<&SdrfTable>,
+    memory: &MemoryPlan,
+    score: Option<&NamedScoreFilterConfig>,
+    mut consume: F,
+) -> Result<ListedChannels>
+where
+    F: FnMut(QpxFeatureRecord) -> Result<()>,
+{
+    let mut channels = ListedChannels::default();
+    stream_every_channel(input, sdrf, memory, score, |mut feature| {
+        if channels.keep(&mut feature, sdrf) {
+            consume(feature)?;
+        }
+        Ok(())
+    })?;
+    Ok(channels)
+}
+
+fn stream_every_channel<F>(
     input: &InputConfig,
     sdrf: Option<&SdrfTable>,
     memory: &MemoryPlan,

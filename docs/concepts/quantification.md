@@ -469,8 +469,9 @@ coefficients, and warns when they have not settled after 30 rounds. A measure
 that does not follow the deviations gets a coefficient near 0, one that has the
 same value everywhere gets 0. A PSM without interference or purity takes the
 median of the PSMs that have it, and one without `explained_ion_current` takes
-the middle rank. Files without any measure give the unweighted median. The other
-methods do not use these weights.
+the middle rank; a value that is not a number counts as missing. Files without
+any measure give the unweighted median. The other methods do not use these
+weights.
 
 The coefficients are shared by all plexes of the input. What a measure tells
 depends on the acquisition, so quantify plexes measured with different methods,

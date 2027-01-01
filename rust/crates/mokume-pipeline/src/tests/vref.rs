@@ -1,4 +1,5 @@
 use super::*;
+use crate::aggregation::vref::{ProteinRows, interpolated_median, protein_profile};
 use crate::aggregation::{AggregationMeasurement, VrefMedianAggregation};
 
 mod cases {
@@ -312,6 +313,173 @@ mod cases {
     }
 
     #[test]
+    fn a_median_lies_at_half_the_weight() {
+        type Pairs<'a> = &'a [(f64, f64)];
+        let cases: [(Pairs<'_>, Option<f64>); 11] = [
+            (&[], None),
+            (&[(7.0, 0.3)], Some(7.0)),
+            (&[(1.0, 1.0), (0.0, 3.0)], Some(0.0)),
+            (&[(1.0, 2.0), (0.0, 2.0)], Some(0.5)),
+            (&[(5.0, 0.2), (1.0, 0.2), (2.0, 0.2)], Some(2.0)),
+            (&[(9.0, 2.0), (0.0, 2.0), (5.0, 2.0), (1.0, 2.0)], Some(3.0)),
+            (&[(0.0, 1.0), (1.0, 10.0), (2.0, 1.0)], Some(1.0)),
+            // Weights that hold fewer than two values give the weighted median.
+            (&[(0.0, 10.0), (1.0, 1.0), (2.0, 1.0)], Some(0.0)),
+            (&[(0.0, 1.0), (1.0, 1.0), (2.0, 10.0)], Some(2.0)),
+            // The weighted type 7 example of Akinshin (arXiv:2304.07265).
+            (
+                &[(1.0, 0.3), (2.0, 0.1), (3.0, 0.0), (4.0, 0.1), (5.0, 0.4)],
+                Some(11.0 / 3.0),
+            ),
+            // 81/29 effective values: the weighted median 1 moves 23/29 of the way
+            // to the type 7 median, which takes 28/29 from 1 and 1/29 from 5.
+            (
+                &[(0.0, 1.0), (1.0, 2.0), (5.0, 1.5)],
+                Some(1.0 + 23.0 / 29.0 * (33.0 / 29.0 - 1.0)),
+            ),
+        ];
+        for (pairs, expected) in cases {
+            let actual = interpolated_median(&mut pairs.to_vec());
+            match (actual, expected) {
+                (Some(actual), Some(expected)) => assert_close(actual, expected),
+                _ => assert_eq!(actual, expected, "{pairs:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn a_value_of_little_weight_barely_moves_the_median() {
+        type Pairs<'a> = &'a [(f64, f64)];
+        let groups: [Pairs<'_>; 2] = [
+            &[(0.0, 1.0), (1.0, 0.99)],
+            &[(0.0, 1.0), (1.0, 1.1), (2.0, 0.9), (3.0, 1.0)],
+        ];
+        // The least weight a row gets, (1 - 0.95)^2.
+        let light = 0.0025;
+        for pairs in groups {
+            let without = interpolated_median(&mut pairs.to_vec()).unwrap_or(f64::NAN);
+            for value in [-1.0, 0.0, 0.5, 1.0, 1.5, 4.0] {
+                let mut with = pairs.to_vec();
+                with.push((value, light));
+                let moved = interpolated_median(&mut with).unwrap_or(f64::NAN) - without;
+                assert!(moved.abs() < 0.01, "{pairs:?} with {value}: {moved}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_median_does_not_depend_on_the_order_of_its_values() {
+        let pairs = [(0.0, 1.0), (1.0, 0.4), (1.0, 0.9), (3.0, 0.2)];
+        let mut reversed = pairs;
+        reversed.reverse();
+        assert_eq!(
+            interpolated_median(&mut pairs.to_vec()),
+            interpolated_median(&mut reversed)
+        );
+    }
+
+    #[test]
+    fn the_cleaner_of_two_rows_gives_the_value() -> mokume_core::Result<()> {
+        let shares = [0.0, 0.6];
+        let equal = change(&shares.map(|share| (share, ScanMeasures::default())))?;
+        assert_close(equal.log2(), f64::midpoint(2.0, kept(0.6).log2()));
+        let weighted = change(&shares.map(|share| (share, interference(share))))?;
+        assert_close(weighted, 4.0);
+        Ok(())
+    }
+
+    #[test]
+    fn two_light_rows_do_not_pull_a_heavy_one() -> mokume_core::Result<()> {
+        let shares = [0.0, 0.6, 0.6];
+        // The interference is the added share itself: weights 1, 0.16 and 0.16,
+        // which hold 1.66 rows, so the clean row gives the value.
+        assert_close(
+            change(&shares.map(|share| (share, interference(share))))?,
+            4.0,
+        );
+        Ok(())
+    }
+
+    /// Log2 values of a protein from rows of a weight, their first sample and the
+    /// log2 intensities from there on.
+    fn profile(rows: &[(f64, u32, [f64; 4])]) -> Vec<f64> {
+        let mut protein = ProteinRows::default();
+        for &(_, first, values) in rows {
+            let mean = values.iter().sum::<f64>() / 4.0;
+            let samples = (first..).map(SampleId);
+            let centred = samples.zip(values.map(|value| value - mean));
+            protein.push(RunId(first), ScanMeasures::default(), mean, centred);
+        }
+        let weighted = protein
+            .iter()
+            .zip(rows)
+            .map(|(row, &(weight, ..))| (row, weight));
+        let values = protein_profile(&weighted.collect::<Vec<_>>()).unwrap_or_default();
+        let mut values = values.into_iter().collect::<Vec<_>>();
+        values.sort_unstable_by_key(|(sample, _)| *sample);
+        values.into_iter().map(|(_, value)| value).collect()
+    }
+
+    #[test]
+    fn the_heavier_row_decides_a_channel_that_two_of_three_rows_observe() {
+        let values = profile(&[
+            (1.0, 0, [12.0, 10.0, 10.0, 10.0]),
+            (0.4, 0, [11.0, 10.0, 10.0, 10.0]),
+            (0.4, 1, [10.0, 10.0, 10.0, 10.0]),
+        ]);
+        assert_close(values[0] - values[1], 2.0);
+    }
+
+    #[test]
+    fn plexes_without_a_common_sample_keep_the_levels_of_their_rows() {
+        let values = profile(&[
+            (0.3, 0, [10.0, 9.5, 10.5, 10.0]),
+            (0.7, 0, [10.0, 11.0, 10.3, 10.2]),
+            (1.0, 0, [10.0, 9.9, 9.5, 10.3]),
+            (1.0, 4, [10.0; 4]),
+            (1.0, 4, [10.0; 4]),
+        ]);
+        let levels = values
+            .chunks(4)
+            .map(|plex| plex.iter().sum::<f64>() / 4.0)
+            .collect::<Vec<_>>();
+        let difference = levels[1] - levels[0];
+        // The rows of the first plex lie at 9.925 to 10.375, the others at 10.
+        assert!((-0.375..=0.075).contains(&difference), "{difference}");
+    }
+
+    #[test]
+    fn rows_share_the_level_of_a_protein_by_their_weights() {
+        let values = profile(&[
+            (1.0, 0, [9.0, 10.0, 10.0, 11.0]),
+            (0.5, 0, [11.0, 12.0, 12.0, 13.0]),
+            (0.5, 0, [12.0, 13.0, 13.0, 14.0]),
+            (0.5, 0, [15.0, 16.0, 16.0, 17.0]),
+        ]);
+        // The weights hold 25/7 rows; the middle 7/25 of the weight takes 1/7 from
+        // the rows at 10 and 13 and 5/7 from the one at 12.
+        let level = 83.0 / 7.0;
+        for (value, offset) in values.into_iter().zip([-1.0, 0.0, 0.0, 1.0]) {
+            assert_close(value, level + offset);
+        }
+    }
+
+    #[test]
+    fn rows_that_miss_different_channels_show_one_profile() -> mokume_core::Result<()> {
+        let values = aggregate(&[
+            (1, 0, &[100.0, 100.0, 800.0, 800.0, 200.0]),
+            (2, 0, &[10.0, 10.0, 0.0, 80.0, 0.0]),
+            (3, 0, &[0.0, 0.0, 8000.0, 8000.0, 2000.0]),
+            (4, 0, &[0.0, 40.0, 320.0, 320.0, 0.0]),
+        ])?;
+        let value = |sample| cell(&values, 0, sample).unwrap_or(f64::NAN);
+        for (sample, change) in [(1, 1.0), (2, 8.0), (3, 8.0), (4, 2.0)] {
+            assert_close(value(sample) / value(0), change);
+        }
+        Ok(())
+    }
+
+    #[test]
     fn only_the_order_of_the_explained_current_counts() -> mokume_core::Result<()> {
         let shares = [0.0, 0.1, 0.25, 0.4, 0.6, 0.7];
         let linear = mixed(&shares.map(|share| (share, explained(1.0 - share))))?;
@@ -341,11 +509,14 @@ mod cases {
     fn a_row_without_interference_takes_the_median_of_the_study() -> mokume_core::Result<()> {
         let rows = [
             (0.0, interference(0.0)),
+            (0.0, interference(0.0)),
+            (0.6, interference(0.6)),
             (0.6, interference(0.6)),
             (0.6, interference(0.6)),
             (0.3, ScanMeasures::default()),
         ];
-        // Weights near 1, 0.16, 0.16 and 0.16.
+        // Weights near 1 and 1, 0.16 for the others. If the last row weighed 1,
+        // half the weight would lie between it and the clean rows.
         assert_close(change(&rows)?, 4.0);
         Ok(())
     }
@@ -371,7 +542,12 @@ mod cases {
                 };
                 (share, measures)
             }))?;
-            assert_eq!(with, without, "{interference}");
+            assert_eq!(with.len(), without.len());
+            for (cell, value) in &with {
+                let change = value / without[cell] - 1.0;
+                // The fit of the weights settles within this.
+                assert!(change.abs() < 1e-4, "{interference}: {change}");
+            }
         }
         Ok(())
     }

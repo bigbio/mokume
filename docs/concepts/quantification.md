@@ -412,21 +412,36 @@ feature row is one PSM with all of its reporter channels.
 
 ```text
 for each PSM row r and observed channel c:   d[r, c] = log2 x[r, c] - mean_c' log2 x[r, c']
-profile p[c] = wmedian_r ( d[r, c] - s[r] ),  shift s[r] = median_c ( d[r, c] - p[c] ),  c observed by at least two PSMs
-protein value in channel c = 2 ^ ( p[c] + wmedian_r ( s[r] + mean_c' log2 x[r, c'] ) )
-wmedian: weighted median; without scan measures (below) all PSMs weigh the same
+shift s[r] = median_c ( d[r, c] - q[c] ),  q[c] = wmedian_r ( d[r, c] - s[r] ),  c observed by at least two PSMs
+profile p[c] = imedian_r ( d[r, c] - s[r] )
+protein value in channel c = 2 ^ ( p[c] + imedian_r ( s[r] + mean_c' log2 x[r, c'] ) )
+wmedian: weighted median, the value of one PSM
+imedian: wmedian up to two effective PSMs, n = (sum w)^2 / sum w^2; from three on the mean of
+         the values over the middle 1/n of the cumulative weight; linear in between
+         (without scan measures, below, all PSMs weigh the same and both are the ordinary median)
 ```
 
 1. Each PSM is centred on the mean log2 intensity of the channels it observes
    (a virtual reference), so its absolute intensity cancels and one bright PSM
    cannot outweigh the others, as it does in `sum`.
 2. The protein value in a channel is the weighted median of the centred values
-   over the protein's PSMs that observe that channel.
+   over the protein's PSMs that observe that channel, interpolated by how many
+   PSMs the weights effectively hold, `n = (sum of weights)^2 / sum of squared
+   weights` (Kish, Survey Sampling, Wiley 1965). Up to two the heavier PSM gives
+   the value: averaging them would let the one with more co-isolated signal lower
+   a large change. Two PSMs of equal weight give their mean. From three on the
+   value is the weighted Hyndman–Fan type 7 median (Akinshin, Weighted quantile
+   estimators, 2023, arXiv:2304.07265), the mean of the PSM values over the middle
+   `1/n` of the cumulative weight, so slightly more changed proteins are found.
+   Between two and three the two are blended linearly. A PSM's pull vanishes with
+   its weight, so one with almost none does not decide between two heavier ones.
 3. The mean of a PSM depends on which channels it observes, and one nearly empty
    channel can move it far. So each PSM is shifted by its median distance to the
    protein's values, and the values are taken again from the shifted PSMs, up to
    ten times or until the shifts settle: a median polish (Tukey, Exploratory Data
-   Analysis, Addison-Wesley 1977). Only channels that at least two PSMs of the
+   Analysis, Addison-Wesley 1977). These passes use the weighted median without
+   interpolation, because with it the shifts do not settle; the aligned PSMs are
+   then interpolated once. Only channels that at least two PSMs of the
    protein observe enter the distance; a PSM that shares no channel with another
    one keeps its mean.
 4. The protein's median PSM level (mean log2 intensity plus shift) is added back,

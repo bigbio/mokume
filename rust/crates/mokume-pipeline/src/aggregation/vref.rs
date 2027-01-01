@@ -8,12 +8,17 @@
 //! channels in the row takes the mean of their centred values. A protein's
 //! value in a channel is the weighted median of those centred values over the
 //! protein's rows that observe the channel, with the weights of [`RowWeights`].
+//! Where the weights effectively hold three rows or more it is interpolated over
+//! the rows around the middle of the weight; up to two the heavier row gives the
+//! value.
 //!
 //! The mean of a row depends on which channels it observes and on nearly empty
 //! ones, so each row is then shifted by its median distance to the protein's
 //! values, which are taken again from the shifted rows: a median polish (Tukey,
 //! Exploratory Data Analysis, 1977). Only samples that other rows observe too
-//! enter the distance. The protein's weighted median row level is added back so
+//! enter the distance. The values of the polish are not interpolated: with
+//! interpolated ones the shifts do not settle, and plexes without a common
+//! sample move apart. The protein's weighted median row level is added back so
 //! the output stays on an intensity scale.
 
 use crate::aggregation::AggregationMeasurement;
@@ -135,8 +140,44 @@ impl ProteinRows {
 /// A row and its weight.
 type WeightedRow<'a> = (CentredRow<'a>, f64);
 
-/// Weighted median value of each sample over the shifted rows.
-fn sample_medians(rows: &[WeightedRow<'_>], shifts: &[f64]) -> HashMap<SampleId, f64> {
+/// The median of `(value, weight)` pairs, interpolated by how many values the
+/// weights effectively hold, `n = (sum of weights)^2 / sum of squared weights`
+/// (Kish, Survey Sampling, 1965). Up to two it is the weighted median, the value
+/// of one PSM: a mean of two would let the one with more foreign signal pull a
+/// changed protein towards no change. From three on it is the weighted
+/// Hyndman-Fan type 7 median (Akinshin, Weighted quantile estimators, 2023,
+/// arXiv:2304.07265): the mean of the values over the middle `1/n` of the
+/// cumulative weight. In between the two are blended linearly. A value's pull
+/// vanishes with its weight, and equal weights give the ordinary median.
+pub(crate) fn interpolated_median(pairs: &mut [(f64, f64)]) -> Option<f64> {
+    pairs.sort_unstable_by(|left, right| left.0.total_cmp(&right.0));
+    let picked = weighted_median(pairs, &mut Vec::new())?;
+    let total = pairs.iter().map(|&(_, weight)| weight).sum::<f64>();
+    let squares = pairs
+        .iter()
+        .map(|&(_, weight)| weight * weight)
+        .sum::<f64>();
+    let effective = total * total / squares;
+    let lower = (effective - 1.0) / (2.0 * effective);
+    let upper = (effective + 1.0) / (2.0 * effective);
+    let mut cumulative = 0.0;
+    let mut middle = 0.0;
+    for &(value, weight) in &*pairs {
+        let start = cumulative / total;
+        cumulative += weight;
+        let covered = (cumulative / total).min(upper) - start.max(lower);
+        middle += value * covered.max(0.0);
+    }
+    let middle = middle / (upper - lower);
+    Some(picked + (effective - 2.0).clamp(0.0, 1.0) * (middle - picked))
+}
+
+/// The `median` of each sample over the shifted rows.
+fn sample_medians(
+    rows: &[WeightedRow<'_>],
+    shifts: &[f64],
+    mut median: impl FnMut(&mut [(f64, f64)]) -> Option<f64>,
+) -> HashMap<SampleId, f64> {
     let mut centred = HashMap::<SampleId, Vec<(f64, f64)>>::new();
     for ((row, weight), shift) in rows.iter().zip(shifts) {
         for (sample, value) in row.samples.iter().zip(row.centred) {
@@ -146,12 +187,9 @@ fn sample_medians(rows: &[WeightedRow<'_>], shifts: &[f64]) -> HashMap<SampleId,
                 .push((value - shift, *weight));
         }
     }
-    let mut scratch = Vec::new();
     centred
         .into_iter()
-        .filter_map(|(sample, mut values)| {
-            Some((sample, weighted_median(&mut values, &mut scratch)?))
-        })
+        .filter_map(|(sample, mut values)| Some((sample, median(&mut values)?)))
         .collect()
 }
 
@@ -168,10 +206,12 @@ fn shared_samples(rows: &[WeightedRow<'_>]) -> HashSet<SampleId> {
 
 /// The log2 value of each sample of a protein. A row that shares no sample with
 /// another keeps its mean.
-fn protein_profile(rows: &[WeightedRow<'_>]) -> Option<HashMap<SampleId, f64>> {
+pub(crate) fn protein_profile(rows: &[WeightedRow<'_>]) -> Option<HashMap<SampleId, f64>> {
     let shared = shared_samples(rows);
     let mut shifts = vec![0.0; rows.len()];
-    let mut profile = sample_medians(rows, &shifts);
+    let mut scratch = Vec::new();
+    let mut picked = |values: &mut [(f64, f64)]| weighted_median(values, &mut scratch);
+    let mut polished = sample_medians(rows, &shifts, &mut picked);
     for _ in 0..MAX_SHIFTS {
         let mut settled = true;
         for ((row, _), shift) in rows.iter().zip(&mut shifts) {
@@ -180,7 +220,7 @@ fn protein_profile(rows: &[WeightedRow<'_>]) -> Option<HashMap<SampleId, f64>> {
                 .iter()
                 .zip(row.centred)
                 .filter(|(sample, _)| shared.contains(sample))
-                .filter_map(|(sample, value)| Some(value - profile.get(sample)?))
+                .filter_map(|(sample, value)| Some(value - polished.get(sample)?))
                 .collect::<Vec<_>>();
             let distance = median_finite(&mut distances).unwrap_or(0.0);
             settled &= (distance - *shift).abs() < TOLERANCE;
@@ -189,14 +229,15 @@ fn protein_profile(rows: &[WeightedRow<'_>]) -> Option<HashMap<SampleId, f64>> {
         if settled {
             break;
         }
-        profile = sample_medians(rows, &shifts);
+        polished = sample_medians(rows, &shifts, &mut picked);
     }
+    let mut profile = sample_medians(rows, &shifts, interpolated_median);
     let mut levels = rows
         .iter()
         .zip(&shifts)
         .map(|((row, weight), shift)| (row.mean + shift, *weight))
         .collect::<Vec<_>>();
-    let level = weighted_median(&mut levels, &mut Vec::new())?;
+    let level = interpolated_median(&mut levels)?;
     profile.values_mut().for_each(|value| *value += level);
     Some(profile)
 }

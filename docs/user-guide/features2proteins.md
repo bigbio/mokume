@@ -133,7 +133,7 @@ sample its own source name. Neither message changes the output.
 | Sum | `--quant-method sum` | No | Sum of all peptides |
 | Median | `--quant-method median` | No | Median peptide intensity |
 | Ratio | `--quant-method ratio` | No | Log2 sample/reference (TMT) |
-| Virtual-reference median | `--quant-method vref-median` | No | Weighted median of PSM log2 profiles aligned to each other (TMT), with the purity and interference of the isolation window and the explained ion current as weights |
+| Virtual-reference median | `--quant-method vref-median` | No | Interpolated weighted median of PSM log2 profiles aligned to each other (TMT), with the purity and interference of the isolation window and the explained ion current as weights |
 | TMT Abundance | `--quant-method abd` | No | Median of log2 peptide intensities (TMT) |
 | TMT Reporter Intensity | `--quant-method intensity` | No | Sum of raw reporter intensities (TMT) |
 | Peptide Count | `--quant-method peptide-count` | No | Distinct canonical peptides from feature QPX |

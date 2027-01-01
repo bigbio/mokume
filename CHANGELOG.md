@@ -85,6 +85,17 @@ removed (see Removed).
   purity was the only measure. On the six acquisitions of PXD021661 the ratio
   error is 0 to 22% lower, most with SPS-MS3, and no fewer changed proteins are
   found; on PXD036799 nothing changes. Files that lack the measure are unchanged.
+- The weighted median of `features2proteins --quant-method vref-median` is
+  interpolated by how many PSMs its weights effectively hold: up to two the heavier
+  PSM still gives the value, from three on the weighted Hyndman–Fan type 7 median
+  spreads it over the PSMs around the middle of the weight, and in between the two
+  are blended. A PSM of almost no weight does not decide between two heavier ones,
+  and the PSMs are aligned as before. With andes measures on three runs of
+  PXD020815 (TMTpro, yeast at five levels in a human background) 4.6% more changed
+  yeast proteins are found ahead of the first 1% of human ones (95% interval 2.8 to
+  6.2%) at the same ratio error (+0.1%, -0.2 to +0.4%); on PXD007683 (SPS-MS3)
+  0.3% more (0.1 to 0.7%), the ratio error +0.7% (-0.3 to +2.1%). With equal
+  weights the values change only by rounding, and the MaxLFQ methods are unchanged.
 - The unique-peptide filter (`--min-unique` in `features2proteins` and
   `features2peptides`, `min_unique_peptides` in filter configs and the Python
   API) defaults to 0, no filtering; it was 2. Proteins with one peptide in a

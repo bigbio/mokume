@@ -495,6 +495,7 @@ pub(crate) mod shared {
 mod accessions;
 mod aggregation;
 mod batch;
+mod channels;
 mod correlation;
 mod covariates;
 mod exports;

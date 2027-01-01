@@ -186,3 +186,91 @@ fn an_omitted_channel_still_corrects_the_impurities_of_the_others() -> Result<()
     assert_ne!(listed, values(&quantify(&PLEX[1..], false)?));
     Ok(())
 }
+
+/// An MSstats table of the plex; `name` writes a channel from its position.
+fn write_msstats(
+    path: &Path,
+    channels: &[usize],
+    name: fn(usize) -> String,
+) -> Result<(), Box<dyn Error>> {
+    let mut text =
+        String::from("ProteinName,PeptideSequence,PrecursorCharge,Run,Channel,Intensity\n");
+    for (protein, sequence, values) in &PSMS {
+        for &channel in channels {
+            let (channel, value) = (name(channel), values[channel]);
+            text.push_str(&format!(
+                "{protein},{sequence},2,plex1.raw,{channel},{value}\n"
+            ));
+        }
+    }
+    std::fs::write(path, text)?;
+    Ok(())
+}
+
+fn quantify_msstats(
+    root: &Path,
+    table: &Path,
+    labels: &[&str],
+) -> Result<CsvTable, Box<dyn Error>> {
+    let (sdrf, output) = (root.join("plex.sdrf.tsv"), root.join("protein.csv"));
+    write_sheet(&sdrf, labels)?;
+    let mut config = default_sum_config(table.to_path_buf(), sdrf, output.clone());
+    config.input.msstats = config.input.parquet.take();
+    config.filtering.min_unique_peptides = 0;
+    config.normalization.sample_method = "globalmedian".to_owned();
+    run_features_to_proteins(&config)?;
+    read_csv(&output)
+}
+
+#[test]
+fn msstats_channels_that_the_sdrf_omits_are_skipped() -> Result<(), Box<dyn Error>> {
+    let (_tempdir, root) = temp_root()?;
+    create_dir_all(&root)?;
+    let (full, listed) = (root.join("full.csv"), root.join("listed.csv"));
+    let names: [fn(usize) -> String; 2] = [
+        |channel| PLEX[channel].to_owned(),
+        |channel| (channel + 1).to_string(),
+    ];
+    for name in names {
+        write_msstats(&full, &[0, 1, 2, 3], name)?;
+        write_msstats(&listed, &[1, 2, 3], name)?;
+        let table = quantify_msstats(&root, &full, &PLEX[1..])?;
+        let expected = quantify_msstats(&root, &listed, &PLEX[1..])?;
+        assert_eq!(table.headers, expected.headers);
+        assert_eq!(table.rows, expected.rows);
+        assert_eq!(table.rows.len(), 2);
+    }
+    Ok(())
+}
+
+#[test]
+fn an_msstats_channel_under_another_name_is_still_rejected() -> Result<(), Box<dyn Error>> {
+    let (_tempdir, root) = temp_root()?;
+    create_dir_all(&root)?;
+    let table = root.join("full.csv");
+    for (name, sheet, expected) in [
+        (
+            (|channel| PLEX[channel].to_owned()) as fn(usize) -> String,
+            ["TMT126", "TMT127N", "TMT127C", "TMT128C"],
+            "no feature has `tmt128c`",
+        ),
+        (
+            |channel| (channel + 1).to_string(),
+            ["TMT127N", "TMT127C", "TMT128N", "TMT128C"],
+            "no feature has `tmt128c`",
+        ),
+        (
+            |channel| format!("channel {channel}"),
+            PLEX,
+            "MSstats channel `channel 0` is not declared by the SDRF plex",
+        ),
+    ] {
+        write_msstats(&table, &[0, 1, 2, 3], name)?;
+        let error = quantify_msstats(&root, &table, &sheet)
+            .err()
+            .ok_or("the channels do not match")?
+            .to_string();
+        assert!(error.contains(expected), "{error}");
+    }
+    Ok(())
+}

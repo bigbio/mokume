@@ -16,7 +16,7 @@ use mokume_io::{
 
 use crate::accessions::register_id;
 use crate::aggregation::{AggregationMeasurement, RatioAggregation};
-use crate::qpx_stream::stream_listed_features;
+use crate::qpx_stream::stream_selected_qpx_features;
 use crate::state::CellKey;
 use crate::technical_replicates::ReplicatedSamples;
 use crate::{
@@ -90,9 +90,14 @@ pub fn run_features_to_sites(config: &FeatureToSitesConfig) -> Result<SitesSumma
     let ratio = RatioAggregation::from_options(&config.irs, &config.ratio, 0, &sdrf, &raw_sdrf)?;
     let mut join = SiteJoin::new(&sites, &sdrf, ratio);
     let memory = MemoryPlan::unlimited();
-    stream_listed_features(&config.parquet, Some(&sdrf), &memory, None, |feature| {
-        join.push(&feature)
-    })?;
+    stream_selected_qpx_features(
+        &config.parquet,
+        Some(&sdrf),
+        &memory,
+        None,
+        false,
+        |feature| join.push(&feature),
+    )?;
     if join.features > 0 && join.with_feature_id == 0 {
         return Err(invalid_input(format!(
             "QPX parquet `{}` has no feature_id readable as an integer; features2sites joins features to localizations on it",

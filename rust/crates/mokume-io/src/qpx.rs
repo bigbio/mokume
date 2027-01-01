@@ -1980,69 +1980,54 @@ mod tests {
         Ok(())
     }
 
+    /// The purity and the interference of one row with this column.
+    fn measures_of(
+        column: &str,
+        values: ArrayRef,
+    ) -> Result<(Option<f64>, Option<f64>), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("measures.parquet");
+        let batch = id_run_batch(None, labeled_intensities(&[("TMT126", 500.0)])?)?;
+        write_created_by(&path, &with_column(batch, column, values)?, "andes")?;
+        let mut reader = QpxParquetReader::open(&path, 8, None, false, false)?;
+        let batch = reader.next_raw_batch().ok_or("missing batch")??;
+        let measures = flatten_qpx_batch(&batch)?[0].measures;
+        Ok((measures.purity, measures.interference))
+    }
+
     #[test]
     fn a_measure_that_is_not_a_number_counts_as_missing() -> Result<(), Box<dyn std::error::Error>>
     {
-        let dir = tempfile::tempdir()?;
-        let path = dir.path().join("measures.parquet");
-        let values = |value| Arc::new(Float64Array::from(vec![value])) as ArrayRef;
-        let field = |name: &str, value| {
-            (
-                Arc::new(Field::new(name, DataType::Float64, true)),
-                values(value),
-            )
-        };
-        let fixed = |purity, first, second| {
-            Arc::new(StructArray::from(vec![
-                field("precursor_purity", purity),
-                field("reporter_interference", first),
-                field("interference", second),
-            ])) as ArrayRef
-        };
-        let nan = f64::NAN;
+        for value in [f64::NAN, f64::INFINITY] {
+            let purity = Arc::new(Float64Array::from(vec![value]));
+            assert_eq!(measures_of("parent_ion_fraction", purity)?, (None, None));
+        }
         let listed = list_scores(&[
-            ("precursor_purity", nan, true),
+            ("precursor_purity", f64::NAN, true),
             ("interference", 0.3, false),
         ]);
-        for (column, scores, purity, interference) in [
-            ("parent_ion_fraction", values(Some(nan)), None, None),
-            (
-                "parent_ion_fraction",
-                values(Some(f64::INFINITY)),
-                None,
-                None,
-            ),
-            ("additional_scores", listed, None, Some(0.3)),
-            (
-                "additional_scores",
-                fixed(Some(nan), None, Some(0.3)),
-                None,
-                Some(0.3),
-            ),
-            (
-                "additional_scores",
-                fixed(Some(0.8), Some(nan), Some(0.3)),
-                Some(0.8),
-                Some(0.3),
-            ),
-            (
-                "additional_scores",
-                fixed(Some(0.8), Some(0.2), Some(0.3)),
-                Some(0.8),
-                Some(0.2),
-            ),
+        assert_eq!(measures_of("additional_scores", listed)?, (None, Some(0.3)));
+        Ok(())
+    }
+
+    #[test]
+    fn a_fixed_score_layout_falls_back_to_the_next_name_of_a_measure()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let nan = Some(f64::NAN);
+        for (values, expected) in [
+            ([nan, None, Some(0.3)], (None, Some(0.3))),
+            ([Some(0.8), nan, Some(0.3)], (Some(0.8), Some(0.3))),
+            ([Some(0.8), Some(0.2), Some(0.3)], (Some(0.8), Some(0.2))),
         ] {
-            let batch = id_run_batch(None, labeled_intensities(&[("TMT126", 500.0)])?)?;
-            let batch = with_column(batch, column, scores)?;
-            write_created_by(&path, &batch, "andes")?;
-            let mut reader = QpxParquetReader::open(&path, 8, None, false, false)?;
-            let batch = reader.next_raw_batch().ok_or("missing batch")??;
-            let measures = flatten_qpx_batch(&batch)?[0].measures;
-            assert_eq!(
-                (measures.purity, measures.interference),
-                (purity, interference),
-                "{column}"
-            );
+            let names = ["precursor_purity", "reporter_interference", "interference"];
+            let fields = names.into_iter().zip(values).map(|(name, value)| {
+                (
+                    Arc::new(Field::new(name, DataType::Float64, true)),
+                    Arc::new(Float64Array::from(vec![value])) as ArrayRef,
+                )
+            });
+            let scores = Arc::new(StructArray::from(fields.collect::<Vec<_>>()));
+            assert_eq!(measures_of("additional_scores", scores)?, expected);
         }
         Ok(())
     }

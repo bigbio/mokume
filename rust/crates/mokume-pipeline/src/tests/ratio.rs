@@ -146,6 +146,8 @@ mod cases {
             replicate: None,
             // The channels of one PSM share its source row.
             row: u64::from(peptide),
+            run: RunId(0),
+            measures: ScanMeasures::default(),
         }
     }
 

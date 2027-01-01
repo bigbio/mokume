@@ -1,6 +1,7 @@
 mod feature;
 pub(crate) mod maxlfq;
-mod vref;
+pub(crate) mod vref;
+pub(crate) mod weights;
 use std::sync::Arc;
 
 use crate::peptide_normalization::push_peptide_max;
@@ -10,7 +11,7 @@ use crate::state::{CellKey, PeptideCellKey};
 use crate::technical_replicates::{ReplicateMaxima, TechnicalReplicate};
 use crate::{
     BTreeSet, HashMap, HashSet, PathBuf, PeptideId, PibaqFamilyRows, PibaqSharedMode, ProteinId,
-    QuantMethod, RunCellKey, RunNormalizationTransform, SampleId,
+    QuantMethod, RunCellKey, RunId, RunNormalizationTransform, SampleId, ScanMeasures,
 };
 pub(crate) use vref::VrefMedianAggregation;
 
@@ -374,4 +375,7 @@ pub(crate) struct AggregationMeasurement<'a> {
     pub(crate) replicate: Option<TechnicalReplicate>,
     /// Source row: the reporter channels of one PSM share it.
     pub(crate) row: u64,
+    /// Run of the source row; only vref-median reads it.
+    pub(crate) run: RunId,
+    pub(crate) measures: ScanMeasures,
 }

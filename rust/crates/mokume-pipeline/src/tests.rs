@@ -55,10 +55,10 @@ use mokume_core::{
     BatchCorrectionConfig, DifferentialExpressionConfig, DirectLfqConfig, FeatureToProteinsConfig,
     FilterConfig, ImputationConfig, InputConfig, IrsConfig, MaxLfqConfig, MokumeError,
     NormalizationConfig, OutputConfig, OutputFormat, PeptideId, PibaqConfig, PibaqFamilyRows,
-    PibaqSharedMode, ProteinId, QuantMethod, RatioConfig, RuntimeConfig, SampleId, SharedPeptides,
-    StringIdRegistry, TmtConfig, TransferredFeatures,
+    PibaqSharedMode, ProteinId, QuantMethod, RatioConfig, RunId, RuntimeConfig, SampleId,
+    SharedPeptides, StringIdRegistry, TmtConfig, TransferredFeatures,
 };
-use mokume_io::{QpxFeatureRecord, SdrfRawTable, SdrfTable};
+use mokume_io::{QpxFeatureRecord, ScanMeasures, SdrfRawTable, SdrfTable};
 use mokume_normalization::{RunCellKey, RunNormalizationTransform, SampleNormalizationMethod};
 use shared::{
     assert_close, base_config, batch_test_matrix, combat_on_log2, contextual_peptide_export,
@@ -512,3 +512,4 @@ mod sites;
 mod state;
 mod validation;
 mod vref;
+mod weights;

@@ -6,14 +6,17 @@
 //! channels it observes, so its absolute intensity cancels and only the
 //! relative profile across the channels remains; a sample with several
 //! channels in the row takes the mean of their centred values. A protein's
-//! value in a channel is the median of those centred values over the
-//! protein's rows that observe the channel. The protein's median row mean is added back so
-//! the output stays on an intensity scale.
+//! value in a channel is the weighted median of those centred values over the
+//! protein's rows that observe the channel, with the weights of [`RowWeights`].
+//! The protein's weighted median row mean is added back so the output stays on
+//! an intensity scale.
 
 use crate::aggregation::AggregationMeasurement;
+use crate::aggregation::weights::RowWeights;
 use crate::state::CellKey;
 use crate::{
-    HashMap, HashSet, PeptideId, ProteinId, Result, SampleId, invalid_input, median_finite,
+    HashMap, HashSet, PeptideId, ProteinId, Result, RunId, SampleId, ScanMeasures, invalid_input,
+    weighted_median,
 };
 
 /// Fewest observed samples a row needs; with one sample the centred value is
@@ -23,7 +26,7 @@ const MIN_ROW_SAMPLES: usize = 2;
 #[derive(Debug, Default)]
 pub(crate) struct VrefMedianAggregation {
     current: Option<FeatureRow>,
-    proteins: HashMap<ProteinId, ProteinRatios>,
+    proteins: HashMap<ProteinId, ProteinRows>,
     /// Canonical peptides of the rows centred for each cell.
     peptides: HashMap<CellKey, HashSet<PeptideId>>,
     rows_seen: usize,
@@ -33,6 +36,8 @@ pub(crate) struct VrefMedianAggregation {
 #[derive(Debug)]
 struct FeatureRow {
     row: u64,
+    run: RunId,
+    measures: ScanMeasures,
     protein: ProteinId,
     canonical: PeptideId,
     /// Per sample: summed log2 intensity and number of channels.
@@ -55,10 +60,68 @@ impl FeatureRow {
     }
 }
 
+/// The centred rows of one protein; the samples and values of all rows lie end
+/// to end.
 #[derive(Debug, Default)]
-struct ProteinRatios {
-    centred: HashMap<SampleId, Vec<f64>>,
-    row_means: Vec<f64>,
+pub(crate) struct ProteinRows {
+    rows: Vec<RowEnd>,
+    samples: Vec<SampleId>,
+    centred: Vec<f64>,
+}
+
+#[derive(Debug)]
+struct RowEnd {
+    end: usize,
+    run: RunId,
+    measures: ScanMeasures,
+    mean: f64,
+}
+
+pub(crate) struct CentredRow<'a> {
+    pub(crate) run: RunId,
+    pub(crate) measures: ScanMeasures,
+    /// Mean log2 intensity of the row's channels.
+    mean: f64,
+    pub(crate) samples: &'a [SampleId],
+    pub(crate) centred: &'a [f64],
+}
+
+impl ProteinRows {
+    /// Add a row with its mean log2 intensity and the centred value of each
+    /// sample it observes.
+    pub(crate) fn push(
+        &mut self,
+        run: RunId,
+        measures: ScanMeasures,
+        mean: f64,
+        channels: impl IntoIterator<Item = (SampleId, f64)>,
+    ) {
+        for (sample, centred) in channels {
+            self.samples.push(sample);
+            self.centred.push(centred);
+        }
+        self.rows.push(RowEnd {
+            end: self.samples.len(),
+            run,
+            measures,
+            mean,
+        });
+    }
+
+    pub(crate) fn iter(&self) -> impl Iterator<Item = CentredRow<'_>> {
+        let mut start = 0;
+        self.rows.iter().map(move |row| {
+            let channels = start..row.end;
+            start = row.end;
+            CentredRow {
+                run: row.run,
+                measures: row.measures,
+                mean: row.mean,
+                samples: &self.samples[channels.clone()],
+                centred: &self.centred[channels],
+            }
+        })
+    }
 }
 
 impl VrefMedianAggregation {
@@ -79,6 +142,8 @@ impl VrefMedianAggregation {
         self.close_row();
         let mut row = FeatureRow {
             row: measurement.row,
+            run: measurement.run,
+            measures: measurement.measures,
             protein: measurement.protein,
             canonical: measurement.canonical,
             samples: Vec::new(),
@@ -99,13 +164,15 @@ impl VrefMedianAggregation {
         }
         // Every channel enters the row mean.
         let mean = row.sum / f64::from(row.channels);
-        let ratios = self.proteins.entry(row.protein).or_default();
-        for (sample, sum, count) in row.samples {
-            ratios
-                .centred
-                .entry(sample)
-                .or_default()
-                .push(sum / f64::from(count) - mean);
+        self.proteins.entry(row.protein).or_default().push(
+            row.run,
+            row.measures,
+            mean,
+            row.samples
+                .iter()
+                .map(|(sample, sum, count)| (*sample, sum / f64::from(*count) - mean)),
+        );
+        for (sample, ..) in row.samples {
             self.peptides
                 .entry(CellKey {
                     protein: row.protein,
@@ -114,7 +181,6 @@ impl VrefMedianAggregation {
                 .or_default()
                 .insert(row.canonical);
         }
-        ratios.row_means.push(mean);
     }
 
     /// The canonical peptides each cell's value comes from. Rows with one
@@ -126,7 +192,7 @@ impl VrefMedianAggregation {
     }
 
     /// Protein values for the cells in `allowed_cells`: 2 to the power of the
-    /// median centred value plus the protein's median row mean.
+    /// weighted median centred value plus that of the protein's row means.
     pub(crate) fn finalize(
         mut self,
         allowed_cells: &HashSet<CellKey>,
@@ -138,17 +204,30 @@ impl VrefMedianAggregation {
                  two or more samples per row); no such row was found",
             ));
         }
+        let mut proteins = self.proteins.into_iter().collect::<Vec<_>>();
+        proteins.sort_unstable_by_key(|(protein, _)| *protein);
+        let weights = RowWeights::learn(&proteins);
         let mut values = HashMap::new();
-        for (protein, mut ratios) in self.proteins {
-            let Some(scale) = median_finite(&mut ratios.row_means) else {
+        let mut scratch = Vec::new();
+        for (protein, rows) in proteins {
+            let mut means = Vec::with_capacity(rows.rows.len());
+            let mut ratios = HashMap::<SampleId, Vec<(f64, f64)>>::new();
+            for row in rows.iter() {
+                let weight = weights.weight(row.measures);
+                means.push((row.mean, weight));
+                for (sample, centred) in row.samples.iter().zip(row.centred) {
+                    ratios.entry(*sample).or_default().push((*centred, weight));
+                }
+            }
+            let Some(scale) = weighted_median(&mut means, &mut scratch) else {
                 continue;
             };
-            for (sample, mut centred) in ratios.centred {
+            for (sample, mut centred) in ratios {
                 let cell = CellKey { protein, sample };
                 if !allowed_cells.contains(&cell) {
                     continue;
                 }
-                if let Some(ratio) = median_finite(&mut centred) {
+                if let Some(ratio) = weighted_median(&mut centred, &mut scratch) {
                     values.insert(cell, (ratio + scale).exp2());
                 }
             }

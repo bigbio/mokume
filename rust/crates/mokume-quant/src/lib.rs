@@ -11,7 +11,7 @@ pub use directlfq_aligned::{
 };
 pub use maxlfq::{
     DEFAULT_MAXLFQ_MIN_RATIO_COUNT, MaxLfqResult, max_lfq, max_lfq_with_samples, solve_max_lfq,
-    solve_max_lfq_with_stabilization,
+    solve_max_lfq_with_stabilization, weighted_median,
 };
 pub use precision::{ProfileResiduals, cell_precisions, profile_residuals};
 

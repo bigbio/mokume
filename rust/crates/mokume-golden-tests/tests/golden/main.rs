@@ -8,9 +8,11 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use arrow::array::{
-    ArrayRef, BooleanArray, BooleanBuilder, Float32Builder, Float64Array, Float64Builder,
-    Int16Array, Int32Builder, ListBuilder, StringArray, StringBuilder, StructBuilder,
+    Array, ArrayRef, BooleanArray, BooleanBuilder, Float32Builder, Float64Array, Float64Builder,
+    Int16Array, Int32Builder, ListArray, ListBuilder, StringArray, StringBuilder, StructArray,
+    StructBuilder,
 };
+use arrow::buffer::OffsetBuffer;
 use arrow::datatypes::{DataType, Field, Fields, Schema};
 use arrow::record_batch::RecordBatch;
 use mokume_core::{

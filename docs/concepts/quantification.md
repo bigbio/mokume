@@ -456,9 +456,10 @@ design is not used. Only PSMs that observe every channel of their plex enter
 the fit: a PSM that misses a channel shares its signal among the others, which
 would read as a deviation. The log reports both coefficients, and warns when
 they have not settled after 30 rounds. A measure that does not follow the
-deviations gets a coefficient near 0. A PSM without a measure takes the median
-of the PSMs that have it. Files without either measure give the unweighted
-median. The other methods do not use these weights.
+deviations gets a coefficient near 0. A PSM without a measure, or with one that
+is not a number, takes the median of the PSMs that have it. Files without
+either measure give the unweighted median. The other methods do not use these
+weights.
 
 Plexes: PSMs are aligned through the samples they have in common, so the values
 of a protein in two plexes without a common sample are not brought to one scale.

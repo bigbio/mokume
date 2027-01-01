@@ -543,8 +543,8 @@ impl<'a> QpxBatchColumns<'a> {
 
     fn measures(&self, row: usize) -> Result<ScanMeasures> {
         Ok(ScanMeasures {
-            purity: measure_value(self.purity, row)?,
-            interference: measure_value(self.interference, row)?,
+            purity: measure_value(self.purity.as_ref(), row)?,
+            interference: measure_value(self.interference.as_ref(), row)?,
         })
     }
 }
@@ -785,43 +785,61 @@ fn requested_score_column<'a>(
     Ok(Some(ScoreColumn::List(column)))
 }
 
-/// The column of a scan measure in a batch and the names its value goes by
-/// there: all score names in a score list, else the one found.
-#[derive(Clone, Copy)]
-struct MeasureColumn<'a> {
-    values: ScoreColumn<'a>,
-    names: &'static [&'static str],
+/// Where a batch holds a scan measure, in the order in which its names count.
+enum MeasureColumn<'a> {
+    /// A score list and the names of the measure in it.
+    List(&'a dyn Array, &'static [&'static str]),
+    /// The columns of the measure and the struct that holds them.
+    Scalar(Vec<&'a dyn Array>, Option<&'a StructArray>),
 }
 
 fn measure_column<'a>(batch: &'a RecordBatch, measure: &Measure) -> Option<MeasureColumn<'a>> {
     if let Some(column) = optional_column_by_names(batch, measure.columns) {
-        return Some(MeasureColumn {
-            values: ScoreColumn::Scalar(column, true, None),
-            names: measure.columns,
-        });
+        return Some(MeasureColumn::Scalar(vec![column], None));
     }
     let column = optional_column_by_names(batch, SCORE_COLUMNS)?;
     let Some(values) = column.as_any().downcast_ref::<StructArray>() else {
-        return Some(MeasureColumn {
-            values: ScoreColumn::List(column),
-            names: measure.scores,
-        });
+        return Some(MeasureColumn::List(column, measure.scores));
     };
-    measure.scores.iter().find_map(|name| {
-        values.column_by_name(name).map(|field| MeasureColumn {
-            values: ScoreColumn::Scalar(field.as_ref(), false, Some(values)),
-            names: std::slice::from_ref(name),
-        })
-    })
+    let fields = measure
+        .scores
+        .iter()
+        .filter_map(|name| values.column_by_name(name))
+        .map(|field| field.as_ref());
+    Some(MeasureColumn::Scalar(fields.collect(), Some(values)))
 }
 
-fn measure_value(column: Option<MeasureColumn<'_>>, row: usize) -> Result<Option<f64>> {
-    let Some(column) = column else {
-        return Ok(None);
+/// The first finite value under the names of the measure. A row without one, or
+/// with a NaN, has no measure: unlike a score to filter by, it is optional.
+fn measure_value(column: Option<&MeasureColumn<'_>>, row: usize) -> Result<Option<f64>> {
+    let finite = |values: &dyn Array, index: usize| {
+        optional_f64_value(values, index, "scan measure")
+            .map(|value| value.filter(|value| value.is_finite()))
     };
-    for name in column.names {
-        if let Some(score) = selected_score_value(Some(column.values), Some(name), row)? {
-            return Ok(Some(score.value));
+    match column {
+        None => {}
+        Some(MeasureColumn::Scalar(fields, parent)) => {
+            if parent.is_some_and(|parent| parent.is_null(row)) {
+                return Ok(None);
+            }
+            for field in fields {
+                if let Some(value) = finite(*field, row)? {
+                    return Ok(Some(value));
+                }
+            }
+        }
+        Some(MeasureColumn::List(scores, names)) => {
+            let Some(scores) = list_row_values(*scores, row, "additional_scores")? else {
+                return Ok(None);
+            };
+            let scores = downcast_array::<StructArray>(scores.as_ref(), "additional_scores")?;
+            for name in *names {
+                if let Some((values, index)) = named_score(scores, name)?
+                    && let Some(value) = finite(values, index)?
+                {
+                    return Ok(Some(value));
+                }
+            }
         }
     }
     Ok(None)
@@ -925,14 +943,10 @@ fn named_score_value(array: &dyn Array, row: usize, name: &str) -> Result<Option
         return Ok(None);
     };
     let scores = downcast_array::<StructArray>(values.as_ref(), "additional_scores")?;
-    let names = struct_column_by_names(scores, &["score_name"])
-        .ok_or_else(|| invalid_input("missing `additional_scores.score_name` field"))?;
-    let values = struct_column_by_names(scores, &["score_value"])
-        .ok_or_else(|| invalid_input("missing `additional_scores.score_value` field"))?;
     let directions = struct_column_by_names(scores, &["higher_better"])
         .ok_or_else(|| invalid_input("missing `additional_scores.higher_better` field"))?;
 
-    let Some(index) = named_score_index(names, scores.len(), name)? else {
+    let Some((values, index)) = named_score(scores, name)? else {
         return Ok(None);
     };
     let value = required_score_value(values, index, name, row)?;
@@ -941,6 +955,15 @@ fn named_score_value(array: &dyn Array, row: usize, name: &str) -> Result<Option
         value,
         higher_better,
     }))
+}
+
+/// The values of a row's score list and the index of `name` in them.
+fn named_score<'a>(scores: &'a StructArray, name: &str) -> Result<Option<(&'a dyn Array, usize)>> {
+    let names = struct_column_by_names(scores, &["score_name"])
+        .ok_or_else(|| invalid_input("missing `additional_scores.score_name` field"))?;
+    let values = struct_column_by_names(scores, &["score_value"])
+        .ok_or_else(|| invalid_input("missing `additional_scores.score_value` field"))?;
+    Ok(named_score_index(names, scores.len(), name)?.map(|index| (values, index)))
 }
 
 fn named_score_index(names: &dyn Array, len: usize, name: &str) -> Result<Option<usize>> {
@@ -1952,6 +1975,73 @@ mod tests {
             assert_eq!(
                 records[0].selected_score.map(|score| score.value),
                 name.map(|_| 0.75)
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_measure_that_is_not_a_number_counts_as_missing() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("measures.parquet");
+        let values = |value| Arc::new(Float64Array::from(vec![value])) as ArrayRef;
+        let field = |name: &str, value| {
+            (
+                Arc::new(Field::new(name, DataType::Float64, true)),
+                values(value),
+            )
+        };
+        let fixed = |purity, first, second| {
+            Arc::new(StructArray::from(vec![
+                field("precursor_purity", purity),
+                field("reporter_interference", first),
+                field("interference", second),
+            ])) as ArrayRef
+        };
+        let nan = f64::NAN;
+        let listed = list_scores(&[
+            ("precursor_purity", nan, true),
+            ("interference", 0.3, false),
+        ]);
+        for (column, scores, purity, interference) in [
+            ("parent_ion_fraction", values(Some(nan)), None, None),
+            (
+                "parent_ion_fraction",
+                values(Some(f64::INFINITY)),
+                None,
+                None,
+            ),
+            ("additional_scores", listed, None, Some(0.3)),
+            (
+                "additional_scores",
+                fixed(Some(nan), None, Some(0.3)),
+                None,
+                Some(0.3),
+            ),
+            (
+                "additional_scores",
+                fixed(Some(0.8), Some(nan), Some(0.3)),
+                Some(0.8),
+                Some(0.3),
+            ),
+            (
+                "additional_scores",
+                fixed(Some(0.8), Some(0.2), Some(0.3)),
+                Some(0.8),
+                Some(0.2),
+            ),
+        ] {
+            let batch = id_run_batch(None, labeled_intensities(&[("TMT126", 500.0)])?)?;
+            let batch = with_column(batch, column, scores)?;
+            write_created_by(&path, &batch, "andes")?;
+            let mut reader = QpxParquetReader::open(&path, 8, None, false, false)?;
+            let batch = reader.next_raw_batch().ok_or("missing batch")??;
+            let measures = flatten_qpx_batch(&batch)?[0].measures;
+            assert_eq!(
+                (measures.purity, measures.interference),
+                (purity, interference),
+                "{column}"
             );
         }
         Ok(())

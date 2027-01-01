@@ -115,15 +115,16 @@ fn infer_isobaric_channels(
     schemes: &[&'static [&'static str]],
 ) -> Result<&'static [&'static str]> {
     let candidates = compatible_schemes(labels, schemes);
+    let positions = numeric_positions(observed_channels);
+    let last = positions.last().copied().unwrap_or_default();
     if let Some(exact) = candidates
         .iter()
         .copied()
-        .find(|scheme| scheme.len() == labels.len())
+        .find(|scheme| scheme.len() == labels.len() && last <= scheme.len())
     {
         return Ok(exact);
     }
 
-    let positions = numeric_positions(observed_channels);
     let holding = |listed: bool| {
         candidates
             .iter()

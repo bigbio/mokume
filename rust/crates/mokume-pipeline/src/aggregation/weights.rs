@@ -3,13 +3,15 @@
 //! Peptides isolated together with the identified one add the mean channel
 //! profile of their plex to its reporter ions, which pulls the ratios of the row
 //! towards 1. The added share E of a row is modelled as a non-negative
-//! combination of the measures that the search engine reports for its isolation
-//! window, `E = a * interference + c * (1 - purity)`, and the row weighs
-//! `(1 - E)^2`.
+//! combination of the measures that the search engine reports for it,
+//! `E = a * interference + c * (1 - purity) + u * unexplained`, and the row
+//! weighs `(1 - E)^2`. How much of an MS2 scan a peptide explains depends on the
+//! instrument, so `unexplained` is 1 minus the percentile rank of the row's
+//! explained ion current among the rows of its run.
 //!
 //! The rows of one protein in one plex should show one profile, so what a row
 //! deviates from the weighted mean of the protein's other rows, towards the plex
-//! mean, tells how much of it is added: `a` and `c` are the least squares fit of
+//! mean, tells how much of it is added: the coefficients are the least squares fit of
 //! that deviation over all proteins, repeated with the weights it gives until it
 //! settles. Only rows that observe every sample of their plex take part: a row
 //! that misses one shares its signal among the others, which would read as a
@@ -18,7 +20,7 @@
 use crate::aggregation::vref::{CentredRow, ProteinRows};
 use crate::{
     BTreeMap, BTreeSet, HashMap, IntoParallelRefIterator, ParallelIterator, ProteinId, RunId,
-    SampleId, ScanMeasures, info, median_finite, warn,
+    SampleId, info, median_finite, warn,
 };
 
 /// Largest added share, so that every row keeps some weight.
@@ -27,15 +29,23 @@ const MAX_SHARE: f64 = 0.95;
 const MIN_REFERENCE_WEIGHT: f64 = 1e-3;
 const MAX_ROUNDS: usize = 30;
 const TOLERANCE: f64 = 1e-4;
+/// Part of a term's squares that must be variation the other terms leave.
+const SINGULAR: f64 = 1e-12;
 
-/// Interference and impurity (1 - purity) of a row, or their coefficients.
-type Terms = [f64; 2];
+const TERMS: usize = 3;
+
+/// Interference, impurity (1 - purity) and unexplained rank of a row, or their
+/// coefficients.
+type Terms = [f64; TERMS];
 
 #[derive(Debug)]
 pub(crate) struct RowWeights {
     pub(crate) coefficients: Terms,
-    /// Taken by a row without a measure: the median of the rows that have it.
-    typical: Terms,
+    /// Taken by a row without interference or purity: the median of the rows
+    /// that have it.
+    typical: [f64; 2],
+    /// Explained ion currents of each run, sorted.
+    explained: HashMap<RunId, Vec<f64>>,
 }
 
 impl RowWeights {
@@ -43,7 +53,7 @@ impl RowWeights {
     /// every row weighs 1.
     pub(crate) fn learn(proteins: &[(ProteinId, ProteinRows)]) -> Self {
         let mut weights = Self::start(proteins);
-        if weights.coefficients == [0.0, 0.0] {
+        if weights.coefficients == Terms::default() {
             return weights;
         }
         let plexes = Plexes::new(proteins);
@@ -64,13 +74,13 @@ impl RowWeights {
             weights.coefficients = next;
             settled
         });
-        let [interference, impurity] = weights.coefficients;
-        let message = "vref-median weighs a PSM by (1 - share)^2, share = interference and impurity (1 - precursor purity) times these learned coefficients";
+        let [interference, impurity, unexplained] = weights.coefficients;
+        let message = "vref-median weighs a PSM by (1 - share)^2, share = interference, impurity (1 - precursor purity) and unexplained rank of the MS2 signal times these learned coefficients";
         match rounds {
-            Some(rounds) => info!(interference, impurity, rounds, "{message}"),
+            Some(rounds) => info!(interference, impurity, unexplained, rounds, "{message}"),
             None => warn!(
                 interference,
-                impurity, "{message}, which still changed after {MAX_ROUNDS} rounds"
+                impurity, unexplained, "{message}, which still changed after {MAX_ROUNDS} rounds"
             ),
         }
         weights
@@ -81,36 +91,57 @@ impl RowWeights {
     /// median of the rows that have it.
     fn start(proteins: &[(ProteinId, ProteinRows)]) -> Self {
         let rows = || proteins.iter().flat_map(|(_, rows)| rows.iter());
-        let mut measured: [Vec<f64>; 2] = [
-            rows().filter_map(|row| row.measures.interference).collect(),
-            rows()
-                .filter_map(|row| row.measures.purity.map(impurity))
-                .collect(),
-        ];
-        let part = if measured.iter().all(|values| !values.is_empty()) {
-            0.5
-        } else {
-            1.0
-        };
+        let mut interference: Vec<f64> =
+            rows().filter_map(|row| row.measures.interference).collect();
+        let mut impure: Vec<f64> = rows()
+            .filter_map(|row| row.measures.purity.map(impurity))
+            .collect();
+        let mut explained = HashMap::<RunId, Vec<f64>>::new();
+        for row in rows() {
+            if let Some(value) = row.measures.explained {
+                explained.entry(row.run).or_default().push(value);
+            }
+        }
+        for values in explained.values_mut() {
+            values.sort_unstable_by(f64::total_cmp);
+        }
+        let measured = [
+            interference.is_empty(),
+            impure.is_empty(),
+            explained.is_empty(),
+        ]
+        .map(|missing| if missing { 0.0 } else { 1.0 });
+        let parts = measured.iter().sum::<f64>().max(1.0);
         Self {
-            coefficients: measured
-                .each_ref()
-                .map(|values| if values.is_empty() { 0.0 } else { part }),
-            typical: measured
-                .each_mut()
+            coefficients: measured.map(|part| part / parts),
+            typical: [&mut interference, &mut impure]
                 .map(|values| median_finite(values).unwrap_or(0.0)),
+            explained,
         }
     }
 
-    pub(crate) fn weight(&self, measures: ScanMeasures) -> f64 {
-        weight_of(&self.terms(measures), &self.coefficients)
+    pub(crate) fn weight(&self, row: &CentredRow<'_>) -> f64 {
+        weight_of(&self.terms(row), &self.coefficients)
     }
 
-    fn terms(&self, measures: ScanMeasures) -> Terms {
+    fn terms(&self, row: &CentredRow<'_>) -> Terms {
+        let measures = row.measures;
         [
             measures.interference.unwrap_or(self.typical[0]),
             measures.purity.map_or(self.typical[1], impurity),
+            self.unexplained(row.run, measures.explained),
         ]
+    }
+
+    /// 1 minus the percentile rank of `value` in its run; equal values share the
+    /// middle of their ranks, and a row without a value takes the middle one.
+    fn unexplained(&self, run: RunId, value: Option<f64>) -> f64 {
+        let (Some(run), Some(value)) = (self.explained.get(&run), value) else {
+            return 0.5;
+        };
+        let below = run.partition_point(|other| *other < value);
+        let up_to = run.partition_point(|other| *other <= value);
+        1.0 - (below + up_to) as f64 / (2 * run.len()) as f64
     }
 
     fn fit(&self, rows: &ProteinRows, plexes: &Plexes) -> LeastSquares {
@@ -120,7 +151,7 @@ impl RowWeights {
             let Some(shares) = plexes.profile(plex, &row) else {
                 continue;
             };
-            let terms = self.terms(row.measures);
+            let terms = self.terms(&row);
             by_plex.entry(plex).or_default().push(Profile {
                 weight: weight_of(&terms, &self.coefficients),
                 terms,
@@ -135,12 +166,16 @@ impl RowWeights {
     }
 }
 
+fn dot(left: &Terms, right: &Terms) -> f64 {
+    left.iter().zip(right).map(|(a, b)| a * b).sum()
+}
+
 fn impurity(purity: f64) -> f64 {
     (1.0 - purity).clamp(0.0, 1.0)
 }
 
 fn share_of(terms: &Terms, coefficients: &Terms) -> f64 {
-    (terms[0] * coefficients[0] + terms[1] * coefficients[1]).clamp(0.0, MAX_SHARE)
+    dot(terms, coefficients).clamp(0.0, MAX_SHARE)
 }
 
 fn weight_of(terms: &Terms, coefficients: &Terms) -> f64 {
@@ -224,12 +259,13 @@ fn add_scaled(sums: &mut [f64], values: &[f64], scale: f64) {
     }
 }
 
-/// Normal equations of the deviations on the two terms.
+/// Normal equations of the deviations on the terms.
 #[derive(Debug, Default, Clone, Copy)]
 struct LeastSquares {
-    squares: Terms,
-    cross: f64,
+    squares: [Terms; TERMS],
     right: Terms,
+    /// Squares of the terms themselves, against which their variation is measured.
+    scale: Terms,
 }
 
 impl LeastSquares {
@@ -253,7 +289,8 @@ impl LeastSquares {
                 continue;
             }
             let reference = |sum: f64, value: f64| (sum - profile.weight * value) / others;
-            let reference_terms = [0, 1].map(|term| reference(terms[term], profile.terms[term]));
+            let reference_terms: Terms =
+                std::array::from_fn(|term| reference(terms[term], profile.terms[term]));
             let own = 1.0 - share_of(&reference_terms, coefficients);
             let mut pull = 0.0;
             let mut deviation = 0.0;
@@ -264,48 +301,65 @@ impl LeastSquares {
                 deviation += towards_mean * (share - expected);
             }
             let confidence = others / (others + 1.0);
-            let excess = [0, 1].map(|term| profile.terms[term] - reference_terms[term]);
-            for term in [0, 1] {
-                self.squares[term] += confidence * pull * excess[term] * excess[term];
-                self.right[term] += confidence * deviation * excess[term];
+            let excess: Terms =
+                std::array::from_fn(|term| profile.terms[term] - reference_terms[term]);
+            for (squares, own) in self.squares.iter_mut().zip(excess) {
+                add_scaled(squares, &excess, confidence * pull * own);
             }
-            self.cross += confidence * pull * excess[0] * excess[1];
+            add_scaled(&mut self.right, &excess, confidence * deviation);
+            let squares = profile.terms.map(|term| term * term);
+            add_scaled(&mut self.scale, &squares, confidence * pull);
         }
     }
 
-    fn add(self, other: &Self) -> Self {
-        Self {
-            squares: [0, 1].map(|term| self.squares[term] + other.squares[term]),
-            cross: self.cross + other.cross,
-            right: [0, 1].map(|term| self.right[term] + other.right[term]),
+    fn add(mut self, other: &Self) -> Self {
+        for (squares, others) in self.squares.iter_mut().zip(&other.squares) {
+            add_scaled(squares, others, 1.0);
         }
+        add_scaled(&mut self.right, &other.right, 1.0);
+        add_scaled(&mut self.scale, &other.scale, 1.0);
+        self
     }
 
-    /// The non-negative coefficients with the least squared error: those of
-    /// both terms, or of the one term that explains more on its own.
+    /// The non-negative coefficients with the least squared error: of the subsets
+    /// of terms whose own solution is non-negative, the one that explains the most.
     fn solve(&self) -> Terms {
-        let [first, second] = self.squares;
-        let determinant = first * second - self.cross * self.cross;
-        if determinant > f64::EPSILON * first * second {
-            let both = [
-                (self.right[0] * second - self.right[1] * self.cross) / determinant,
-                (self.right[1] * first - self.right[0] * self.cross) / determinant,
-            ];
-            if both.iter().all(|coefficient| *coefficient >= 0.0) {
-                return both;
+        let mut best = (0.0, Terms::default());
+        for subset in 1..1_usize << TERMS {
+            let members = (0..TERMS)
+                .filter(|term| subset >> term & 1 == 1)
+                .collect::<Vec<_>>();
+            let Some(coefficients) = self.solve_for(&members) else {
+                continue;
+            };
+            let explained = dot(&coefficients, &self.right);
+            if coefficients.iter().all(|value| *value >= 0.0) && explained > best.0 {
+                best = (explained, coefficients);
             }
         }
-        let alone = [0, 1].map(|term| {
-            if self.squares[term] > 0.0 {
-                (self.right[term] / self.squares[term]).max(0.0)
-            } else {
-                0.0
+        best.1
+    }
+
+    /// The coefficients of `members` alone; none when one of them does not vary
+    /// or they do not vary independently.
+    fn solve_for(&self, members: &[usize]) -> Option<Terms> {
+        let mut squares = self.squares;
+        let mut right = self.right;
+        for (index, &pivot) in members.iter().enumerate() {
+            let own = squares[pivot];
+            if own[pivot] <= SINGULAR * self.scale[pivot] {
+                return None;
             }
-        });
-        if alone[0] * self.right[0] >= alone[1] * self.right[1] {
-            [alone[0], 0.0]
-        } else {
-            [0.0, alone[1]]
+            for &term in &members[index + 1..] {
+                let factor = squares[term][pivot] / own[pivot];
+                add_scaled(&mut squares[term], &own, -factor);
+                right[term] -= factor * right[pivot];
+            }
         }
+        let mut solution = Terms::default();
+        for &term in members.iter().rev() {
+            solution[term] = (right[term] - dot(&squares[term], &solution)) / squares[term][term];
+        }
+        Some(solution)
     }
 }

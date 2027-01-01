@@ -37,6 +37,12 @@ const INTERFERENCE: Measure = Measure {
     columns: &[],
     scores: &["reporter_interference", "interference"],
 };
+/// The share of the MS2 signal on the fragments of the identified peptide,
+/// which only andes writes.
+const EXPLAINED: Measure = Measure {
+    columns: &[],
+    scores: &["explained_ion_current"],
+};
 
 // Column-name candidates in priority order. The reader decodes exactly these
 // columns, so a QPX file's other (often large nested) columns are skipped.
@@ -106,13 +112,15 @@ pub struct QpxFeatureRecord {
     pub row_start: bool,
 }
 
-/// What andes measures about the isolation window of a reporter scan.
+/// What andes measures about the scan of a PSM.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct ScanMeasures {
     /// Share of the MS1 signal in the window that belongs to the precursor.
     pub purity: Option<f64>,
     /// Modelled share of the reporter signal that co-isolated peptides add.
     pub interference: Option<f64>,
+    /// Share of the MS2 signal on the fragments of the identified peptide.
+    pub explained: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -383,7 +391,11 @@ fn measure_projection(builder: &ParquetRecordBatchReaderBuilder<File>) -> Vec<us
         .filter(|(_, column)| match column.path().parts() {
             [name] => PURITY.columns.contains(&name.as_str()),
             [root, field, ..] if root == "additional_scores" => {
-                listed || structured && (named(&PURITY, field) || named(&INTERFERENCE, field))
+                listed
+                    || structured
+                        && [PURITY, INTERFERENCE, EXPLAINED]
+                            .iter()
+                            .any(|measure| named(measure, field))
             }
             _ => false,
         })
@@ -489,6 +501,7 @@ struct QpxBatchColumns<'a> {
     additional_scores: Option<ScoreColumn<'a>>,
     purity: Option<MeasureColumn<'a>>,
     interference: Option<MeasureColumn<'a>>,
+    explained: Option<MeasureColumn<'a>>,
     modifications: Option<&'a dyn Array>,
     imputed_labels: Option<&'a dyn Array>,
     identification_type: Option<&'a dyn Array>,
@@ -514,6 +527,7 @@ impl<'a> QpxBatchColumns<'a> {
             additional_scores: requested_score_column(batch, score_name)?,
             purity: measure_column(batch, &PURITY),
             interference: measure_column(batch, &INTERFERENCE),
+            explained: measure_column(batch, &EXPLAINED),
             id_run_file_name: optional_column_by_names(batch, ID_RUN_COLUMNS),
             modifications: optional_column_by_names(batch, &["modifications"]),
             imputed_labels: optional_column_by_names(batch, &["imputed_labels"]),
@@ -545,6 +559,7 @@ impl<'a> QpxBatchColumns<'a> {
         Ok(ScanMeasures {
             purity: measure_value(self.purity.as_ref(), row)?,
             interference: measure_value(self.interference.as_ref(), row)?,
+            explained: measure_value(self.explained.as_ref(), row)?,
         })
     }
 }
@@ -1861,16 +1876,18 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("measures.parquet");
         let channels = [("TMT126", 500.0), ("TMT127N", 700.0)];
-        for (creator, interference_name, purity, interference) in [
-            ("andes", "interference", Some(0.4), Some(0.3)),
-            ("andes", "reporter_interference", Some(0.4), Some(0.3)),
-            ("andes", "interference", Some(0.4), None),
-            ("andes", "interference", None, None),
-            ("another", "reporter_interference", Some(0.4), Some(0.3)),
+        let qpx = "reporter_interference";
+        for (creator, interference_name, purity, interference, explained) in [
+            ("andes", "interference", Some(0.4), Some(0.3), Some(0.2)),
+            ("andes", qpx, Some(0.4), Some(0.3), Some(0.2)),
+            ("andes", "interference", Some(0.4), None, Some(0.2)),
+            ("andes", "interference", None, None, None),
+            ("another", qpx, Some(0.4), Some(0.3), Some(0.2)),
         ] {
             let mut scores = vec![("psm_q_value", 0.004, false)];
             scores.extend(purity.map(|value| ("precursor_purity", value, true)));
             scores.extend(interference.map(|value| (interference_name, value, false)));
+            scores.extend(explained.map(|value| ("explained_ion_current", value, true)));
             let batch = id_run_batch(None, labeled_intensities(&channels)?)?;
             let batch = with_column(batch, "additional_scores", list_scores(&scores))?;
             write_created_by(&path, &batch, creator)?;
@@ -1883,6 +1900,7 @@ mod tests {
             let expected = ScanMeasures {
                 purity: purity.filter(|_| read),
                 interference: interference.filter(|_| read),
+                explained: explained.filter(|_| read),
             };
             assert_eq!(
                 records
@@ -1924,7 +1942,8 @@ mod tests {
                 flatten_qpx_batch(&batch)?[0].measures,
                 ScanMeasures {
                     purity,
-                    interference
+                    interference,
+                    explained: None,
                 },
                 "{creator} {purity:?}"
             );
@@ -1949,6 +1968,7 @@ mod tests {
             score("precursor_purity", Some(0.4)),
             score("reporter_interference", Some(0.3)),
             score("interference", Some(0.2)),
+            score("explained_ion_current", Some(0.6)),
             score("other", Some(0.5)),
         ]);
         let batch = id_run_batch(None, labeled_intensities(&[("TMT126", 500.0)])?)?;
@@ -1956,7 +1976,7 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("struct.parquet");
         write_scores(&path, &[batch], true)?;
-        for (name, leaves) in [(None, 3), (Some("quality"), 4)] {
+        for (name, leaves) in [(None, 4), (Some("quality"), 5)] {
             let mut reader = QpxParquetReader::open(&path, 8, name, false, false)?;
             let batch = reader.next_raw_batch().ok_or("missing batch")??;
             let projected = batch
@@ -1970,6 +1990,7 @@ mod tests {
                 ScanMeasures {
                     purity: Some(0.4),
                     interference: Some(0.3),
+                    explained: Some(0.6),
                 }
             );
             assert_eq!(

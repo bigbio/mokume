@@ -436,30 +436,46 @@ wmedian: weighted median; without scan measures (below) all PSMs weigh the same
 
 PSM weights: peptides isolated together with the identified one add the mean
 channel profile of their plex to its reporter ions, which pulls its ratios
-towards 1. Two measures of a PSM's isolation window tell how much: its purity,
-the share of the MS1 signal in the window that belongs to the precursor (the
-QPX feature column `parent_ion_fraction`; `precursor_purity` in a file of
-andes), and its interference, the share of the reporter signal that
-co-isolated peptides add (the QPX score `reporter_interference`; `interference`
-in a file of andes). No PSM is left out for them. mokume learns how much each
-measure tells in the data at hand and weighs every PSM by it:
+towards 1. Three measures of a PSM tell how much: its purity, the share of the
+MS1 signal in the isolation window that belongs to the precursor (the QPX
+feature column `parent_ion_fraction`; `precursor_purity` in a file of andes);
+its interference, the share that co-isolated peptides add, modelled on the
+reporter signal of MS2 scans and, in files that have it for MS3 scans, measured
+on the fragments isolated for them (the QPX score `reporter_interference`;
+`interference` in a file of andes); and `explained_ion_current`, which andes
+writes, how much of the MS2 signal the identified peptide explains: the intensity
+of the peaks that fit its fragment ions over that of the spectrum, in which a
+peak that fits two ions counts twice. No PSM is left out for them. mokume learns
+how much each measure tells in the data at hand and weighs every PSM by it:
 
 ```text
-E = a * interference + c * (1 - purity),  at most 0.95;   weight = (1 - E)^2
+E = a * interference + c * (1 - purity) + u * unexplained,  at most 0.95
+weight = (1 - E)^2
 ```
 
-The PSMs of one protein in one plex should show one profile. `a` and `c` (not
+`unexplained` is 1 minus the percentile rank of the PSM's `explained_ion_current`
+among the PSMs of its run: how much of a scan a peptide explains depends on the
+instrument and its settings, so only the order counts.
+
+The PSMs of one protein in one plex should show one profile. `a`, `c` and `u` (not
 negative) are the least squares fit, over all proteins, of how far each PSM
 deviates from the weighted mean of the protein's other PSMs towards the mean
 profile of the plex, repeated until the coefficients settle; the experimental
 design is not used. Only PSMs that observe every channel of their plex enter
 the fit: a PSM that misses a channel shares its signal among the others, which
-would read as a deviation. The log reports both coefficients, and warns when
-they have not settled after 30 rounds. A measure that does not follow the
-deviations gets a coefficient near 0. A PSM without a measure, or with one that
-is not a number, takes the median of the PSMs that have it. Files without
-either measure give the unweighted median. The other methods do not use these
+would read as a deviation. A nearly empty channel therefore leaves few PSMs to
+learn from; without any complete PSM all PSMs weigh the same. The log reports the
+coefficients, and warns when they have not settled after 30 rounds. A measure
+that does not follow the deviations gets a coefficient near 0, one that has the
+same value everywhere gets 0. A PSM without interference or purity takes the
+median of the PSMs that have it, and one without `explained_ion_current` takes
+the middle rank; a value that is not a number counts as missing. Files without
+any measure give the unweighted median. The other methods do not use these
 weights.
+
+The coefficients are shared by all plexes of the input. What a measure tells
+depends on the acquisition, so quantify plexes measured with different methods,
+such as MS2 and SPS-MS3 reporters, in separate calls.
 
 Plexes: PSMs are aligned through the samples they have in common, so the values
 of a protein in two plexes without a common sample are not brought to one scale.

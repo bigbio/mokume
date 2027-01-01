@@ -213,6 +213,7 @@ fn ingest_export_peptides(
         filter_pipeline.is_some_and(|pipeline| !pipeline.peptide.exclude_modifications.is_empty());
     stream_selected_qpx_features(
         parquet,
+        sdrf,
         &MemoryPlan::unlimited(),
         named_score,
         with_modifications,

@@ -10,7 +10,9 @@ use std::path::Path;
 use std::sync::Arc;
 
 use mokume_core::{MokumeError, Result, TmtConfig, TmtRowMerge};
-use mokume_io::{QpxFeatureRecord, SdrfRawTable, SdrfRecord, SdrfTable, reject_isotope_corrected};
+use mokume_io::{
+    ListedChannels, QpxFeatureRecord, SdrfRawTable, SdrfRecord, SdrfTable, reject_isotope_corrected,
+};
 use tracing::{info, warn};
 
 use crate::aggregation::FeatureAggregation;
@@ -73,6 +75,7 @@ pub(crate) struct TmtRowProcessor {
     best: HashMap<u64, f64>,
     stats: TmtStats,
     unknown_labels: u64,
+    pub(crate) channels: ListedChannels,
 }
 
 impl TmtRowProcessor {
@@ -99,6 +102,7 @@ impl TmtRowProcessor {
             best: HashMap::new(),
             stats: TmtStats::default(),
             unknown_labels: 0,
+            channels: ListedChannels::default(),
         })
     }
 
@@ -142,6 +146,13 @@ impl TmtRowProcessor {
         self.run_plex
             .insert(first.run_file_name.clone(), Arc::clone(&plex));
         plex
+    }
+
+    /// Corrects the impurities with every channel of the row, then drops the
+    /// channels that the SDRF does not list.
+    fn correct_channels(&mut self, row: &mut Vec<QpxFeatureRecord>, sdrf: Option<&SdrfTable>) {
+        self.apply_impurity(row);
+        row.retain_mut(|record| self.channels.keep(record, sdrf));
     }
 
     fn apply_impurity(&mut self, row: &mut [QpxFeatureRecord]) {
@@ -192,7 +203,7 @@ impl TmtRowProcessor {
             return;
         }
         let plex = self.plex(&row, sdrf);
-        self.apply_impurity(&mut row);
+        self.correct_channels(&mut row, sdrf);
         if self.config.row_merge == TmtRowMerge::BestRow {
             let total = row_total(&row);
             let best = self.best.entry(Self::row_key(&row, &plex)).or_insert(total);
@@ -296,7 +307,7 @@ impl TmtRowProcessor {
         }
         self.stats.rows += 1;
         let plex = self.plex(&row, sdrf);
-        self.apply_impurity(&mut row);
+        self.correct_channels(&mut row, sdrf);
         if self.config.row_merge == TmtRowMerge::BestRow {
             let total = row_total(&row);
             if self

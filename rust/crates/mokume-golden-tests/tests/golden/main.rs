@@ -30,6 +30,7 @@ use parquet::arrow::ArrowWriter;
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 
 mod assertions;
+mod channels;
 mod exports;
 mod fixtures;
 mod peptides_filters;

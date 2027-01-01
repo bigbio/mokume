@@ -1,6 +1,6 @@
 use crate::accessions::{protein_group_name, run_qc_key, sample_name, sdrf_record};
 use crate::normalization_factors::passes_feature_filter;
-use crate::qpx_stream::stream_qpx_features;
+use crate::qpx_stream::stream_listed_features;
 use crate::run_qc::RunQcSource;
 use crate::state::RunQcKey;
 use crate::{
@@ -88,7 +88,8 @@ fn buffer_group_intensities(
     let mut group_intensities: GroupIntensities = HashMap::new();
     let mut cell_canonicals: CellCanonicals = HashMap::new();
     let mut sdrf_lookup = sdrf.map(SdrfLookupCache::new);
-    stream_qpx_features(parquet, &MemoryPlan::unlimited(), named_score, |feature| {
+    let memory = MemoryPlan::unlimited();
+    stream_listed_features(parquet, sdrf, &memory, named_score, |feature| {
         if !passes_feature_filter(&feature, source.filtering, source.keep_shared_peptides) {
             return Ok(());
         }

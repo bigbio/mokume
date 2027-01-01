@@ -36,13 +36,18 @@ mod cases {
     ];
 
     fn study() -> Coisolation {
+        study_of(&ROWS, |run| run)
+    }
+
+    /// The study of `rows`, whose runs belong to the plex that `plex` gives.
+    fn study_of(rows: &[&[Row]], plex: fn(u32) -> u32) -> Coisolation {
         let proteins = (0..)
             .map(ProteinId)
-            .zip(ROWS)
+            .zip(rows.iter().copied())
             .map(|(protein, rows)| {
                 let mut centred = ProteinRows::default();
                 for (run, _, intensities) in rows {
-                    let channels = (4 * run..)
+                    let channels = (4 * plex(*run)..)
                         .map(SampleId)
                         .zip(intensities.map(f64::log2))
                         .filter(|(_, value)| value.is_finite())
@@ -62,10 +67,10 @@ mod cases {
             })
             .collect::<Vec<_>>();
         let mut errors = CoisolationBuilder::new(&proteins);
-        for (((protein, centred), rows), profile) in proteins.iter().zip(ROWS).zip(PROFILES) {
+        for (((protein, centred), rows), profile) in proteins.iter().zip(rows).zip(PROFILES) {
             let weighted = centred
                 .iter()
-                .zip(rows)
+                .zip(*rows)
                 .map(|(row, (_, share, _))| (row, (1.0 - share).powi(2)))
                 .collect::<Vec<_>>();
             let profile = (0..)
@@ -81,6 +86,16 @@ mod cases {
     /// The variance of `group_a` minus `group_b` over `proteins`, whose sample
     /// `lost` is missing.
     fn variance(
+        proteins: &[u32],
+        group_a: &[u32],
+        group_b: &[u32],
+        lost: Option<u32>,
+    ) -> Option<f64> {
+        variance_in(&study(), proteins, group_a, group_b, lost)
+    }
+
+    fn variance_in(
+        study: &Coisolation,
         proteins: &[u32],
         group_a: &[u32],
         group_b: &[u32],
@@ -103,7 +118,7 @@ mod cases {
             })
             .collect::<Vec<_>>();
         let samples = columns.into_iter().map(SampleId).collect::<Vec<_>>();
-        study().contrast_variance(
+        study.contrast_variance(
             &samples,
             group_a.len(),
             proteins
@@ -150,6 +165,54 @@ mod cases {
             variance(&[1], &[0, 1, 4, 5], &[2, 3, 6, 7], Some(3)),
             0.003971166173076095,
         );
+    }
+
+    /// The fractions of a plex are measured in one run or in several, and no row
+    /// of one of these shows the last channel.
+    #[test]
+    fn a_run_without_a_channel_belongs_to_the_plex_that_has_it() {
+        let rows: [&[Row]; 3] = [
+            &[
+                (0, 0.1, [40.0, 30.0, 20.0, 10.0]),
+                (1, 0.3, [30.0, 30.0, 20.0, 0.0]),
+            ],
+            &[
+                (0, 0.2, [20.0, 30.0, 30.0, 20.0]),
+                (1, 0.4, [25.0, 15.0, 30.0, 0.0]),
+            ],
+            &[
+                (0, 0.5, [10.0, 20.0, 30.0, 40.0]),
+                (1, 0.3, [25.0, 25.0, 25.0, 0.0]),
+            ],
+        ];
+        let one_run = rows.map(|rows| rows.iter().map(|row| (0, row.1, row.2)).collect::<Vec<_>>());
+        let one_run = one_run.each_ref().map(Vec::as_slice);
+        let contrast = |study| variance_in(&study, &[0, 1, 2], &[0, 1], &[2, 3], None);
+        let expected = contrast(study_of(&one_run, |_| 0)).unwrap_or_default();
+        assert!(expected > 0.0);
+        assert_variance(contrast(study_of(&rows, |_| 0)), expected);
+    }
+
+    /// The mean profile of a plex comes from the rows with all its channels.
+    #[test]
+    fn a_plex_without_a_complete_row_does_not_lower_the_error() {
+        let mut rows = ROWS;
+        rows[0] = &[
+            (0, 0.1, [40.0, 30.0, 20.0, 10.0]),
+            (0, 0.3, [30.0, 30.0, 20.0, 20.0]),
+        ];
+        rows[1] = &[(0, 0.2, [20.0, 30.0, 30.0, 20.0])];
+        rows[2] = &[
+            (1, 0.2, [0.0, 30.0, 40.0, 30.0]),
+            (1, 0.3, [30.0, 30.0, 40.0, 0.0]),
+        ];
+        rows[3] = &[];
+        let study = study_of(&rows, |run| run);
+        let contrast =
+            |proteins: &[u32]| variance_in(&study, proteins, &[0, 1, 4, 5], &[2, 3, 6, 7], None);
+        let of_first = contrast(&[0]).unwrap_or_default();
+        assert!(of_first > 0.0);
+        assert_variance(contrast(&[0, 2]), of_first / 2.0);
     }
 
     /// Without a sample of both groups in one plex, only the differences within

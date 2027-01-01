@@ -495,7 +495,6 @@ pub(crate) mod shared {
 mod accessions;
 mod aggregation;
 mod batch;
-mod channels;
 mod correlation;
 mod covariates;
 mod exports;
@@ -503,6 +502,7 @@ mod features_to_peptides;
 mod from_peptides;
 mod irs;
 mod normalization_factors;
+mod omitted;
 mod peptide_normalization;
 mod pibaq;
 mod plex;

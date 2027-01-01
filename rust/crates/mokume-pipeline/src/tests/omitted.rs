@@ -5,7 +5,10 @@ use tracing::field::{Field, Visit};
 use tracing::span::{Attributes, Id, Record};
 use tracing::{Event, Metadata, Subscriber};
 
+use super::sites::Fixture;
 use super::*;
+use crate::features_to_peptides::run_features_to_peptides;
+use mokume_core::{AggregationLevel, FeatureToPeptidesConfig, PreprocessingFilterConfig};
 
 /// Counts the warnings about skipped channels.
 #[derive(Clone, Default)]
@@ -47,8 +50,14 @@ impl Subscriber for Warnings {
     fn exit(&self, _: &Id) {}
 }
 
+fn count_warnings(run: impl FnOnce() -> mokume_core::Result<()>) -> mokume_core::Result<usize> {
+    let warnings = Warnings::default();
+    tracing::subscriber::with_default(warnings.clone(), run)?;
+    Ok(warnings.0.load(Ordering::Relaxed))
+}
+
 #[test]
-fn a_skipped_channel_is_reported_once_per_command() -> Result<(), Box<dyn std::error::Error>> {
+fn features2proteins_reports_a_skipped_channel_once() -> Result<(), Box<dyn std::error::Error>> {
     let root = tempfile::tempdir()?;
     let (table, sdrf) = (root.path().join("plex.csv"), root.path().join("sdrf.tsv"));
     fs::write(
@@ -78,13 +87,50 @@ fn a_skipped_channel_is_reported_once_per_command() -> Result<(), Box<dyn std::e
         if best_row {
             config.tmt.row_merge = mokume_core::TmtRowMerge::BestRow;
         }
-        let warnings = Warnings::default();
-        tracing::subscriber::with_default(warnings.clone(), || run_features_to_proteins(&config))?;
-        assert_eq!(
-            warnings.0.load(Ordering::Relaxed),
-            1,
-            "best row: {best_row}"
-        );
+        let warnings = count_warnings(|| run_features_to_proteins(&config))?;
+        assert_eq!(warnings, 1, "best row: {best_row}");
     }
+    Ok(())
+}
+
+/// The sample medians, the run filters and the intensity filters each read the
+/// file before the export does.
+#[test]
+fn features2peptides_reports_a_skipped_channel_once() -> Result<(), Box<dyn std::error::Error>> {
+    let fixture = Fixture::new()?;
+    fs::write(
+        &fixture.sdrf,
+        concat!(
+            "source name\tcomment[data file]\tcomment[label]\n",
+            "S1\tplex1.raw\tTMT127N\n",
+            "S2\tplex1.raw\tTMT127C\n",
+            "S3\tplex2.raw\tTMT127N\n",
+            "S4\tplex2.raw\tTMT127C\n",
+        ),
+    )?;
+    let base = base_config(fixture.parquet.clone());
+    let mut filters = PreprocessingFilterConfig::default();
+    filters.run_qc.min_identified_features = 1;
+    filters.intensity.quantile_lower = 0.01;
+    let config = FeatureToPeptidesConfig {
+        input: InputConfig {
+            sdrf: Some(fixture.sdrf.clone()),
+            ..base.input
+        },
+        output: fixture.directory.path().join("peptides.csv"),
+        filtering: base.filtering,
+        remove_ids: None,
+        remove_low_frequency_peptides: false,
+        keep_shared_peptides: false,
+        skip_normalization: false,
+        run_normalization: "median".to_owned(),
+        sample_normalization: "globalmedian".to_owned(),
+        log2: false,
+        save_parquet: false,
+        aggregation_level: AggregationLevel::Sample,
+        filter_pipeline: Some(filters),
+        irs: None,
+    };
+    assert_eq!(count_warnings(|| run_features_to_peptides(&config))?, 1);
     Ok(())
 }

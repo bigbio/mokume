@@ -318,15 +318,15 @@ fn write_batch(path: &Path, batch: &RecordBatch) -> TestResult {
 
 /// The two-plex fixture on disk: features, one localization file per run
 /// (plex1, plex2 and plex3, which has no features), SDRF and FASTA.
-struct Fixture {
-    directory: TempDir,
-    parquet: PathBuf,
-    sdrf: PathBuf,
+pub(super) struct Fixture {
+    pub(super) directory: TempDir,
+    pub(super) parquet: PathBuf,
+    pub(super) sdrf: PathBuf,
     fasta: PathBuf,
 }
 
 impl Fixture {
-    fn new() -> TestResult<Self> {
+    pub(super) fn new() -> TestResult<Self> {
         let directory = TempDir::new()?;
         let root = directory.path();
         let parquet = root.join("features.parquet");

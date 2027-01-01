@@ -19,7 +19,7 @@ const TMT16: &[&str] = &[
     "TMT130C", "TMT131N", "TMT131C", "TMT132N", "TMT132C", "TMT133N", "TMT133C", "TMT134N",
 ];
 const ITRAQ4: &[&str] = &["ITRAQ114", "ITRAQ115", "ITRAQ116", "ITRAQ117"];
-const ITRAQ8: &[&str] = &[
+pub(super) const ITRAQ8: &[&str] = &[
     "ITRAQ113", "ITRAQ114", "ITRAQ115", "ITRAQ116", "ITRAQ117", "ITRAQ118", "ITRAQ119", "ITRAQ121",
 ];
 

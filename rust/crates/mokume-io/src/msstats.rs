@@ -11,7 +11,7 @@ mod labeling;
 
 use labeling::Labeling;
 #[cfg(test)]
-use labeling::{TMT10, TMT11};
+use labeling::{ITRAQ8, TMT10, TMT11};
 
 #[derive(Debug, Clone, Copy)]
 struct Columns {
@@ -408,6 +408,32 @@ mod tests {
             .ok_or_else(|| invalid_input("missing MSstats row"))??;
 
         assert_eq!(row.label.as_deref(), Some("TMT131N"));
+        Ok(())
+    }
+
+    /// The SDRF lists the labels of a 4-plex from an 8-plex.
+    #[test]
+    fn channel_positions_beyond_the_listed_labels_name_the_larger_plex() -> Result<()> {
+        let labels = ["ITRAQ114", "ITRAQ115", "ITRAQ116", "ITRAQ117"]
+            .map(|label| format!("{label}\tplex.raw\t{label}\n"))
+            .concat();
+        let sdrf = SdrfTable::from_reader(
+            format!("source name\tcomment[data file]\tcomment[label]\n{labels}").as_bytes(),
+        )?;
+        let rows = (1..=8)
+            .map(|channel| format!("P12345,PEPTIDE,2,plex,{channel},42\n"))
+            .collect::<String>();
+        let input = msstats_file(&format!(
+            "ProteinName,PeptideSequence,Charge,Run,Channel,Intensity\n{rows}"
+        ))?;
+
+        let rows = MsstatsReader::open(input.path(), &sdrf)?.collect::<Result<Vec<_>>>()?;
+
+        let labels = rows
+            .iter()
+            .filter_map(|row| row.label.as_deref())
+            .collect::<Vec<_>>();
+        assert_eq!(labels, ITRAQ8);
         Ok(())
     }
 

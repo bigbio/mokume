@@ -1,4 +1,5 @@
 pub(crate) mod batch;
+mod centring;
 mod correlation;
 pub(crate) mod covariates;
 mod irs;
@@ -10,7 +11,7 @@ use crate::state::CellKey;
 use crate::{
     File, HashMap, HashSet, ImputationConfig, MokumeError, OutputFormat, Path, ProteinId, Result,
     SampleId, SdrfTable, StringIdRegistry, WriterBuilder, coverage_filtered_proteins, csv_error,
-    format_float, imputed_values, invalid_input, matrix, median_finite,
+    format_float, imputed_values, invalid_input, matrix,
 };
 
 #[derive(Debug)]
@@ -246,9 +247,9 @@ impl ProteinMatrix {
         Ok(())
     }
 
-    /// Shift every sample so that its median over the kept proteins equals the
-    /// median of all sample medians. Linear values are centred in log2 space,
-    /// i.e. scaled by one factor per sample; log2 values are shifted directly.
+    /// Shift every sample by its offset from the log2 ratios of the kept
+    /// proteins to their mean over the samples (see [`centring`]). Linear values
+    /// are scaled by one factor per sample.
     pub(crate) fn apply_median_centering(
         &mut self,
         drop_empty_samples: bool,
@@ -267,22 +268,17 @@ impl ProteinMatrix {
             .into_iter()
             .map(|(sample, _)| sample)
             .collect::<Vec<_>>();
-        let mut medians = Vec::with_capacity(samples.len());
-        for sample in samples {
-            let mut column = proteins
-                .iter()
-                .filter_map(|&protein| self.value(protein, sample).and_then(to_log2))
-                .collect::<Vec<_>>();
-            if let Some(median) = median_finite(&mut column) {
-                medians.push((sample, median));
-            }
-        }
-        let mut sample_medians = medians.iter().map(|(_, median)| *median).collect();
-        let Some(target) = median_finite(&mut sample_medians) else {
-            return;
-        };
-        for (sample, median) in medians {
-            let shift = target - median;
+        let rows = proteins
+            .iter()
+            .map(|&protein| {
+                let values = samples.iter().map(|&sample| self.value(protein, sample));
+                values
+                    .map(|value| value.and_then(to_log2).unwrap_or(f64::NAN))
+                    .collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>();
+        let offsets = centring::sample_offsets(&rows, samples.len());
+        for (&sample, offset) in samples.iter().zip(offsets) {
             for &protein in &proteins {
                 let Some(value) = self.value(protein, sample) else {
                     continue;
@@ -291,9 +287,9 @@ impl ProteinMatrix {
                     continue;
                 }
                 let centred = if values_are_log2 {
-                    value + shift
+                    value - offset
                 } else {
-                    value * shift.exp2()
+                    value * (-offset).exp2()
                 };
                 self.set_value(protein, sample, centred);
             }

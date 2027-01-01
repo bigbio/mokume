@@ -106,7 +106,7 @@ so it cannot be combined with `drop`, and it is unavailable for MSstats input.
 | `--run-normalization` | method-dependent | Run-level: median, mean, max, global, max-min, iqr, none |
 | `--sample-normalization` | method-dependent | Sample-level: global-median, condition-median, hierarchical, quantile, median-center, mean-center, rlr, loess, tmm, none |
 | `--normalization-proteins` | none | Protein-ID file for applicable intensity normalizers; unavailable for directlfq, ratio, peptide-count, and spectral-count |
-| `--protein-median-center` | off | After aggregation and IRS, scale each sample so its median over proteins equals the median of all sample medians; unavailable for peptide-count and spectral-count |
+| `--protein-median-center` | off; on for `vref-median` without `--sample-normalization` and `--normalization-proteins` | After aggregation and IRS, scale each sample so that the median log2 ratio of its proteins to their mean over the samples is 0; unavailable for peptide-count and spectral-count |
 
 DirectLFQ and Ratio manage normalization internally. `peptide-count` and
 `spectral-count` count evidence identities and do not use intensity
@@ -117,9 +117,10 @@ passing a non-`none` value is rejected. Other methods default to `median` /
 `--normalization-proteins` is given): the median of a sample's detected features
 moves with detection depth, match-between-runs transfers and spike-in
 composition, while hierarchical alignment compares the peptides that samples share.
-`vref-median` accepts only `global-median` (default), `condition-median` or
-`none` as sample normalization, because it centres every PSM on its own
-channels before aggregating.
+`vref-median` accepts only `global-median`, `condition-median` or `none` as
+sample normalization, because it centres every PSM on its own channels before
+aggregating. Without `--sample-normalization` and `--normalization-proteins` it
+uses `none` and centres the protein values instead (`--protein-median-center`).
 
 ### IRS (Multi-Plex TMT)
 

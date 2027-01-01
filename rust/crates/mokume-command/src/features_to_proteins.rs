@@ -138,7 +138,8 @@ peptides (default: 0, no filtering; 1 keeps the same cells as 0)"
     ], ignore_case = true,
     hide_possible_values = true,
     help = "[default: global-median; maxlfq, top<N>, sum and median without\n\
---normalization-proteins: hierarchical;\n\
+--normalization-proteins: hierarchical; vref-median without it: none, with\n\
+--protein-median-center;\n\
 directlfq, ratio, peptide-count, spectral-count: none]\n\
 [possible values: none, global-median, condition-median, hierarchical, quantile, median-center, \
 mean-center, rlr, loess, tmm]"
@@ -147,8 +148,9 @@ mean-center, rlr, loess, tmm]"
 
     #[arg(
         long = "protein-median-center",
-        help = "After aggregation and IRS, scale each sample so its median over proteins \
-equals the median of all sample medians; unavailable for count methods"
+        help = "After aggregation and IRS, scale each sample so that the median log2 ratio \
+of its proteins to their mean over the samples is 0; default for vref-median without \
+--sample-normalization and --normalization-proteins; unavailable for count methods"
     )]
     protein_median_center: bool,
 

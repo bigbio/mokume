@@ -73,6 +73,45 @@ fn maxlfq_top_n_sum_and_median_default_to_hierarchical() -> mokume_core::Result<
 }
 
 #[test]
+fn vref_median_centres_its_proteins_unless_told_how_to_normalize() -> mokume_core::Result<()> {
+    let argv = [
+        "mokume",
+        "quantify",
+        "features2proteins",
+        "-p",
+        "features.parquet",
+        "-o",
+        "proteins.csv",
+        "--quant-method",
+    ];
+    for (options, sample_method, centred) in [
+        (&["vref-median"][..], "none", true),
+        (
+            &["vref-median", "--sample-normalization", "none"],
+            "none",
+            false,
+        ),
+        (
+            &["vref-median", "--sample-normalization", "global-median"],
+            "globalmedian",
+            false,
+        ),
+        (
+            &["vref-median", "--normalization-proteins", "np.txt"],
+            "globalmedian",
+            false,
+        ),
+        (&["intensity"], "globalmedian", false),
+    ] {
+        let cli = Cli::parse_from(argv.into_iter().chain(options.iter().copied()));
+        let config = features_to_proteins_args(cli).into_config()?.normalization;
+        assert_eq!(config.sample_method, sample_method, "{options:?}");
+        assert_eq!(config.protein_median_center, centred, "{options:?}");
+    }
+    Ok(())
+}
+
+#[test]
 fn directlfq_sample_normalization_stays_on_unless_skipped() -> mokume_core::Result<()> {
     let argv = [
         "mokume",

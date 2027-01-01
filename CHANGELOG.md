@@ -113,6 +113,22 @@ removed (see Removed).
   ROTS, proDA and designs with `--de-covariate` or `--de-block` do not include the
   error and warn about it. Other quantification methods, and inputs without these
   measures, are unchanged.
+- `features2proteins --quant-method vref-median` centres its samples by the ratios
+  of the proteins by default (`--protein-median-center`) and no longer scales the
+  reporter intensities to a common median (`--sample-normalization
+  global-median`, which stays available, as does `none`). The median intensity
+  moves with every changed protein that crosses it and with every weak protein
+  that a sample misses, which shifts the proteins that do not change. On nine
+  runs of two-proteome mixtures (PXD007683, PXD013277, PXD020815 with MS2 and
+  with MS3 reporters, PXD021661, PXD027248, PXD040449, PXD043660 and PXD062540)
+  the median log2 ratio of the unchanged proteins is off by 0.02 instead of 0.16
+  on average. Of the proteins that DEqMS reports at an adjusted p-value of 0.05,
+  5% instead of 21% are unchanged or have the wrong sign, and 12% more changed
+  proteins are reported. In 16 CPTAC proteomes the
+  spread of a protein within a plex is lower in every one (0.9 to 10.4%), and the
+  members of protein complexes vary together more clearly in 14, less clearly in
+  none. Where more than half of the proteins change in one direction no centring
+  on all proteins is right; name constant ones with `--normalization-proteins`.
 - The unique-peptide filter (`--min-unique` in `features2proteins` and
   `features2peptides`, `min_unique_peptides` in filter configs and the Python
   API) defaults to 0, no filtering; it was 2. Proteins with one peptide in a
@@ -357,9 +373,9 @@ removed (see Removed).
   log2 intensities on their mean and takes the per-channel median over the
   protein's PSMs, with the protein's median PSM level added back, so one bright
   PSM no longer decides the protein profile as it does with `sum`.
-- `features2proteins --protein-median-center` scales each sample so its median
-  over proteins equals the median of all sample medians, after aggregation
-  and IRS. The count methods reject it.
+- `features2proteins --protein-median-center` scales each sample so that the
+  median log2 ratio of its proteins to their mean over the samples is 0, after
+  aggregation and IRS. The count methods reject it.
 - `features2proteins --transferred-weight` and `peptides2protein
   --weight-column` weigh measurements in MaxLFQ pair medians and in `top<N>`
   selection.

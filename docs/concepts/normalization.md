@@ -71,7 +71,8 @@ Applied after all samples are loaded, operating on the complete dataset:
 
 The default for piBAQ, `abd` and `intensity`, and for every intensity method
 given `--normalization-proteins`; MaxLFQ, `top<N>`, `sum` and `median`
-otherwise default to hierarchical normalization (below). For each sample,
+otherwise default to hierarchical normalization (below), and `vref-median` to
+[centring by protein ratios](quantification.md#protein-level-median-centring). For each sample,
 computes:
 
 $$\text{normalized} = \frac{\text{intensity}}{\text{sample\_median} / \text{global\_median}}$$

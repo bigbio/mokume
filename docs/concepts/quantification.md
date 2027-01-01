@@ -513,29 +513,54 @@ whose rows list intensities from several runs. `--min-unique` applies per
 of the PSMs that were centred; with `--min-unique 1`, a single-PSM protein
 reproduces that PSM's reporter intensities.
 
-Normalization: `--run-normalization` and the factor-based
-`--sample-normalization global-median` (default) or `condition-median` scale
-the reporter intensities before the PSMs are centred, so they equalize the
-channels inside every PSM. Sample normalizations that rewrite peptide cells
-(`hierarchical`, `quantile`, `median-center`, ...) are rejected. To centre the
-protein matrix itself, add `--protein-median-center` (below).
+Normalization: by default the samples are centred by the ratios of the
+proteins (`--protein-median-center`, below). `--sample-normalization
+global-median` or `condition-median`, and `--normalization-proteins`, scale the
+reporter intensities instead, before the PSMs are centred;
+`--sample-normalization none` leaves the samples as measured. Sample
+normalizations that rewrite peptide cells (`hierarchical`, `quantile`,
+`median-center`, ...) are rejected.
 
 ```bash
 mokume quantify features2proteins \
     -p features.parquet -s experiment.sdrf.tsv -o proteins.csv \
-    --quant-method vref-median --min-unique 2 \
-    --sample-normalization global-median --protein-median-center
+    --quant-method vref-median --min-unique 2
 ```
 
 ## Protein-level median centring
 
 `--protein-median-center` runs after aggregation and after `--irs`: each
-sample is scaled so its median over the quantified proteins equals the median
-of all sample medians (a shift in log2 for the log2-valued `ratio` and `abd`).
-It does not repeat the feature-level sample normalization: that one equalizes
-the feature intensities that go into the aggregation, this one equalizes the
-protein values that come out of it, and leaves within-sample protein ratios
-unchanged. It runs before the sample-correlation and coverage filters,
+sample is scaled by one factor (a shift in log2 for the log2-valued `ratio` and
+`abd`), so within-sample protein ratios stay. It is the default for
+`vref-median`.
+
+The factor comes from the ratios of the proteins, not from their levels. With
+the log2 value $y_{ps}$ of protein $p$ in sample $s$,
+
+$$a_p = \operatorname{mean}_s\left(y_{ps} - b_s\right), \qquad
+b_s = \operatorname{median}_p\left(y_{ps} - a_p\right)$$
+
+are repeated until the offsets $b_s$ settle, over the samples that have the
+protein and the proteins that at least two samples have. This is the idea of the
+median of ratios of [Anders and Huber 2010 *Genome Biology*
+11:R106](https://doi.org/10.1186/gb-2010-11-10-r106), for tables with missing
+values.
+
+- A changing protein moves the median of the ratios by one rank, whatever its
+  level. The median level moves with every changing protein that crosses it, and
+  with every weak protein that a sample misses.
+- One rank is worth more where the samples scatter more, so the gain over the
+  median level is largest between similar samples and small between very different
+  ones.
+- The offsets have a median of 0, so an empty channel does not move the other
+  samples. If they do not settle, because some samples share few proteins, a
+  warning says so.
+- It assumes that most proteins do not change in one direction. If a third of
+  them go up together, the others come out slightly low; if more than half do, no
+  centring on all proteins is right. Name proteins that stay constant with
+  `--normalization-proteins` then.
+
+Centring runs before the sample-correlation and coverage filters,
 imputation and batch correction. It works with every intensity method;
 `peptide-count` and `spectral-count` reject it.
 

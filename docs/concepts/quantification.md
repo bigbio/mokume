@@ -12,7 +12,7 @@ mokume supports multiple protein quantification methods, each suited to differen
 | **DirectLFQ** | Intensity traces with hierarchical alignment | No | `directlfq` |
 | **Sum** | Sum of all peptide intensities | No | `sum` |
 | **Ratio** | Log2 sample/reference per plex (PS protocol) | No | `ratio` |
-| **Virtual-reference median** | Median of PSM log2 ratios to each PSM's own mean (TMT) | No | `vref-median` |
+| **Virtual-reference median** | Weighted median of PSM log2 profiles aligned to each other (TMT) | No | `vref-median` |
 | **TMT Abundance** | Median of log2 peptide intensities | No | `abd` |
 | **TMT Reporter Intensity** | Sum of raw reporter intensities | No | `intensity` |
 | **Median** | Median of peptide intensities | No | `median` |
@@ -412,7 +412,8 @@ feature row is one PSM with all of its reporter channels.
 
 ```text
 for each PSM row r and observed channel c:   d[r, c] = log2 x[r, c] - mean_c' log2 x[r, c']
-protein value in channel c = 2 ^ ( wmedian_r d[r, c] + wmedian_r mean_c' log2 x[r, c'] )
+profile p[c] = wmedian_r ( d[r, c] - s[r] ),  shift s[r] = median_c ( d[r, c] - p[c] ),  c observed by at least two PSMs
+protein value in channel c = 2 ^ ( p[c] + wmedian_r ( s[r] + mean_c' log2 x[r, c'] ) )
 wmedian: weighted median; without scan measures (below) all PSMs weigh the same
 ```
 
@@ -421,8 +422,15 @@ wmedian: weighted median; without scan measures (below) all PSMs weigh the same
    cannot outweigh the others, as it does in `sum`.
 2. The protein value in a channel is the weighted median of the centred values
    over the protein's PSMs that observe that channel.
-3. The protein's median PSM mean log2 intensity is added back, so the output
-   stays on an intensity scale and downstream steps (IRS, imputation,
+3. The mean of a PSM depends on which channels it observes, and one nearly empty
+   channel can move it far. So each PSM is shifted by its median distance to the
+   protein's values, and the values are taken again from the shifted PSMs, up to
+   ten times or until the shifts settle: a median polish (Tukey, Exploratory Data
+   Analysis, Addison-Wesley 1977). Only channels that at least two PSMs of the
+   protein observe enter the distance; a PSM that shares no channel with another
+   one keeps its mean.
+4. The protein's median PSM level (mean log2 intensity plus shift) is added back,
+   so the output stays on an intensity scale and downstream steps (IRS, imputation,
    differential expression) read it like any other intensity matrix. Within a
    sample, values of different proteins are comparable only roughly.
 
@@ -453,8 +461,12 @@ is not a number, takes the median of the PSMs that have it. Files without
 either measure give the unweighted median. The other methods do not use these
 weights.
 
-Missing channels: a PSM with missing channels is centred on the channels it
-observes, and it does not contribute to the missing ones; a protein channel
+Plexes: PSMs are aligned through the samples they have in common, so the values
+of a protein in two plexes without a common sample are not brought to one scale.
+Use a reference channel and `--irs` for that.
+
+Missing channels: a PSM with missing channels is aligned to the protein on the
+channels it observes, and it does not contribute to the missing ones; a protein channel
 observed by no PSM stays missing. When several channels of one PSM belong to
 the same sample, all of them enter the PSM mean and the sample takes the mean
 of their centred values. PSMs that observe fewer than two samples carry no

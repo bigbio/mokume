@@ -47,29 +47,58 @@ mod cases {
     }
 
     #[test]
-    fn missing_channel_is_centred_on_observed_channels() -> mokume_core::Result<()> {
+    fn a_missing_channel_does_not_shift_its_row() -> mokume_core::Result<()> {
         let values = aggregate(&[
             (1, 0, &[64.0, 64.0, 128.0, 128.0]),
             (2, 0, &[32.0, 0.0, 64.0, 64.0]),
         ])?;
-        // Row means (log2): 6.5 and 17/3; the second row has no channel 1.
-        let second_mean = 17.0 / 3.0;
-        let scale = f64::midpoint(6.5, second_mean);
-        let expected = [
-            f64::midpoint(-0.5, 5.0 - second_mean),
-            -0.5,
-            f64::midpoint(0.5, 6.0 - second_mean),
-            f64::midpoint(0.5, 6.0 - second_mean),
-        ];
-        for (sample, ratio) in expected.into_iter().enumerate() {
-            let sample = u32::try_from(sample).unwrap_or(u32::MAX);
-            let actual = cell(&values, 0, sample).unwrap_or(f64::NAN);
-            let expected = (ratio + scale).exp2();
-            assert!(
-                (actual - expected).abs() < 1e-9,
-                "{sample}: {actual} vs {expected}"
+        // Both rows double from samples 0 and 1 to samples 2 and 3; the level is
+        // the geometric mean of the two rows.
+        for (sample, log2) in [(0, 5.5), (1, 5.5), (2, 6.5), (3, 6.5)] {
+            assert_close(
+                cell(&values, 0, sample).unwrap_or(f64::NAN),
+                f64::exp2(log2),
             );
         }
+        Ok(())
+    }
+
+    #[test]
+    fn a_nearly_empty_channel_does_not_shift_its_row() -> mokume_core::Result<()> {
+        let values = aggregate(&[
+            (1, 0, &[1.0, 256.0, 256.0, 256.0, 1024.0]),
+            (2, 0, &[0.0, 256.0, 256.0, 256.0, 0.0]),
+            (3, 0, &[0.0, 256.0, 256.0, 256.0, 0.0]),
+        ])?;
+        for (sample, expected) in [(0, 1.0), (1, 256.0), (3, 256.0), (4, 1024.0)] {
+            assert_close(cell(&values, 0, sample).unwrap_or(f64::NAN), expected);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_channel_that_one_row_observes_does_not_hold_its_offset() -> mokume_core::Result<()> {
+        let values = aggregate(&[
+            (1, 0, &[64.0, 64.0, 128.0, 128.0, 128.0]),
+            (2, 0, &[32.0, 32.0, 0.0, 0.0, 0.0]),
+            (3, 0, &[32.0, 32.0, 0.0, 0.0, 0.0]),
+        ])?;
+        let value = |sample| cell(&values, 0, sample).unwrap_or(f64::NAN);
+        for (sample, change) in [(1, 1.0), (2, 2.0), (3, 2.0), (4, 2.0)] {
+            assert_close(value(sample) / value(0), change);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn rows_without_a_common_sample_keep_their_ratios() -> mokume_core::Result<()> {
+        let values = aggregate(&[
+            (1, 0, &[64.0, 128.0, 0.0, 0.0]),
+            (2, 0, &[0.0, 0.0, 30.0, 90.0]),
+        ])?;
+        let value = |sample| cell(&values, 0, sample).unwrap_or(f64::NAN);
+        assert_close(value(1) / value(0), 2.0);
+        assert_close(value(3) / value(2), 3.0);
         Ok(())
     }
 

@@ -27,6 +27,7 @@ const ITRAQ8: &[&str] = &[
 pub(super) enum Labeling {
     LabelFree,
     Isobaric {
+        family: &'static str,
         channels: &'static [&'static str],
         declared: HashMap<String, String>,
     },
@@ -46,16 +47,18 @@ impl Labeling {
             return Ok(Self::LabelFree);
         }
 
-        let channels = if !labels.is_empty() && labels.iter().all(|label| label.starts_with("tmt"))
-        {
-            infer_isobaric_channels(&labels, observed_channels, &[TMT6, TMT10, TMT11, TMT16])?
-        } else if !labels.is_empty() && labels.iter().all(|label| label.starts_with("itraq")) {
-            infer_isobaric_channels(&labels, observed_channels, &[ITRAQ4, ITRAQ8])?
-        } else {
+        let families: [(&str, &[&'static [&'static str]]); 2] = [
+            ("tmt", &[TMT6, TMT10, TMT11, TMT16]),
+            ("itraq", &[ITRAQ4, ITRAQ8]),
+        ];
+        let Some((family, schemes)) = families.into_iter().find(|(family, _)| {
+            !labels.is_empty() && labels.iter().all(|label| label.starts_with(family))
+        }) else {
             return Err(invalid_input(format!(
                 "cannot infer LFQ, TMT, or iTRAQ labeling from SDRF labels: {labels:?}"
             )));
         };
+        let channels = infer_isobaric_channels(&labels, observed_channels, schemes)?;
 
         let canonical = channels
             .iter()
@@ -65,11 +68,22 @@ impl Labeling {
             .into_iter()
             .filter_map(|label| canonical.get(&label).cloned().map(|value| (label, value)))
             .collect();
-        Ok(Self::Isobaric { channels, declared })
+        Ok(Self::Isobaric {
+            family,
+            channels,
+            declared,
+        })
     }
 
+    /// The label of a channel. One of the same family that the SDRF does not
+    /// declare keeps its name.
     pub(super) fn resolve_channel(&self, value: Option<&str>) -> Result<Option<String>> {
-        let Self::Isobaric { channels, declared } = self else {
+        let Self::Isobaric {
+            family,
+            channels,
+            declared,
+        } = self
+        else {
             return Ok(None);
         };
         let text = value
@@ -81,7 +95,11 @@ impl Labeling {
         let canonical = channel_position(text)
             .and_then(|position| channels.get(position - 1))
             .map(|label| (*label).to_owned())
-            .or_else(|| declared.get(&normalize_label_key(text)).cloned())
+            .or_else(|| {
+                let label = normalize_label_key(text);
+                let other = label.starts_with(family).then(|| text.to_owned());
+                declared.get(&label).cloned().or(other)
+            })
             .ok_or_else(|| {
                 invalid_input(format!(
                     "MSstats channel `{text}` is not declared by the SDRF plex"
@@ -106,10 +124,24 @@ fn infer_isobaric_channels(
     }
 
     let positions = numeric_positions(observed_channels);
-    let candidates = candidates
-        .into_iter()
-        .filter(|scheme| scheme_matches_positions(scheme, labels, &positions))
-        .collect::<Vec<_>>();
+    let holding = |listed: bool| {
+        candidates
+            .iter()
+            .copied()
+            .filter(|scheme| {
+                positions.iter().all(|position| {
+                    scheme.get(position - 1).is_some_and(|label| {
+                        !listed || labels.contains(&normalize_label_key(label))
+                    })
+                })
+            })
+            .collect::<Vec<_>>()
+    };
+    // Positions that are all in the SDRF tell the plex best; else some of them
+    // are channels that the SDRF omits.
+    let candidates = Some(holding(true))
+        .filter(|schemes| !schemes.is_empty())
+        .unwrap_or_else(|| holding(false));
     let Some(first) = candidates.first().copied() else {
         return Err(invalid_input(
             "cannot infer the isobaric plex from SDRF labels and MSstats channels",
@@ -155,18 +187,6 @@ fn numeric_positions(observed_channels: &HashSet<String>) -> Vec<usize> {
     positions.sort_unstable();
     positions.dedup();
     positions
-}
-
-fn scheme_matches_positions(
-    scheme: &[&str],
-    labels: &HashSet<String>,
-    positions: &[usize],
-) -> bool {
-    positions.iter().all(|position| {
-        scheme
-            .get(position - 1)
-            .is_some_and(|label| labels.contains(&normalize_label_key(label)))
-    })
 }
 
 fn scheme_signature<'a>(scheme: &'a [&str], positions: &[usize]) -> Vec<&'a str> {

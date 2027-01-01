@@ -43,28 +43,36 @@ impl ListedChannels {
         })
     }
 
-    /// Reports the skipped channels, or rejects them when the SDRF lists a
-    /// channel of their run that no feature has: it may name the same channel.
-    pub fn finish(&self, sdrf: Option<&SdrfTable>) -> Result<()> {
+    /// Rejects the skipped channels when the SDRF lists a channel of their run
+    /// that no feature has: it may name the same channel.
+    pub fn check(&self, sdrf: Option<&SdrfTable>) -> Result<()> {
         let Some(sdrf) = sdrf else {
             return Ok(());
         };
-        let mut found = HashMap::<&str, HashSet<String>>::new();
+        for (run, labels) in self.known.iter().collect::<BTreeMap<_, _>>() {
+            let found = labels
+                .iter()
+                .filter(|(_, listed)| *listed)
+                .map(|(label, _)| normalize_label_key(label))
+                .collect::<HashSet<_>>();
+            for (label, _) in labels.iter().filter(|(_, listed)| !listed) {
+                sdrf.check_omitted_channel(run, label, &found)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// [`Self::check`], then a warning for each skipped channel. For the last
+    /// pass over an input, so that earlier ones do not repeat the warnings.
+    pub fn finish(&self, sdrf: Option<&SdrfTable>) -> Result<()> {
+        self.check(sdrf)?;
         let mut skipped: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
         for (run, labels) in &self.known {
-            let run_found = found.entry(run).or_default();
-            for (label, listed) in labels {
-                if *listed {
-                    run_found.insert(normalize_label_key(label));
-                } else {
-                    skipped.entry(label).or_default().insert(run);
-                }
+            for (label, _) in labels.iter().filter(|(_, listed)| !listed) {
+                skipped.entry(label).or_default().insert(run);
             }
         }
         for (label, runs) in &skipped {
-            for run in runs {
-                sdrf.check_omitted_channel(run, label, &found[run])?;
-            }
             warn!(
                 channel = label,
                 runs = runs.len(),

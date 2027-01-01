@@ -120,7 +120,13 @@ impl<'a> MsstatsReader<'a> {
         let label = self
             .labeling
             .resolve_channel(optional_value(record, self.columns.channel))?;
-        self.sdrf.lookup(&run_file_name, label.as_deref())?;
+        // The stream skips the channels that the SDRF omits.
+        if !label
+            .as_deref()
+            .is_some_and(|label| self.sdrf.omits_channel(&run_file_name, label))
+        {
+            self.sdrf.lookup(&run_file_name, label.as_deref())?;
+        }
 
         let protein_accessions = protein
             .split(';')

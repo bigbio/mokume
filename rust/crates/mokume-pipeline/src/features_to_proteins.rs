@@ -212,6 +212,7 @@ fn ingest_protein_features(
                 )
             },
         )?;
+        processor.channels.finish(sdrf)?;
         state.aggregation.merge_replicates();
         Ok(())
     } else {

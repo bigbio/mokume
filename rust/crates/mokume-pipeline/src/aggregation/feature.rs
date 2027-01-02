@@ -1,8 +1,8 @@
-use crate::accessions::{peptide_key, rename_contaminant_twins};
+use crate::accessions::rename_contaminant_twins;
 use crate::aggregation::{
     AggregationMeasurement, FeatureAggregation, FeatureWeights, MaxLfqFeatureAggregation,
     PeptideCells, PeptideIntensities, PibaqAggregation, PibaqFeatureAggregation, RatioAggregation,
-    VrefMedianAggregation,
+    RolledUp, VrefMedianAggregation,
 };
 use crate::from_peptides::PibaqDigest;
 use crate::peptide_normalization::{
@@ -15,9 +15,9 @@ use crate::solvers::{
 };
 use crate::state::CellKey;
 use crate::{
-    DirectLfqRetain, FeatureToProteinsConfig, HashMap, HashSet, PeptideId, ProteinId,
-    QpxFeatureRecord, QuantMethod, Result, SampleId, SampleNormalizationMethod, SdrfRawTable,
-    SdrfTable, StringIdRegistry, direct_lfq_aligned_with, invalid_input, median, median_finite,
+    DirectLfqRetain, FeatureToProteinsConfig, HashMap, HashSet, PeptideId, ProteinId, QuantMethod,
+    Result, SampleId, SampleNormalizationMethod, SdrfRawTable, SdrfTable, StringIdRegistry,
+    direct_lfq_aligned_with, invalid_input, median, median_finite,
 };
 
 impl FeatureAggregation {
@@ -48,7 +48,9 @@ impl FeatureAggregation {
             QuantMethod::Ratio => Ok(Self::Ratio(RatioAggregation::from_config(
                 config, sdrf, raw_sdrf,
             )?)),
-            QuantMethod::VrefMedian => Ok(Self::VrefMedian(VrefMedianAggregation::default())),
+            QuantMethod::VrefMedian => Ok(Self::VrefMedian(VrefMedianAggregation::new(
+                config.differential_expression.enabled,
+            ))),
             QuantMethod::TopN => Self::top_n(config),
             QuantMethod::MaxLfq | QuantMethod::DirectLfq => Ok(Self::Lfq {
                 method: config.quantification,
@@ -331,14 +333,6 @@ impl FeatureAggregation {
         )
     }
 
-    pub(crate) fn peptide_key(&self, feature: &QpxFeatureRecord) -> String {
-        match self {
-            Self::Ratio(_) => feature.sequence.clone(),
-            _ => peptide_key(feature),
-        }
-    }
-
-    /// The protein values and, for `cell_precision`, each cell's precision.
     pub(crate) fn finalize(
         self,
         allowed_cells: &HashSet<CellKey>,
@@ -346,7 +340,8 @@ impl FeatureAggregation {
         peptide_to_canonical: &HashMap<PeptideId, PeptideId>,
         canonical_peptides: &StringIdRegistry<PeptideId>,
         samples: &StringIdRegistry<SampleId>,
-    ) -> Result<(ProteinValues, HashMap<CellKey, f64>)> {
+    ) -> Result<RolledUp> {
+        let mut coisolation = None;
         let rollup = CellRollup::new(allowed_cells, peptide_to_canonical);
         let values = match self {
             Self::Sum(cells) => rollup.sum(cells.cells),
@@ -355,7 +350,11 @@ impl FeatureAggregation {
             Self::PeptideCount(cells) => rollup.canonical(cells.cells, canonical_count),
             Self::Pibaq(pibaq) => pibaq.finalize(proteins)?,
             Self::Ratio(ratio) => ratio.finalize()?,
-            Self::VrefMedian(vref) => vref.finalize(allowed_cells)?,
+            Self::VrefMedian(vref) => {
+                let (values, errors) = vref.finalize(allowed_cells)?;
+                coisolation = errors;
+                values
+            }
             Self::TopN {
                 topn,
                 cells,
@@ -383,10 +382,20 @@ impl FeatureAggregation {
                     directlfq_normalize_samples,
                     cached_directlfq,
                 };
-                return lfq.finish(traces, allowed_cells, proteins, canonical_peptides, samples);
+                let (values, precision) =
+                    lfq.finish(traces, allowed_cells, proteins, canonical_peptides, samples)?;
+                return Ok(RolledUp {
+                    values,
+                    precision,
+                    coisolation,
+                });
             }
         };
-        Ok((ProteinValues::Cells(values), HashMap::new()))
+        Ok(RolledUp {
+            values: ProteinValues::Cells(values),
+            precision: HashMap::new(),
+            coisolation,
+        })
     }
 }
 

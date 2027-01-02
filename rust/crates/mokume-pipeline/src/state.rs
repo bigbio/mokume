@@ -6,7 +6,7 @@ use crate::exports::IntermediateExports;
 use crate::technical_replicates::{ReplicatedSamples, TechnicalReplicate};
 use crate::{
     HashMap, HashSet, PeptideId, PreprocessingFilterConfig, ProteinId, Receiver, Regex, Result,
-    SampleId, StringIdRegistry,
+    RunId, SampleId, ScanMeasures, StringIdRegistry,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -102,8 +102,15 @@ pub(crate) struct FeatureToProteinState {
     /// Source rows seen so far, accepted or not. Numbers each feature's row, so
     /// the reporter channels of one row (one PSM) stay together.
     pub(crate) feature_rows: u64,
-    /// vref-median only: the run of the current source row.
-    pub(crate) vref_row_run: Option<String>,
+    /// vref-median only.
+    vref_runs: Option<RowRuns>,
+}
+
+/// The runs seen so far and that of the current source row.
+#[derive(Debug)]
+struct RowRuns {
+    names: StringIdRegistry<RunId>,
+    current: RunId,
 }
 
 /// Per-peptide canonical lookups and the unique canonical peptides of each
@@ -185,11 +192,12 @@ pub(crate) struct IngestRecord {
     /// to assign.
     context: Option<u32>,
     intensity: f64,
-    charge: i32,
     /// Quantified by match-between-runs without an identification in its run.
     transferred: bool,
     /// Source row of the feature (see [`FeatureToProteinState::feature_rows`]).
     row: u64,
+    run: RunId,
+    measures: ScanMeasures,
 }
 
 impl IngestRecord {
@@ -212,10 +220,11 @@ impl IngestRecord {
             sample_name,
             data_file,
             label,
-            charge: self.charge,
             transferred: self.transferred,
             replicate,
             row: self.row,
+            run: self.run,
+            measures: self.measures,
         }
     }
 }

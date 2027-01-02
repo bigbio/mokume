@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::fs::{File, create_dir_all, read_to_string};
+use std::fs::{File, read_to_string};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, sync_channel};
@@ -11,13 +11,13 @@ use mokume_core::{
     IrsChannelConfig, IrsConfig, IrsMissingReference, IrsScope, IrsStat, MaxLfqConfig, MokumeError,
     NamedScoreFilterConfig, NormalizationConfig, OutputConfig, OutputFormat, PeptideId,
     PibaqConfig, PibaqFamilyRows, PibaqSharedMode, PreprocessingFilterConfig, ProteinId,
-    QuantMethod, RatioConfig, Result, RunQcFilterConfig, RuntimeConfig, SampleId, SharedPeptides,
-    StringIdRegistry, TmtConfig, TransferredFeatures,
+    QuantMethod, RatioConfig, Result, RunId, RunQcFilterConfig, RuntimeConfig, SampleId,
+    SharedPeptides, StringIdRegistry, TmtConfig, TransferredFeatures,
 };
 use mokume_imputation::imputed_values;
 use mokume_io::{
-    MsstatsReader, PeptideParquetRow, ProteinGroupOrders, QpxFeatureRecord, QpxParquetReader,
-    QpxScoreValue, SdrfLookupCache, SdrfRawTable, SdrfRecord, SdrfTable, write_peptide_parquet,
+    MsstatsReader, ProteinGroupOrders, QpxFeatureRecord, QpxParquetReader, QpxScoreValue,
+    ScanMeasures, SdrfLookupCache, SdrfRawTable, SdrfRecord, SdrfTable,
 };
 use mokume_normalization::{
     RunCellKey, RunNormalizationMethod, RunNormalizationTransform, SampleNormalizationMethod,
@@ -29,7 +29,7 @@ use mokume_normalization::{
 use mokume_quant::{
     DirectLfqIon, DirectLfqNormalizedIon, DirectLfqResult, DirectLfqRetain, PeptideMeasurement,
     ProfileResiduals, cell_precisions, direct_lfq_aligned, direct_lfq_aligned_with,
-    profile_residuals, solve_max_lfq_with_stabilization,
+    profile_residuals, solve_max_lfq_with_stabilization, weighted_median,
 };
 use rayon::iter::{
     IntoParallelIterator, IntoParallelRefIterator, IntoParallelRefMutIterator, ParallelIterator,
@@ -55,6 +55,7 @@ mod from_peptides;
 mod intensity_filters;
 mod irs;
 mod normalization_factors;
+mod output_paths;
 mod peptide_normalization;
 mod pibaq;
 mod plex;
@@ -106,19 +107,6 @@ fn format_float(value: f64) -> String {
     } else {
         String::new()
     }
-}
-
-fn create_parent_dir(path: &Path) -> Result<()> {
-    let Some(parent) = path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-    else {
-        return Ok(());
-    };
-    create_dir_all(parent).map_err(|source| MokumeError::Io {
-        path: parent.to_path_buf(),
-        source,
-    })
 }
 
 fn csv_error(path: &Path, source: csv::Error) -> MokumeError {

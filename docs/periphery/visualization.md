@@ -181,6 +181,10 @@ mokume plot profile -p proteins.csv --peptides peptides.csv \
     -s experiment.sdrf.tsv --protein COL10A1 --protein FN1 -o profiles
 ```
 
+Use `--log2` for an already-log2 protein matrix. Peptide intensities are still
+log2-transformed. For protein log2 ratios, compare trends between the protein
+and peptide traces.
+
 For known-composition spike-ins, color an MA plot by a `ProteinName` / `group`
 TSV and add contrast-specific expected log2 ratios:
 

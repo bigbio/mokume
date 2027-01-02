@@ -137,6 +137,7 @@ fn finalize(
                 mean_b,
                 n_a,
                 n_b,
+                standard_error: None,
                 significance: classify(
                     adjusted[i],
                     log2_fold_change,

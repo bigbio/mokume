@@ -15,6 +15,35 @@ use parquet::arrow::arrow_reader::{ParquetRecordBatchReader, ParquetRecordBatchR
 use parquet::file::metadata::ParquetMetaData;
 use parquet::schema::types::SchemaDescriptor;
 
+/// Channel intensities at or below this fraction of the largest channel of
+/// their row are residue of an isotope-impurity correction, not a signal.
+pub const SOLVER_RESIDUE_FRACTION: f64 = 1e-6;
+
+/// Where a scan measure is read: the QPX name first, then that of andes.
+struct Measure {
+    /// Feature columns that may hold it.
+    columns: &'static [&'static str],
+    /// Its names in `additional_scores`.
+    scores: &'static [&'static str],
+}
+
+/// The precursor's share of the isolation window's signal.
+const PURITY: Measure = Measure {
+    columns: &["parent_ion_fraction"],
+    scores: &["precursor_purity"],
+};
+/// The share of the reporter signal that co-isolated peptides add.
+const INTERFERENCE: Measure = Measure {
+    columns: &[],
+    scores: &["reporter_interference", "interference"],
+};
+/// The share of the MS2 signal on the fragments of the identified peptide,
+/// which only andes writes.
+const EXPLAINED: Measure = Measure {
+    columns: &[],
+    scores: &["explained_ion_current"],
+};
+
 // Column-name candidates in priority order. The reader decodes exactly these
 // columns, so a QPX file's other (often large nested) columns are skipped.
 const SEQUENCE_COLUMNS: &[&str] = &["sequence", "Sequence"];
@@ -78,8 +107,20 @@ pub struct QpxFeatureRecord {
     pub transferred: bool,
     pub label: Option<String>,
     pub intensity: f64,
+    pub measures: ScanMeasures,
     /// First record flattened from one parquet row (rows of TMT channels follow it).
     pub row_start: bool,
+}
+
+/// What andes measures about the scan of a PSM.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct ScanMeasures {
+    /// Share of the MS1 signal in the window that belongs to the precursor.
+    pub purity: Option<f64>,
+    /// Modelled share of the reporter signal that co-isolated peptides add.
+    pub interference: Option<f64>,
+    /// Share of the MS2 signal on the fragments of the identified peptide.
+    pub explained: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -149,15 +190,10 @@ impl QpxParquetReader {
         let schema = builder.parquet_schema();
         validate_transfer_columns(schema, with_id_runs, &path)?;
         let score = score_projection(&builder, score_name)?;
-        let struct_layout = builder
-            .metadata()
-            .file_metadata()
-            .key_value_metadata()
-            .into_iter()
-            .flatten()
-            .find(|kv| kv.key == "qpx.struct_lists")
-            .and_then(|kv| kv.value.clone());
-        let projection = feature_projection(schema, &score, with_id_runs, with_modifications);
+        let measures = measure_projection(&builder);
+        let struct_layout = struct_lists_footer(&builder).map(str::to_owned);
+        let projection =
+            feature_projection(schema, &score, &measures, with_id_runs, with_modifications);
         let inner = builder
             .with_projection(projection)
             .with_batch_size(batch_size)
@@ -193,6 +229,7 @@ fn validate_transfer_columns(schema: &SchemaDescriptor, needed: bool, path: &Pat
 fn feature_projection(
     schema: &SchemaDescriptor,
     score: &[usize],
+    measures: &[usize],
     with_id_runs: bool,
     with_modifications: bool,
 ) -> ProjectionMask {
@@ -213,6 +250,7 @@ fn feature_projection(
                 || (!score.is_empty() && root == "identification_type")
                 || (with_modifications && root == "modifications")
                 || score.contains(index)
+                || measures.contains(index)
         })
         .map(|(index, _)| index);
     ProjectionMask::leaves(schema, leaves)
@@ -336,14 +374,50 @@ fn score_projection(
         .collect())
 }
 
+/// The leaves that hold the scan measures: their feature columns, their fields
+/// in a fixed score layout, and the score list in a file of andes. The lists of
+/// other producers stay unread.
+fn measure_projection(builder: &ParquetRecordBatchReaderBuilder<File>) -> Vec<usize> {
+    let scores = builder.schema().field_with_name("additional_scores").ok();
+    let structured = scores.is_some_and(|field| matches!(field.data_type(), DataType::Struct(_)));
+    let listed =
+        scores.is_some() && !structured && footer_value(builder, "creator") == Some("andes");
+    let named = |measure: &Measure, field: &str| measure.scores.contains(&field);
+    builder
+        .parquet_schema()
+        .columns()
+        .iter()
+        .enumerate()
+        .filter(|(_, column)| match column.path().parts() {
+            [name] => PURITY.columns.contains(&name.as_str()),
+            [root, field, ..] if root == "additional_scores" => {
+                listed
+                    || structured
+                        && [PURITY, INTERFERENCE, EXPLAINED]
+                            .iter()
+                            .any(|measure| named(measure, field))
+            }
+            _ => false,
+        })
+        .map(|(index, _)| index)
+        .collect()
+}
+
 fn struct_lists_footer(builder: &ParquetRecordBatchReaderBuilder<File>) -> Option<&str> {
+    footer_value(builder, "qpx.struct_lists")
+}
+
+fn footer_value<'a>(
+    builder: &'a ParquetRecordBatchReaderBuilder<File>,
+    key: &str,
+) -> Option<&'a str> {
     builder
         .metadata()
         .file_metadata()
         .key_value_metadata()
         .into_iter()
         .flatten()
-        .find(|kv| kv.key == "qpx.struct_lists")
+        .find(|kv| kv.key == key)
         .and_then(|kv| kv.value.as_deref())
 }
 
@@ -357,30 +431,34 @@ impl Iterator for QpxParquetReader {
 }
 
 pub fn flatten_qpx_batch(batch: &RecordBatch) -> Result<Vec<QpxFeatureRecord>> {
-    flatten_qpx_batch_inner(batch, None)
+    flatten_qpx_batch_inner(batch, None).map(|(records, _)| records)
 }
 
 /// Flatten a QPX batch while selecting one exact `additional_scores.score_name`.
 /// Rows without that score retain `selected_score = None`; the pipeline decides
 /// whether missing values are filtered or constitute an unavailable score.
+/// Also returns how many rows carry a non-null score, counted before rows
+/// without a usable intensity are dropped.
 pub fn flatten_qpx_batch_with_score(
     batch: &RecordBatch,
     score_name: &str,
-) -> Result<Vec<QpxFeatureRecord>> {
+) -> Result<(Vec<QpxFeatureRecord>, usize)> {
     flatten_qpx_batch_inner(batch, Some(score_name))
 }
 
 fn flatten_qpx_batch_inner(
     batch: &RecordBatch,
     score_name: Option<&str>,
-) -> Result<Vec<QpxFeatureRecord>> {
+) -> Result<(Vec<QpxFeatureRecord>, usize)> {
     let columns = QpxBatchColumns::from_batch(batch, score_name)?;
     let mut run_keys = RunKeys::default();
     let mut records = Vec::new();
+    let mut scored_rows = 0;
     for row in 0..batch.num_rows() {
-        flatten_qpx_row(&columns, score_name, row, &mut run_keys, &mut records)?;
+        let scored = flatten_qpx_row(&columns, score_name, row, &mut run_keys, &mut records)?;
+        scored_rows += usize::from(scored);
     }
-    Ok(records)
+    Ok((records, scored_rows))
 }
 
 /// Normalized run keys for one batch. Rows repeat a handful of run names and
@@ -421,6 +499,9 @@ struct QpxBatchColumns<'a> {
     peptide_qvalue: Option<&'a dyn Array>,
     pg_global_qvalue: Option<&'a dyn Array>,
     additional_scores: Option<ScoreColumn<'a>>,
+    purity: Option<MeasureColumn<'a>>,
+    interference: Option<MeasureColumn<'a>>,
+    explained: Option<MeasureColumn<'a>>,
     modifications: Option<&'a dyn Array>,
     imputed_labels: Option<&'a dyn Array>,
     identification_type: Option<&'a dyn Array>,
@@ -444,10 +525,41 @@ impl<'a> QpxBatchColumns<'a> {
             peptide_qvalue: optional_column_by_names(batch, PEPTIDE_QVALUE_COLUMNS),
             pg_global_qvalue: optional_column_by_names(batch, PG_QVALUE_COLUMNS),
             additional_scores: requested_score_column(batch, score_name)?,
+            purity: measure_column(batch, &PURITY),
+            interference: measure_column(batch, &INTERFERENCE),
+            explained: measure_column(batch, &EXPLAINED),
             id_run_file_name: optional_column_by_names(batch, ID_RUN_COLUMNS),
             modifications: optional_column_by_names(batch, &["modifications"]),
             imputed_labels: optional_column_by_names(batch, &["imputed_labels"]),
             identification_type: optional_column_by_names(batch, &["identification_type"]),
+        })
+    }
+
+    /// The row's protein accessions, its anchor protein when the group lists
+    /// none, and its anchor protein.
+    fn proteins(&self, row: usize) -> Result<(Vec<String>, Option<String>)> {
+        let anchor_protein = self
+            .anchor_protein
+            .map(|column| optional_string_value(column, row, "anchor_protein"))
+            .transpose()?
+            .flatten();
+        let mut protein_accessions = list_string_values(
+            self.protein_groups,
+            row,
+            "pg_accessions",
+            PROTEIN_GROUP_FIELDS,
+        )?;
+        if protein_accessions.is_empty() {
+            protein_accessions.extend(anchor_protein.iter().cloned());
+        }
+        Ok((protein_accessions, anchor_protein))
+    }
+
+    fn measures(&self, row: usize) -> Result<ScanMeasures> {
+        Ok(ScanMeasures {
+            purity: measure_value(self.purity.as_ref(), row)?,
+            interference: measure_value(self.interference.as_ref(), row)?,
+            explained: measure_value(self.explained.as_ref(), row)?,
         })
     }
 }
@@ -475,20 +587,7 @@ impl QpxRowMetadata {
         score_name: Option<&str>,
         row: usize,
     ) -> Result<Self> {
-        let anchor_protein = columns
-            .anchor_protein
-            .map(|column| optional_string_value(column, row, "anchor_protein"))
-            .transpose()?
-            .flatten();
-        let mut protein_accessions = list_string_values(
-            columns.protein_groups,
-            row,
-            "pg_accessions",
-            PROTEIN_GROUP_FIELDS,
-        )?;
-        if protein_accessions.is_empty() {
-            protein_accessions.extend(anchor_protein.iter().cloned());
-        }
+        let (protein_accessions, anchor_protein) = columns.proteins(row)?;
         let (peptide_qvalue, pg_global_qvalue) =
             optional_qvalue_values(columns.peptide_qvalue, columns.pg_global_qvalue, row)?;
         Ok(Self {
@@ -533,23 +632,30 @@ fn flatten_qpx_row(
     row: usize,
     run_keys: &mut RunKeys,
     records: &mut Vec<QpxFeatureRecord>,
-) -> Result<()> {
+) -> Result<bool> {
     let metadata = QpxRowMetadata::from_columns(columns, score_name, row)?;
+    let measures = columns.measures(row)?;
+    let scored = metadata.selected_score.is_some();
     let mut entries = intensity_entries(columns.intensities, row)?;
     let labels_are_runs = intensity_labels_are_runs(&entries, &metadata.run_file_name, run_keys);
     let transferred =
         row_transferred(columns, row, &metadata, &entries, labels_are_runs, run_keys)?;
     drop_imputed_entries(&mut entries, columns.imputed_labels, row)?;
-    records.extend(
-        entries
-            .into_iter()
-            .filter(|entry| entry.intensity.is_finite())
-            .enumerate()
-            .map(|(index, entry)| {
-                qpx_feature_record(&metadata, entry, labels_are_runs, transferred, index == 0)
-            }),
-    );
-    Ok(())
+    entries.retain(|entry| entry.intensity.is_finite());
+    if !labels_are_runs {
+        clear_solver_residue(&mut entries);
+    }
+    records.extend(entries.into_iter().enumerate().map(|(index, entry)| {
+        qpx_feature_record(
+            &metadata,
+            measures,
+            entry,
+            labels_are_runs,
+            transferred,
+            index == 0,
+        )
+    }));
+    Ok(scored)
 }
 
 /// Prefer an explicit identification type. Null or absent types use the legacy
@@ -605,6 +711,7 @@ fn intensity_labels_are_runs(
 
 fn qpx_feature_record(
     metadata: &QpxRowMetadata,
+    measures: ScanMeasures,
     entry: QpxIntensityEntry,
     labels_are_runs: bool,
     transferred: bool,
@@ -639,6 +746,7 @@ fn qpx_feature_record(
         transferred,
         label,
         intensity: entry.intensity,
+        measures,
         row_start,
     }
 }
@@ -692,6 +800,66 @@ fn requested_score_column<'a>(
     Ok(Some(ScoreColumn::List(column)))
 }
 
+/// Where a batch holds a scan measure, in the order in which its names count.
+enum MeasureColumn<'a> {
+    /// A score list and the names of the measure in it.
+    List(&'a dyn Array, &'static [&'static str]),
+    /// The columns of the measure and the struct that holds them.
+    Scalar(Vec<&'a dyn Array>, Option<&'a StructArray>),
+}
+
+fn measure_column<'a>(batch: &'a RecordBatch, measure: &Measure) -> Option<MeasureColumn<'a>> {
+    if let Some(column) = optional_column_by_names(batch, measure.columns) {
+        return Some(MeasureColumn::Scalar(vec![column], None));
+    }
+    let column = optional_column_by_names(batch, SCORE_COLUMNS)?;
+    let Some(values) = column.as_any().downcast_ref::<StructArray>() else {
+        return Some(MeasureColumn::List(column, measure.scores));
+    };
+    let fields = measure
+        .scores
+        .iter()
+        .filter_map(|name| values.column_by_name(name))
+        .map(|field| field.as_ref());
+    Some(MeasureColumn::Scalar(fields.collect(), Some(values)))
+}
+
+/// The first finite value under the names of the measure. A row without one, or
+/// with a NaN, has no measure: unlike a score to filter by, it is optional.
+fn measure_value(column: Option<&MeasureColumn<'_>>, row: usize) -> Result<Option<f64>> {
+    let finite = |values: &dyn Array, index: usize| {
+        optional_f64_value(values, index, "scan measure")
+            .map(|value| value.filter(|value| value.is_finite()))
+    };
+    match column {
+        None => {}
+        Some(MeasureColumn::Scalar(fields, parent)) => {
+            if parent.is_some_and(|parent| parent.is_null(row)) {
+                return Ok(None);
+            }
+            for field in fields {
+                if let Some(value) = finite(*field, row)? {
+                    return Ok(Some(value));
+                }
+            }
+        }
+        Some(MeasureColumn::List(scores, names)) => {
+            let Some(scores) = list_row_values(*scores, row, "additional_scores")? else {
+                return Ok(None);
+            };
+            let scores = downcast_array::<StructArray>(scores.as_ref(), "additional_scores")?;
+            for name in *names {
+                if let Some((values, index)) = named_score(scores, name)?
+                    && let Some(value) = finite(values, index)?
+                {
+                    return Ok(Some(value));
+                }
+            }
+        }
+    }
+    Ok(None)
+}
+
 /// The flat column QPX 1.4 keeps `name` in, read for a file without
 /// `additional_scores` or whose fixed layout lacks the score.
 fn flat_column<'a>(batch: &'a RecordBatch, name: &str) -> Option<ScoreColumn<'a>> {
@@ -719,6 +887,31 @@ fn selected_score_value(
                 value: required_score_value(array, row, name, row)?,
                 higher_better,
             }))
+        }
+    }
+}
+
+/// Whether a label names an isobaric reporter channel, which ends in its nominal
+/// mass: `TMT127N`, `TMT128ND`, or `ITRAQ114`, but not `SILAC light` or `MTRAQ4`.
+fn is_reporter_channel(label: &str) -> bool {
+    let mass = label.trim_end_matches(['N', 'C', 'D']);
+    mass.len() - mass.trim_end_matches(|c: char| c.is_ascii_digit()).len() == 3
+}
+
+/// The non-negative least squares of an isotope-impurity correction leaves an
+/// empty reporter channel at about 1e-16 of its row instead of 0. That is not a
+/// measured intensity, and its log ratio would be tens of units.
+fn clear_solver_residue(entries: &mut [QpxIntensityEntry]) {
+    let largest = entries
+        .iter()
+        .map(|entry| entry.intensity)
+        .fold(0.0, f64::max);
+    for entry in entries {
+        if entry.intensity > 0.0
+            && entry.intensity <= SOLVER_RESIDUE_FRACTION * largest
+            && entry.label.as_deref().is_some_and(is_reporter_channel)
+        {
+            entry.intensity = 0.0;
         }
     }
 }
@@ -765,14 +958,10 @@ fn named_score_value(array: &dyn Array, row: usize, name: &str) -> Result<Option
         return Ok(None);
     };
     let scores = downcast_array::<StructArray>(values.as_ref(), "additional_scores")?;
-    let names = struct_column_by_names(scores, &["score_name"])
-        .ok_or_else(|| invalid_input("missing `additional_scores.score_name` field"))?;
-    let values = struct_column_by_names(scores, &["score_value"])
-        .ok_or_else(|| invalid_input("missing `additional_scores.score_value` field"))?;
     let directions = struct_column_by_names(scores, &["higher_better"])
         .ok_or_else(|| invalid_input("missing `additional_scores.higher_better` field"))?;
 
-    let Some(index) = named_score_index(names, scores.len(), name)? else {
+    let Some((values, index)) = named_score(scores, name)? else {
         return Ok(None);
     };
     let value = required_score_value(values, index, name, row)?;
@@ -781,6 +970,15 @@ fn named_score_value(array: &dyn Array, row: usize, name: &str) -> Result<Option
         value,
         higher_better,
     }))
+}
+
+/// The values of a row's score list and the index of `name` in them.
+fn named_score<'a>(scores: &'a StructArray, name: &str) -> Result<Option<(&'a dyn Array, usize)>> {
+    let names = struct_column_by_names(scores, &["score_name"])
+        .ok_or_else(|| invalid_input("missing `additional_scores.score_name` field"))?;
+    let values = struct_column_by_names(scores, &["score_value"])
+        .ok_or_else(|| invalid_input("missing `additional_scores.score_value` field"))?;
+    Ok(named_score_index(names, scores.len(), name)?.map(|index| (values, index)))
 }
 
 fn named_score_index(names: &dyn Array, len: usize, name: &str) -> Result<Option<usize>> {
@@ -1128,7 +1326,7 @@ mod tests {
     };
     use arrow::datatypes::{DataType, Field, Fields, Schema};
 
-    use super::{QpxParquetReader, flatten_qpx_batch};
+    use super::{QpxParquetReader, ScanMeasures, flatten_qpx_batch};
     use crate::sdrf::SdrfTable;
     use arrow::array::{Float32Array, StructArray};
     use arrow::record_batch::RecordBatch;
@@ -1385,6 +1583,35 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn channels_with_only_solver_residue_are_empty() -> Result<(), Box<dyn std::error::Error>> {
+        let intensities = |entries: &[(&str, f32)]| -> Result<_, Box<dyn std::error::Error>> {
+            let batch = id_run_batch(None, labeled_intensities(entries)?)?;
+            let direct = Arc::new(StringArray::from(vec!["direct"]));
+            let records = flatten_qpx_batch(&with_column(batch, "identification_type", direct)?)?;
+            Ok(records.iter().map(|r| r.intensity).collect::<Vec<_>>())
+        };
+        // An OpenMS consensusXML row: empty channels beside two measured ones.
+        for empty in ["TMT126", "TMT127N", "TMT127D", "TMT128CD", "ITRAQ114"] {
+            let row = [(empty, 9.0e-13), ("TMT130C", 2578.0), ("TMT131N", 4.0)];
+            assert_eq!(intensities(&row)?, [0.0, 2578.0, 4.0], "{empty}");
+        }
+        // The boundary belongs to the residue; both values are exact in f32.
+        let boundary = [("TMT126", 1.0), ("TMT127N", 1.0625), ("TMT127C", 1.0e6)];
+        assert_eq!(intensities(&boundary)?, [0.0, 1.0625, 1.0e6]);
+        // Only reporter channels go through an isotope correction: MS1 labels and
+        // the runs of an LFQ row are separate measurements.
+        for labels in [
+            ["SILAC heavy", "SILAC light"],
+            ["MTRAQ4", "MTRAQ0"],
+            ["Run_B_001", "Run_A_01"],
+        ] {
+            let row = [(labels[0], 1.0e-4), (labels[1], 1000.0)];
+            assert!(intensities(&row)?[0] > 0.0, "{labels:?}");
+        }
+        Ok(())
+    }
+
     fn with_column(
         batch: RecordBatch,
         name: &str,
@@ -1458,7 +1685,7 @@ mod tests {
                     .num_columns(),
                 1
             );
-            let value = super::flatten_qpx_batch_with_score(&batch, name)?[0]
+            let value = super::flatten_qpx_batch_with_score(&batch, name)?.0[0]
                 .selected_score
                 .ok_or("missing score")?;
             assert_eq!(
@@ -1483,10 +1710,33 @@ mod tests {
         let mut reader = QpxParquetReader::open(&path, 8, Some("quality"), false, false)?;
         let batch = reader.next_raw_batch().ok_or("missing batch")??;
         assert!(
-            super::flatten_qpx_batch_with_score(&batch, "quality")?[0]
+            super::flatten_qpx_batch_with_score(&batch, "quality")?.0[0]
                 .selected_score
                 .is_none()
         );
+        Ok(())
+    }
+
+    #[test]
+    fn scored_rows_include_rows_whose_only_intensity_is_imputed()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut labels = ListBuilder::new(StringBuilder::new());
+        labels.values().append_value("LFQ");
+        labels.append(true);
+        let batch = with_column(
+            score_batch(Some(0.9))?,
+            "imputed_labels",
+            Arc::new(labels.finish()),
+        )?;
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("imputed_scores.parquet");
+        write_scores(&path, &[batch], true)?;
+        let mut reader = QpxParquetReader::open(&path, 8, Some("quality"), false, false)?;
+        let batch = reader.next_raw_batch().ok_or("missing batch")??;
+
+        let (records, scored_rows) = super::flatten_qpx_batch_with_score(&batch, "quality")?;
+        assert!(records.is_empty());
+        assert_eq!(scored_rows, 1);
         Ok(())
     }
 
@@ -1527,7 +1777,7 @@ mod tests {
                 .collect();
             let batch = RecordBatch::try_new(schema, columns)?;
             assert!(
-                super::flatten_qpx_batch_with_score(&batch, "quality")?[0]
+                super::flatten_qpx_batch_with_score(&batch, "quality")?.0[0]
                     .selected_score
                     .is_none()
             );
@@ -1557,7 +1807,7 @@ mod tests {
             let batch = reader.next_raw_batch().ok_or("missing batch")??;
             assert!(batch.column_by_name(name).is_some());
             assert!(batch.column_by_name("additional_scores").is_none());
-            let records = super::flatten_qpx_batch_with_score(&batch, name)?;
+            let (records, _) = super::flatten_qpx_batch_with_score(&batch, name)?;
             assert_eq!(
                 records[0].selected_score.ok_or("missing score")?.value,
                 0.01
@@ -1601,6 +1851,208 @@ mod tests {
         Arc::new(builder.finish()) as ArrayRef
     }
 
+    /// Write `batch` to `path` in a file whose footer names `creator`.
+    fn write_created_by(
+        path: &Path,
+        batch: &RecordBatch,
+        creator: &str,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use parquet::arrow::ArrowWriter;
+        use parquet::file::metadata::KeyValue;
+        use parquet::file::properties::WriterProperties;
+        let entry = KeyValue::new("creator".to_owned(), creator.to_owned());
+        let properties = WriterProperties::builder()
+            .set_key_value_metadata(Some(vec![entry]))
+            .build();
+        let mut writer =
+            ArrowWriter::try_new(File::create(path)?, batch.schema(), Some(properties))?;
+        writer.write(batch)?;
+        writer.close()?;
+        Ok(())
+    }
+
+    #[test]
+    fn andes_reporter_rows_carry_their_scan_measures() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("measures.parquet");
+        let channels = [("TMT126", 500.0), ("TMT127N", 700.0)];
+        let qpx = "reporter_interference";
+        for (creator, interference_name, purity, interference, explained) in [
+            ("andes", "interference", Some(0.4), Some(0.3), Some(0.2)),
+            ("andes", qpx, Some(0.4), Some(0.3), Some(0.2)),
+            ("andes", "interference", Some(0.4), None, Some(0.2)),
+            ("andes", "interference", None, None, None),
+            ("another", qpx, Some(0.4), Some(0.3), Some(0.2)),
+        ] {
+            let mut scores = vec![("psm_q_value", 0.004, false)];
+            scores.extend(purity.map(|value| ("precursor_purity", value, true)));
+            scores.extend(interference.map(|value| (interference_name, value, false)));
+            scores.extend(explained.map(|value| ("explained_ion_current", value, true)));
+            let batch = id_run_batch(None, labeled_intensities(&channels)?)?;
+            let batch = with_column(batch, "additional_scores", list_scores(&scores))?;
+            write_created_by(&path, &batch, creator)?;
+
+            let mut reader = QpxParquetReader::open(&path, 8, None, false, false)?;
+            let batch = reader.next_raw_batch().ok_or("missing batch")??;
+            let read = creator == "andes";
+            assert_eq!(batch.column_by_name("additional_scores").is_some(), read);
+            let records = flatten_qpx_batch(&batch)?;
+            let expected = ScanMeasures {
+                purity: purity.filter(|_| read),
+                interference: interference.filter(|_| read),
+                explained: explained.filter(|_| read),
+            };
+            assert_eq!(
+                records
+                    .iter()
+                    .map(|record| (record.intensity, record.measures))
+                    .collect::<Vec<_>>(),
+                [(500.0, expected), (700.0, expected)],
+                "{creator}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_purity_column_is_read_from_any_producer() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("purity.parquet");
+        for (creator, purity, interference) in [
+            ("andes", Some(0.8), Some(0.3)),
+            ("andes", None, Some(0.3)),
+            ("another", Some(0.8), None),
+        ] {
+            let batch = id_run_batch(None, labeled_intensities(&[("TMT126", 500.0)])?)?;
+            let batch = with_column(
+                batch,
+                "parent_ion_fraction",
+                Arc::new(Float64Array::from(vec![purity])),
+            )?;
+            let scores = list_scores(&[
+                ("precursor_purity", 0.4, true),
+                ("reporter_interference", 0.3, false),
+            ]);
+            let batch = with_column(batch, "additional_scores", scores)?;
+            write_created_by(&path, &batch, creator)?;
+
+            let mut reader = QpxParquetReader::open(&path, 8, None, false, false)?;
+            let batch = reader.next_raw_batch().ok_or("missing batch")??;
+            assert_eq!(
+                flatten_qpx_batch(&batch)?[0].measures,
+                ScanMeasures {
+                    purity,
+                    interference,
+                    explained: None,
+                },
+                "{creator} {purity:?}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_fixed_score_layout_carries_scan_measures_beside_the_filter_score()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let score = |name: &str, value: Option<f64>| {
+            (
+                Arc::new(Field::new(name, DataType::Float64, true)),
+                Arc::new(Float64Array::from(vec![value])) as ArrayRef,
+            )
+        };
+        let scores = StructArray::from(vec![
+            (
+                Arc::new(Field::new("quality", DataType::Float32, true)),
+                Arc::new(Float32Array::from(vec![0.75])) as ArrayRef,
+            ),
+            score("precursor_purity", Some(0.4)),
+            score("reporter_interference", Some(0.3)),
+            score("interference", Some(0.2)),
+            score("explained_ion_current", Some(0.6)),
+            score("other", Some(0.5)),
+        ]);
+        let batch = id_run_batch(None, labeled_intensities(&[("TMT126", 500.0)])?)?;
+        let batch = with_column(batch, "additional_scores", Arc::new(scores))?;
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("struct.parquet");
+        write_scores(&path, &[batch], true)?;
+        for (name, leaves) in [(None, 4), (Some("quality"), 5)] {
+            let mut reader = QpxParquetReader::open(&path, 8, name, false, false)?;
+            let batch = reader.next_raw_batch().ok_or("missing batch")??;
+            let projected = batch
+                .column_by_name("additional_scores")
+                .and_then(|scores| scores.as_any().downcast_ref::<StructArray>())
+                .ok_or("missing scores")?;
+            assert_eq!(projected.num_columns(), leaves);
+            let (records, _) = super::flatten_qpx_batch_inner(&batch, name)?;
+            assert_eq!(
+                records[0].measures,
+                ScanMeasures {
+                    purity: Some(0.4),
+                    interference: Some(0.3),
+                    explained: Some(0.6),
+                }
+            );
+            assert_eq!(
+                records[0].selected_score.map(|score| score.value),
+                name.map(|_| 0.75)
+            );
+        }
+        Ok(())
+    }
+
+    /// The purity and the interference of one row with this column.
+    fn measures_of(
+        column: &str,
+        values: ArrayRef,
+    ) -> Result<(Option<f64>, Option<f64>), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("measures.parquet");
+        let batch = id_run_batch(None, labeled_intensities(&[("TMT126", 500.0)])?)?;
+        write_created_by(&path, &with_column(batch, column, values)?, "andes")?;
+        let mut reader = QpxParquetReader::open(&path, 8, None, false, false)?;
+        let batch = reader.next_raw_batch().ok_or("missing batch")??;
+        let measures = flatten_qpx_batch(&batch)?[0].measures;
+        Ok((measures.purity, measures.interference))
+    }
+
+    #[test]
+    fn a_measure_that_is_not_a_number_counts_as_missing() -> Result<(), Box<dyn std::error::Error>>
+    {
+        for value in [f64::NAN, f64::INFINITY] {
+            let purity = Arc::new(Float64Array::from(vec![value]));
+            assert_eq!(measures_of("parent_ion_fraction", purity)?, (None, None));
+        }
+        let listed = list_scores(&[
+            ("precursor_purity", f64::NAN, true),
+            ("interference", 0.3, false),
+        ]);
+        assert_eq!(measures_of("additional_scores", listed)?, (None, Some(0.3)));
+        Ok(())
+    }
+
+    #[test]
+    fn a_fixed_score_layout_falls_back_to_the_next_name_of_a_measure()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let nan = Some(f64::NAN);
+        for (values, expected) in [
+            ([nan, None, Some(0.3)], (None, Some(0.3))),
+            ([Some(0.8), nan, Some(0.3)], (Some(0.8), Some(0.3))),
+            ([Some(0.8), Some(0.2), Some(0.3)], (Some(0.8), Some(0.2))),
+        ] {
+            let names = ["precursor_purity", "reporter_interference", "interference"];
+            let fields = names.into_iter().zip(values).map(|(name, value)| {
+                (
+                    Arc::new(Field::new(name, DataType::Float64, true)),
+                    Arc::new(Float64Array::from(vec![value])) as ArrayRef,
+                )
+            });
+            let scores = Arc::new(StructArray::from(fields.collect::<Vec<_>>()));
+            assert_eq!(measures_of("additional_scores", scores)?, expected);
+        }
+        Ok(())
+    }
+
     #[test]
     fn flat_columns_stand_in_for_scores_qpx_keeps_only_there()
     -> Result<(), Box<dyn std::error::Error>> {
@@ -1624,7 +2076,7 @@ mod tests {
                 batch.column_by_name("additional_scores").is_none(),
                 "{name}"
             );
-            let score = super::flatten_qpx_batch_with_score(&batch, name)?[0]
+            let score = super::flatten_qpx_batch_with_score(&batch, name)?.0[0]
                 .selected_score
                 .ok_or("missing score")?;
             assert_eq!(
@@ -1652,7 +2104,7 @@ mod tests {
                 "precursor_qvalue",
                 Arc::new(Float64Array::from(vec![Some(0.01)])),
             )?;
-            let score = super::flatten_qpx_batch_with_score(&batch, "qvalue")?[0].selected_score;
+            let score = super::flatten_qpx_batch_with_score(&batch, "qvalue")?.0[0].selected_score;
             assert_eq!(score.map(|score| score.value), expected);
         }
         Ok(())
@@ -1698,7 +2150,9 @@ mod tests {
     #[test]
     fn imputed_labels_drop_entries_and_modifications_are_optional()
     -> Result<(), Box<dyn std::error::Error>> {
-        let batch = id_run_batch(None, new_qpx_intensities()?)?;
+        // The imputed channel is gone before the largest channel sets the residue.
+        let row = labeled_intensities(&[("TMT126", 1.0e12), ("TMT127", 2000.0)])?;
+        let batch = id_run_batch(None, row)?;
         let mut labels = ListBuilder::new(StringBuilder::new());
         labels.values().append_value("TMT126");
         labels.append(true);
@@ -1713,6 +2167,7 @@ mod tests {
             let records = flatten_qpx_batch(&batch)?;
             assert_eq!(records.len(), 1);
             assert_eq!(records[0].label.as_deref(), Some("TMT127"));
+            assert_eq!(records[0].intensity, 2000.0);
             assert_eq!(records[0].modifications.is_some(), with_modifications);
         }
         Ok(())

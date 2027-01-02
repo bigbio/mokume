@@ -54,7 +54,8 @@ fn minimum_ratio_count_is_per_pair_not_per_protein() -> Result<()> {
     let strict = solve(rows, 2)?;
     close(strict.intensities[1].1 / strict.intensities[0].1, 2.0);
     assert_eq!(strict.intensities[2].1, 0.0);
-    close(strict.intensities.iter().map(|(_, x)| x).sum(), 165.0);
+    // The unquantified sample's 10.0 does not enter the scale.
+    close(strict.intensities.iter().map(|(_, x)| x).sum(), 155.0);
     let relaxed = solve(rows, 1)?;
     close(relaxed.intensities[2].1 / relaxed.intensities[0].1, 4.0);
     Ok(())
@@ -90,7 +91,7 @@ fn missing_and_invalid_values_never_support_edges() -> Result<()> {
     )?;
     close(result.intensities[1].1 / result.intensities[0].1, 2.0);
     assert_eq!(result.intensities[2].1, 0.0);
-    close(result.intensities.iter().map(|(_, x)| x).sum(), 16.0);
+    close(result.intensities.iter().map(|(_, x)| x).sum(), 9.0);
     Ok(())
 }
 

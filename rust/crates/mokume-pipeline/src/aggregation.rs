@@ -1,18 +1,30 @@
+pub(crate) mod coisolation;
 mod feature;
 pub(crate) mod maxlfq;
-mod vref;
+pub(crate) mod vref;
+pub(crate) mod weights;
 use std::sync::Arc;
 
+use crate::aggregation::coisolation::Coisolation;
 use crate::peptide_normalization::push_peptide_max;
 use crate::plex::RunPlexes;
+use crate::protein_matrix::ProteinValues;
 use crate::solvers::DirectLfqCells;
 use crate::state::{CellKey, PeptideCellKey};
 use crate::technical_replicates::{ReplicateMaxima, TechnicalReplicate};
 use crate::{
     BTreeSet, HashMap, HashSet, PathBuf, PeptideId, PibaqFamilyRows, PibaqSharedMode, ProteinId,
-    QuantMethod, RunCellKey, RunNormalizationTransform, SampleId,
+    QuantMethod, RunCellKey, RunId, RunNormalizationTransform, SampleId, ScanMeasures,
 };
 pub(crate) use vref::VrefMedianAggregation;
+
+/// What an aggregation hands over to the protein matrix.
+pub(crate) struct RolledUp {
+    pub(crate) values: ProteinValues,
+    /// Each cell's precision, for `cell_precision`.
+    pub(crate) precision: HashMap<CellKey, f64>,
+    pub(crate) coisolation: Option<Coisolation>,
+}
 
 #[derive(Debug)]
 pub(crate) enum FeatureAggregation {
@@ -279,14 +291,17 @@ pub(crate) struct PeptideSampleKey {
 #[derive(Debug, Clone)]
 pub(crate) struct RatioPsm {
     pub(crate) protein: ProteinId,
+    /// The peptide whose ratio is the median over its precursors.
     pub(crate) peptide: PeptideId,
-    pub(crate) charge: i32,
+    /// The peptidoform and charge measured in both channels of a ratio.
+    pub(crate) precursor: PeptideId,
     pub(crate) sample: SampleId,
     pub(crate) plex: u32,
     pub(crate) intensity: f64,
 }
 
-pub(crate) type RatioPsmKey = (ProteinId, PeptideId, i32, SampleId, u32);
+/// (protein, peptide, precursor, sample, plex).
+pub(crate) type RatioPsmKey = (ProteinId, PeptideId, PeptideId, SampleId, u32);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RatioFractionMerge {
@@ -366,10 +381,12 @@ pub(crate) struct AggregationMeasurement<'a> {
     /// ratio method reads it.
     pub(crate) data_file: &'a str,
     pub(crate) label: Option<&'a str>,
-    pub(crate) charge: i32,
     /// Quantified by match-between-runs without an identification in its run.
     pub(crate) transferred: bool,
     pub(crate) replicate: Option<TechnicalReplicate>,
     /// Source row: the reporter channels of one PSM share it.
     pub(crate) row: u64,
+    /// Run of the source row; only vref-median reads it.
+    pub(crate) run: RunId,
+    pub(crate) measures: ScanMeasures,
 }

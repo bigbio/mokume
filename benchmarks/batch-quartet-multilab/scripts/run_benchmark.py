@@ -2,6 +2,9 @@
 """
 Benchmark: mokume vs Paper Methods for Batch Effect Correction
 
+Archived: its method labels do not match what it runs (see "Archived script"
+in the benchmark README). Use refresh_rust.py for current results.
+
 This script reproduces the benchmark from:
 Chen Q, et al. (2025) "Protein-level batch-effect correction enhances
 robustness in MS-based proteomics" Nature Communications.

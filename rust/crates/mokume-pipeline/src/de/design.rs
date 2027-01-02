@@ -274,6 +274,11 @@ pub(super) fn run_contrasts(
             "--de-covariate and --de-block require --de-method limma or deqms",
         ));
     };
+    if matrix.coisolation.is_some() {
+        warn!(
+            "co-isolated peptides cause an error of the log2 fold changes in all replicates, which a design with --de-covariate or --de-block does not include"
+        );
+    }
     let raw_sdrf = raw_sdrf
         .ok_or_else(|| invalid_input("differential expression requires an SDRF file (--sdrf)"))?;
     let mut design = ModelDesign::new(
@@ -332,7 +337,10 @@ fn run_contrast(
     let (fdr, log2fc) = (config.fdr_threshold, config.log2fc_threshold);
     // `run_contrasts` admits only limma and DEqMS.
     let results = if method == MemberMethod::Deqms {
-        deqms_design(&proteins, &row_refs, &spec, &peptide_counts, fdr, log2fc)?
+        let (results, fallback) =
+            deqms_design(&proteins, &row_refs, &spec, &peptide_counts, fdr, log2fc)?;
+        super::log_deqms_fallback(fallback);
+        results
     } else {
         limma_design(&proteins, &row_refs, &spec, fdr, log2fc)?
     };
@@ -342,6 +350,7 @@ fn run_contrast(
         rows: &row_refs,
         peptide_counts: &peptide_counts,
         precision: None,
+        shared_variance: None,
         n_a: group_a.len(),
         n_b: group_b.len(),
     };

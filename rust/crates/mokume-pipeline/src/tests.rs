@@ -20,7 +20,9 @@ use crate::normalization_factors::{
     NormalizationFactorCollector, has_removed_accession, load_normalization_proteins,
     passes_feature_filter,
 };
-use crate::peptide_normalization::{sum_canonical_cell, sum_peptide_values};
+use crate::peptide_normalization::{
+    apply_dataset_norm_to_peptide_cells, sum_canonical_cell, sum_peptide_values,
+};
 use crate::pibaq::allocation::FamilyCounts;
 use crate::pibaq::allocation::finalize_family_resolved;
 use crate::pibaq::evidence::PibaqRowType;
@@ -53,10 +55,10 @@ use mokume_core::{
     BatchCorrectionConfig, DifferentialExpressionConfig, DirectLfqConfig, FeatureToProteinsConfig,
     FilterConfig, ImputationConfig, InputConfig, IrsConfig, MaxLfqConfig, MokumeError,
     NormalizationConfig, OutputConfig, OutputFormat, PeptideId, PibaqConfig, PibaqFamilyRows,
-    PibaqSharedMode, ProteinId, QuantMethod, RatioConfig, RuntimeConfig, SampleId, SharedPeptides,
-    StringIdRegistry, TmtConfig, TransferredFeatures,
+    PibaqSharedMode, ProteinId, QuantMethod, RatioConfig, RunId, RuntimeConfig, SampleId,
+    SharedPeptides, StringIdRegistry, TmtConfig, TransferredFeatures,
 };
-use mokume_io::{QpxFeatureRecord, SdrfRawTable, SdrfTable};
+use mokume_io::{QpxFeatureRecord, ScanMeasures, SdrfRawTable, SdrfTable};
 use mokume_normalization::{RunCellKey, RunNormalizationTransform, SampleNormalizationMethod};
 use shared::{
     assert_close, base_config, batch_test_matrix, combat_on_log2, contextual_peptide_export,
@@ -304,6 +306,7 @@ pub(crate) mod shared {
             excluded_samples: HashSet::new(),
             peptide_counts: std::collections::HashMap::new(),
             precision: std::collections::HashMap::new(),
+            coisolation: None,
             values: ProteinValues::Cells(cells),
             values_are_log2: false,
         };
@@ -486,13 +489,15 @@ pub(crate) mod shared {
                 &fixture.canonical_peptides,
                 &StringIdRegistry::<SampleId>::new(),
             )?
-            .0
+            .values
             .protein_ids())
     }
 }
 mod accessions;
 mod aggregation;
 mod batch;
+mod centring;
+mod coisolation;
 mod correlation;
 mod covariates;
 mod exports;
@@ -500,6 +505,7 @@ mod features_to_peptides;
 mod from_peptides;
 mod irs;
 mod normalization_factors;
+mod omitted;
 mod peptide_normalization;
 mod pibaq;
 mod plex;
@@ -509,3 +515,4 @@ mod sites;
 mod state;
 mod validation;
 mod vref;
+mod weights;

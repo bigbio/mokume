@@ -411,7 +411,7 @@ def plot_mean_cv(metrics: pd.DataFrame, output: Path) -> None:
         0,
         1.015,
         "Same complete protein-condition universe across all methods; "
-        "no normalization or imputation",
+        "no run or sample normalization except inside DirectLFQ; no imputation",
         transform=axis.transAxes,
         color="#475569",
         fontsize=9,
@@ -444,7 +444,7 @@ def plot_cv_distribution(cv_values: pd.DataFrame, output: Path) -> None:
         median.set_linewidth(1.4)
     axis.set_ylabel("Within-condition CV (%)")
     axis.set_title("Protein-condition CV distributions", loc="left", weight="bold")
-    axis.set_ylim(0, float(cv_values["cv"].quantile(0.95) * 100 * 1.05))
+    axis.set_ylim(bottom=0)
     axis.tick_params(axis="x", rotation=20)
     style_axis(axis)
     figure.tight_layout()

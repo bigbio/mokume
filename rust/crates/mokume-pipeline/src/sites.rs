@@ -10,19 +10,19 @@
 //! by multiplicity (the number of sites of the modification on the peptide).
 
 use mokume_io::{
-    LocalizationCounts, LocalizedSite, ModificationTargets, SITE_COLUMNS, SiteRow,
+    LocalizationCounts, LocalizedSite, ModificationTargets, PendingOutput, SITE_COLUMNS, SiteRow,
     read_localized_sites, write_site_parquet,
 };
 
 use crate::accessions::register_id;
 use crate::aggregation::{AggregationMeasurement, RatioAggregation};
-use crate::qpx_stream::stream_qpx_features;
+use crate::qpx_stream::stream_selected_qpx_features;
 use crate::state::CellKey;
 use crate::technical_replicates::ReplicatedSamples;
 use crate::{
     HashMap, HashSet, IrsConfig, MemoryPlan, Path, PathBuf, PeptideId, ProteinId, QpxFeatureRecord,
-    RatioConfig, Result, SampleId, SdrfLookupCache, SdrfRawTable, SdrfTable, StringIdRegistry,
-    WriterBuilder, create_parent_dir, csv_error, format_float, info, invalid_input,
+    RatioConfig, Result, RunId, SampleId, SdrfLookupCache, SdrfRawTable, SdrfTable,
+    StringIdRegistry, WriterBuilder, csv_error, format_float, info, invalid_input,
 };
 
 /// Default `--max-local-flr`.
@@ -81,6 +81,7 @@ pub fn run_features_to_sites(config: &FeatureToSitesConfig) -> Result<SitesSumma
             "features2sites requires at least one localization file",
         ));
     }
+    crate::output_paths::check_site_paths(config)?;
     let raw_sdrf = SdrfRawTable::from_path(&config.sdrf)?;
     let (sites, localization) = SiteIndex::read(config, &raw_sdrf)?;
     let sdrf = SdrfTable::from_path(&config.sdrf)?;
@@ -88,9 +89,15 @@ pub fn run_features_to_sites(config: &FeatureToSitesConfig) -> Result<SitesSumma
     // Every site with a ratio is reported, however few precursors it has.
     let ratio = RatioAggregation::from_options(&config.irs, &config.ratio, 0, &sdrf, &raw_sdrf)?;
     let mut join = SiteJoin::new(&sites, &sdrf, ratio);
-    stream_qpx_features(&config.parquet, &MemoryPlan::unlimited(), None, |feature| {
-        join.push(&feature)
-    })?;
+    let memory = MemoryPlan::unlimited();
+    stream_selected_qpx_features(
+        &config.parquet,
+        Some(&sdrf),
+        &memory,
+        None,
+        false,
+        |feature| join.push(&feature),
+    )?;
     if join.features > 0 && join.with_feature_id == 0 {
         return Err(invalid_input(format!(
             "QPX parquet `{}` has no feature_id readable as an integer; features2sites joins features to localizations on it",
@@ -257,10 +264,11 @@ impl<'a> SiteJoin<'a> {
                 sample_name,
                 data_file: &record.data_file,
                 label: record.label.as_deref(),
-                charge: feature.charge,
                 transferred: feature.transferred,
                 replicate,
                 row: 0,
+                run: RunId(0),
+                measures: feature.measures,
             });
         }
         Ok(())
@@ -336,16 +344,16 @@ fn site_row(
 }
 
 fn write_sites(path: &Path, rows: &[SiteRow]) -> Result<()> {
-    create_parent_dir(path)?;
     let parquet = path
         .extension()
         .is_some_and(|extension| extension.eq_ignore_ascii_case("parquet"));
     if parquet {
         return write_site_parquet(path, rows);
     }
+    let pending = PendingOutput::new(path)?;
     let mut writer = WriterBuilder::new()
         .delimiter(b'\t')
-        .from_path(path)
+        .from_path(pending.path())
         .map_err(|source| csv_error(path, source))?;
     writer
         .write_record(SITE_COLUMNS)
@@ -368,7 +376,9 @@ fn write_sites(path: &Path, rows: &[SiteRow]) -> Result<()> {
     writer.flush().map_err(|source| crate::MokumeError::Io {
         path: path.to_path_buf(),
         source,
-    })
+    })?;
+    drop(writer);
+    pending.commit()
 }
 
 fn log_summary(config: &FeatureToSitesConfig, summary: &SitesSummary, rows: usize) {
@@ -383,6 +393,7 @@ fn log_summary(config: &FeatureToSitesConfig, summary: &SitesSummary, rows: usiz
         psms = counts.psms,
         decoys = counts.decoys,
         not_localized = counts.not_localized,
+        unknown_run = counts.unknown_run,
         protein_missing = counts.protein_missing,
         no_anchor = counts.no_anchor,
         repeated_peptide = counts.repeated_peptide,

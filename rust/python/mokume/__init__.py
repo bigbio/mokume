@@ -21,6 +21,8 @@ import importlib
 import sys
 import warnings
 
+from mokume.io._csv import read_identified_csv
+
 flags_for = getattr(importlib.import_module(f"{__name__}._command_flags"), "flags_for")
 _NATIVE_EXTENSION = importlib.import_module("mokume._mokume")
 _differential_expression = getattr(_NATIVE_EXTENSION, "differential_expression")
@@ -202,7 +204,9 @@ def impute_matrix(values, method, **options):
     """Run matrix-level Rust imputation without QPX I/O.
 
     MinProb and QRILC accept ``seed`` (42) and ``tune_sigma`` (1.0).
-    Their random streams differ from R.
+    Their random streams differ from R. The ``zero`` method fills with 0 on
+    the internal log2 scale. This API returns linear intensities, so the fill
+    is 1. In an already-log2 quantification output the fill stays 0.
     """
     return _impute_matrix(values, method, options or None)
 
@@ -313,18 +317,20 @@ def qc_report(
     and ``unimputed_matrix`` accept exported table paths or DataFrames.
     """
     _bootstrap()
-    import pandas as pd
-
     from mokume.reports.qc_report import generate_qc_report
 
-    protein_df = pd.read_csv(protein_matrix)
+    protein_df = read_identified_csv(protein_matrix)
     sample_to_condition = {}
     if sdrf:
         from mokume.normalization.irs import detect_condition_from_sdrf
 
         sample_to_condition = detect_condition_from_sdrf(sdrf)
     de_df = (
-        pd.read_csv(de_results, float_precision="round_trip") if de_results else None
+        read_identified_csv(
+            de_results, float_precision="round_trip", id_columns=("ProteinName",)
+        )
+        if de_results
+        else None
     )
     return generate_qc_report(
         protein_df,
@@ -351,8 +357,6 @@ def workflow_comparison(
     or ``sdrf`` (path), and ``is_log2``. Returns the output path.
     """
     _bootstrap()
-    import pandas as pd
-
     from mokume.reports.workflow_comparison import generate_comparison_report
 
     built = []
@@ -360,14 +364,20 @@ def workflow_comparison(
         entry = {"name": workflow["name"], "is_log2": workflow.get("is_log2", False)}
         protein = workflow.get("protein_df")
         entry["protein_df"] = (
-            protein if protein is not None else pd.read_csv(workflow["protein_matrix"])
+            protein
+            if protein is not None
+            else read_identified_csv(workflow["protein_matrix"])
         )
         de_results = workflow.get("de_results")
         if de_results is not None:
             entry["de_results"] = (
                 de_results
                 if hasattr(de_results, "columns")
-                else pd.read_csv(de_results, float_precision="round_trip")
+                else read_identified_csv(
+                    de_results,
+                    float_precision="round_trip",
+                    id_columns=("ProteinName",),
+                )
             )
         condition = workflow.get("sample_to_condition")
         if condition is None and workflow.get("sdrf"):
@@ -387,7 +397,8 @@ def impute(matrix, method, output=None, **kwargs):
     Pass a DataFrame or a CSV path with protein identifiers in the first column
     and samples in the remaining columns. Rust treats NaN and nonpositive
     intensities as missing and applies the selected method on the log2 scale.
-    Method names and keyword options follow :func:`impute_matrix`.
+    Method names and keyword options follow :func:`impute_matrix`. The ``zero``
+    method fills with 0 on the internal log2 scale and returns 1 in the linear matrix.
 
     Returns a linear-intensity DataFrame with the input index and columns.
     If ``output`` is provided, also writes the result to CSV.
@@ -395,7 +406,13 @@ def impute(matrix, method, output=None, **kwargs):
     _bootstrap()
     import pandas as pd
 
-    frame = matrix if hasattr(matrix, "columns") else pd.read_csv(matrix, index_col=0)
+    if hasattr(matrix, "columns"):
+        frame = matrix
+    else:
+        frame = read_identified_csv(matrix)
+        frame = frame.set_index(frame.columns[0])
+        if frame.index.name == "Unnamed: 0":
+            frame.index.name = None
     values = frame.to_numpy(dtype=float, na_value=float("nan")).tolist()
     result = pd.DataFrame(
         impute_matrix(values, method, **kwargs),

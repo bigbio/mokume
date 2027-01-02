@@ -740,6 +740,7 @@ pub(crate) fn qpx_row_proteins(rows: &[QpxRow<'_>]) -> Result<ArrayRef, Box<dyn 
 /// an `(label, intensity)` pair in the `intensities[]` list. The QPX flattener
 /// emits one `QpxFeatureRecord` per channel, so the IRS reference-channel filter
 /// (`label == irs_channel`) sees the per-channel `label` directly.
+#[derive(Clone, Copy)]
 pub(crate) struct TmtRow<'a> {
     pub(crate) sequence: &'a str,
     pub(crate) run_file_name: &'a str,
@@ -750,6 +751,70 @@ pub(crate) struct TmtRow<'a> {
 /// Writer for multi-channel TMT QPX parquets (channel-aware sibling of
 /// [`write_qpx_rows`], whose rows are single label-free intensities).
 pub(crate) fn write_qpx_tmt_rows(path: &Path, rows: &[TmtRow<'_>]) -> Result<(), Box<dyn Error>> {
+    write_tmt_batch(path, &qpx_tmt_batch(rows)?, None)
+}
+
+/// [`write_qpx_tmt_rows`] as andes writes them, with the `precursor_purity` of
+/// each row.
+pub(crate) fn write_andes_tmt_rows(
+    path: &Path,
+    rows: &[(TmtRow<'_>, f64)],
+) -> Result<(), Box<dyn Error>> {
+    let fields = Fields::from(vec![
+        Field::new("score_name", DataType::Utf8, false),
+        Field::new("score_value", DataType::Float64, false),
+        Field::new("higher_better", DataType::Boolean, true),
+    ]);
+    let count = rows.len();
+    let scores = StructArray::new(
+        fields.clone(),
+        vec![
+            Arc::new(StringArray::from(vec!["precursor_purity"; count])) as ArrayRef,
+            Arc::new(Float64Array::from_iter_values(
+                rows.iter().map(|(_, purity)| *purity),
+            )) as ArrayRef,
+            Arc::new(BooleanArray::from(vec![true; count])) as ArrayRef,
+        ],
+        None,
+    );
+    let scores = ListArray::new(
+        Arc::new(Field::new("item", DataType::Struct(fields), true)),
+        OffsetBuffer::from_lengths(vec![1; count]),
+        Arc::new(scores),
+        None,
+    );
+    let rows = rows.iter().map(|(row, _)| *row).collect::<Vec<_>>();
+    let batch = qpx_tmt_batch(&rows)?;
+    let mut fields = batch.schema().fields().to_vec();
+    fields.push(Arc::new(Field::new(
+        "additional_scores",
+        scores.data_type().clone(),
+        true,
+    )));
+    let mut columns = batch.columns().to_vec();
+    columns.push(Arc::new(scores));
+    let batch = RecordBatch::try_new(Arc::new(Schema::new(fields)), columns)?;
+    let properties = WriterProperties::builder()
+        .set_key_value_metadata(Some(vec![KeyValue::new(
+            "creator".to_owned(),
+            "andes".to_owned(),
+        )]))
+        .build();
+    write_tmt_batch(path, &batch, Some(properties))
+}
+
+fn write_tmt_batch(
+    path: &Path,
+    batch: &RecordBatch,
+    properties: Option<WriterProperties>,
+) -> Result<(), Box<dyn Error>> {
+    let mut writer = ArrowWriter::try_new(File::create(path)?, batch.schema(), properties)?;
+    writer.write(batch)?;
+    writer.close()?;
+    Ok(())
+}
+
+fn qpx_tmt_batch(rows: &[TmtRow<'_>]) -> Result<RecordBatch, Box<dyn Error>> {
     let sequence = Arc::new(StringArray::from(
         rows.iter().map(|row| row.sequence).collect::<Vec<_>>(),
     )) as ArrayRef;
@@ -798,8 +863,8 @@ pub(crate) fn write_qpx_tmt_rows(path: &Path, rows: &[TmtRow<'_>]) -> Result<(),
         intensities_field,
         proteins_field,
     ]));
-    let batch = RecordBatch::try_new(
-        schema.clone(),
+    Ok(RecordBatch::try_new(
+        schema,
         vec![
             sequence,
             peptidoform,
@@ -810,12 +875,7 @@ pub(crate) fn write_qpx_tmt_rows(path: &Path, rows: &[TmtRow<'_>]) -> Result<(),
             intensities,
             proteins,
         ],
-    )?;
-    let file = File::create(path)?;
-    let mut writer = ArrowWriter::try_new(file, schema, None)?;
-    writer.write(&batch)?;
-    writer.close()?;
-    Ok(())
+    )?)
 }
 
 pub(crate) fn qpx_tmt_proteins(rows: &[TmtRow<'_>]) -> Result<ArrayRef, Box<dyn Error>> {

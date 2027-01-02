@@ -171,6 +171,70 @@ mod cases {
     }
 
     #[test]
+    fn output_naming_the_input_parquet_is_refused_before_writing()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let tempdir = tempfile::tempdir()?;
+        let parquet = tempdir.path().join("features.parquet");
+        fs::write(&parquet, b"PAR1 kept")?;
+        let mut config = base_config(parquet.clone());
+        config.output.protein_matrix = tempdir.path().join(".").join("features.parquet");
+
+        let Some(error) = run_features_to_proteins(&config).err() else {
+            return Err("an output over the input parquet was accepted".into());
+        };
+        let error = error.to_string();
+        assert!(error.contains("would overwrite the input file"), "{error}");
+        assert_eq!(fs::read(&parquet)?, b"PAR1 kept");
+        Ok(())
+    }
+
+    #[test]
+    fn de_output_naming_the_protein_matrix_is_refused() -> Result<(), Box<dyn std::error::Error>> {
+        let tempdir = tempfile::tempdir()?;
+        let parquet = tempdir.path().join("features.parquet");
+        fs::write(&parquet, b"PAR1")?;
+        let mut config = base_config(parquet);
+        let sdrf = tempdir.path().join("sdrf.tsv");
+        fs::write(&sdrf, "source name\tcomment[data file]\n")?;
+        config.input.sdrf = Some(sdrf);
+        config.output.protein_matrix = tempdir.path().join("same.csv");
+        config.differential_expression.enabled = true;
+        config.differential_expression.contrasts = Some(vec!["A vs B".to_owned()]);
+        config.differential_expression.output = Some(tempdir.path().join("same.csv"));
+
+        let Some(error) = run_features_to_proteins(&config).err() else {
+            return Err("DE output over the protein matrix was accepted".into());
+        };
+        let error = error.to_string();
+        assert!(error.contains("are the same file"), "{error}");
+        Ok(())
+    }
+
+    #[test]
+    fn contrasts_joining_to_one_file_name_are_refused() -> Result<(), Box<dyn std::error::Error>> {
+        let tempdir = tempfile::tempdir()?;
+        let parquet = tempdir.path().join("features.parquet");
+        fs::write(&parquet, b"PAR1")?;
+        let mut config = base_config(parquet);
+        let sdrf = tempdir.path().join("sdrf.tsv");
+        fs::write(&sdrf, "source name\tcomment[data file]\n")?;
+        config.input.sdrf = Some(sdrf);
+        config.output.protein_matrix = tempdir.path().join("proteins.csv");
+        config.differential_expression.enabled = true;
+        config.differential_expression.contrasts =
+            Some(vec!["A-B vs C".to_owned(), "A vs B-C".to_owned()]);
+        config.differential_expression.output = Some(tempdir.path().join("de.csv"));
+
+        let Some(error) = run_features_to_proteins(&config).err() else {
+            return Err("contrasts writing one file were accepted".into());
+        };
+        let error = error.to_string();
+        assert!(error.contains("would both write"), "{error}");
+        assert!(error.contains("de_A-B-C.csv"), "{error}");
+        Ok(())
+    }
+
+    #[test]
     fn protein_fdr_lookup_uses_the_qpx_group_not_a_renamed_one() {
         let accessions = vec!["CONTAM_P1".to_owned(), "P1".to_owned()];
         let passing = HashSet::from([super::protein_group_name(&accessions).unwrap_or_default()]);

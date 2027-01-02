@@ -10,6 +10,8 @@ use arrow::record_batch::RecordBatch;
 use mokume_core::{MokumeError, Result};
 use parquet::arrow::ArrowWriter;
 
+use crate::PendingOutput;
+
 /// Columns of the site table, in output order.
 pub const SITE_COLUMNS: [&str; 9] = [
     "site_id",
@@ -55,7 +57,8 @@ pub fn write_site_parquet(path: &Path, rows: &[SiteRow]) -> Result<()> {
     ]));
     let batch = RecordBatch::try_new(schema.clone(), site_arrays(path, rows)?)
         .map_err(|source| parquet_error(path, &source.to_string()))?;
-    let file = File::create(path).map_err(|source| MokumeError::Io {
+    let pending = PendingOutput::new(path)?;
+    let file = File::create(pending.path()).map_err(|source| MokumeError::Io {
         path: path.to_path_buf(),
         source,
     })?;
@@ -67,7 +70,7 @@ pub fn write_site_parquet(path: &Path, rows: &[SiteRow]) -> Result<()> {
     writer
         .close()
         .map_err(|source| parquet_error(path, &source.to_string()))?;
-    Ok(())
+    pending.commit()
 }
 
 /// The columns of [`SITE_COLUMNS`] for `rows`, in order.

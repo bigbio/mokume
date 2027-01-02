@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
@@ -247,6 +247,50 @@ impl SdrfTable {
             }
         }
         Ok(())
+    }
+
+    /// Whether the table has the run but not this channel of it. The run view
+    /// of the feature file names every channel, so it omits none.
+    pub(crate) fn omits_channel(&self, run_file_name: &str, label: &str) -> bool {
+        let run = normalize_file_key(run_file_name);
+        !self.exact
+            && self.by_run.contains_key(&run)
+            && !self
+                .by_run_label
+                .contains_key(&(run, normalize_label_key(label)))
+    }
+
+    /// Accepts an omitted channel when `found` has every channel of its run in
+    /// the table.
+    pub(crate) fn check_omitted_channel(
+        &self,
+        run_file_name: &str,
+        label: &str,
+        found: &HashSet<String>,
+    ) -> Result<()> {
+        let listed = self
+            .by_run
+            .get(&normalize_file_key(run_file_name))
+            .into_iter()
+            .flatten()
+            .filter_map(|index| self.records[*index].label.as_deref())
+            .map(normalize_label_key)
+            .collect::<BTreeSet<_>>();
+        if listed.is_empty() {
+            return self.lookup(run_file_name, Some(label)).map(|_| ());
+        }
+        let absent = listed
+            .iter()
+            .filter(|label| !found.contains(*label))
+            .map(|label| format!("`{label}`"))
+            .collect::<Vec<_>>();
+        if absent.is_empty() {
+            return Ok(());
+        }
+        Err(invalid_input(format!(
+            "QPX run `{run_file_name}` and label `{label}` have no exact SDRF match, and no feature has {}, which the SDRF lists for the run; name the channels as the features do",
+            absent.join(", ")
+        )))
     }
 
     fn unmatched_label(&self, run_file_name: &str, label: &str, indices: &[usize]) -> MokumeError {

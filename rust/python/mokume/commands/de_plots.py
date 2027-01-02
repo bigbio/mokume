@@ -44,6 +44,8 @@ import argparse
 import importlib
 import sys
 
+from mokume.io._csv import read_identified_csv
+
 from mokume.commands._de_cli import (
     add_de_result_arguments,
     add_protein_matrix_argument,
@@ -110,13 +112,15 @@ def _significant_de_proteins(de_df, log2fc_threshold, fdr_threshold):
     ]
 
 
-def _generate_volcano_plots(pd, contrasts, plot_dir, args):
+def _generate_volcano_plots(contrasts, plot_dir, args):
     """Draw one volcano plot per contrast."""
     from mokume.plotting.differential_expression import plot_volcano
 
     highlight = args.highlight_protein or None
     for key, cond_a, cond_b, de_csv in contrasts:
-        de_df = pd.read_csv(de_csv, float_precision="round_trip")
+        de_df = read_identified_csv(
+            de_csv, float_precision="round_trip", id_columns=("ProteinName",)
+        )
         output_file = str(plot_dir / "volcano_{0}.png".format(key))
         plot_volcano(
             de_df,
@@ -130,16 +134,34 @@ def _generate_volcano_plots(pd, contrasts, plot_dir, args):
         print("Volcano plot saved to {0}".format(output_file))
 
 
-def _generate_heatmap_plots(
-    pd, contrasts, protein_df, sample_to_condition, plot_dir, args
-):
+def _contrast_columns(protein_df, sample_to_condition, conditions):
+    """The protein table and sample mapping restricted to one contrast."""
+    protein_col = protein_df.columns[0]
+    samples = [
+        sample
+        for sample in protein_df.columns
+        if sample != protein_col and sample_to_condition.get(sample) in conditions
+    ]
+    mapping = {
+        sample: condition
+        for sample, condition in sample_to_condition.items()
+        if condition in conditions
+    }
+    return protein_df[[protein_col] + samples], mapping
+
+
+def _generate_heatmap_plots(contrasts, protein_df, sample_to_condition, plot_dir, args):
     """Draw one DE heatmap per contrast."""
     from mokume.plotting.differential_expression import plot_heatmap
 
-    protein_col = protein_df.columns[0]
     for key, cond_a, cond_b, de_csv in contrasts:
-        de_df = pd.read_csv(de_csv, float_precision="round_trip")
-        sig = _significant_de_proteins(de_df, args.log2fc, args.fdr)
+        sig = _significant_de_proteins(
+            read_identified_csv(
+                de_csv, float_precision="round_trip", id_columns=("ProteinName",)
+            ),
+            args.log2fc,
+            args.fdr,
+        )
         if sig.empty:
             print("Heatmap skipped for {0}: no significant proteins".format(key))
             continue
@@ -152,20 +174,12 @@ def _generate_heatmap_plots(
             .head(50)
             .tolist()
         )
-        contrast_samples = [
-            sample
-            for sample in protein_df.columns
-            if sample != protein_col
-            and sample_to_condition.get(sample) in (cond_a, cond_b)
-        ]
-        contrast_mapping = {
-            sample: condition
-            for sample, condition in sample_to_condition.items()
-            if condition in (cond_a, cond_b)
-        }
+        contrast_df, contrast_mapping = _contrast_columns(
+            protein_df, sample_to_condition, (cond_a, cond_b)
+        )
         output_file = str(plot_dir / "heatmap_{0}.png".format(key))
         plot_heatmap(
-            protein_df[[protein_col] + contrast_samples],
+            contrast_df,
             contrast_mapping,
             proteins=sig_proteins,
             title="DE Heatmap: {0} (top {1}/{2} sig)".format(
@@ -231,7 +245,7 @@ def main(argv=None, mode="de"):
     # Import pandas / mokume.plotting lazily so a clear message is printed when
     # the analysis extra is missing, rather than an opaque ImportError trace.
     try:
-        import pandas as pd
+        importlib.import_module("pandas")
     except ImportError as exc:  # pragma: no cover - environment guard
         raise SystemExit(
             "DE plots aborted: pandas is not installed ({0}). "
@@ -252,7 +266,7 @@ def main(argv=None, mode="de"):
             "are not installed. Install with: pip install mokume[analysis]"
         )
 
-    protein_df = pd.read_csv(args.protein_matrix)
+    protein_df = read_identified_csv(args.protein_matrix)
 
     # Sample -> condition mapping (heatmap annotation + PCA coloring), restricted
     # to columns present in the protein matrix.
@@ -274,17 +288,17 @@ def main(argv=None, mode="de"):
     plot_dir = Path(args.outdir)
     plot_dir.mkdir(parents=True, exist_ok=True)
 
-    _render_de_plots(pd, protein_df, sample_to_condition, plot_dir, args)
+    _render_de_plots(protein_df, sample_to_condition, plot_dir, args)
     return 0
 
 
-def _render_de_plots(pd, protein_df, sample_to_condition, plot_dir, args):
+def _render_de_plots(protein_df, sample_to_condition, plot_dir, args):
     """Dispatch plots after inputs and output directory have been prepared."""
     if args.volcano:
-        _generate_volcano_plots(pd, args.contrast, plot_dir, args)
+        _generate_volcano_plots(args.contrast, plot_dir, args)
     if args.heatmap:
         _generate_heatmap_plots(
-            pd, args.contrast, protein_df, sample_to_condition, plot_dir, args
+            args.contrast, protein_df, sample_to_condition, plot_dir, args
         )
     if args.ma or len(args.contrast) > 1:
         diagnostics = importlib.import_module("mokume.commands._de_diagnostics")

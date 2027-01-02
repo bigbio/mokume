@@ -1,6 +1,7 @@
 """Detect condition labels from SDRF metadata."""
 
 import re
+from collections import Counter
 
 from mokume.core.constants import load_sdrf
 from mokume.core.logger import get_logger
@@ -27,6 +28,21 @@ def _shorten_factor_label(raw_label: str) -> str:
         if key in parts:
             return parts[key]
     return next(iter(parts.values()), raw_label)
+
+
+def _condition_labels(values) -> dict[str, str]:
+    """Label each factor value by its short form unless another value shares it.
+
+    Two conditions such as ``QY=12500 amol;CN=UPS1`` and
+    ``QY=12500 amol;CN=UPS2`` both shorten to ``12500 amol``; they keep their
+    full values so they stay apart, as in the Rust differential expression.
+    """
+    values = set(values)
+    shorts = {value: _shorten_factor_label(value) for value in values}
+    shared = Counter(shorts.values())
+    return {
+        value: short if shared[short] == 1 else value for value, short in shorts.items()
+    }
 
 
 def detect_condition_from_sdrf(
@@ -75,17 +91,16 @@ def detect_condition_from_sdrf(
                 if c.startswith("factor value[") or c.startswith("characteristics[")
             )
         )
+    labels = _condition_labels(map(str, sdrf[factor_col]))
     sample_to_condition = {}
     for _, row in sdrf.drop_duplicates(subset=["source name"]).iterrows():
-        sample_to_condition[row["source name"]] = _shorten_factor_label(
-            str(row[factor_col])
-        )
+        sample_to_condition[row["source name"]] = labels[str(row[factor_col])]
 
     # Also map run file names to conditions for run-level protein matrices
     data_file_col = "comment[data file]"
     if data_file_col in sdrf.columns:
         for _, row in sdrf.iterrows():
-            condition = _shorten_factor_label(str(row[factor_col]))
+            condition = labels[str(row[factor_col])]
             raw_name = str(row[data_file_col])
             # Strip any of the common MS raw-file extensions (single or
             # archive-wrapped) so the stem matches run-level matrix columns.

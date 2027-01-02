@@ -215,7 +215,7 @@ def validate_peptide_table(
         FROM read_parquet(?)
         """,
         [str(path)],
-    ).fetchone()
+    ).fetchall()[0]
     rows, proteins, peptides, samples, invalid = map(int, row)
     if rows == 0 or proteins == 0 or peptides == 0 or samples < 1 or invalid:
         raise ValueError(
@@ -246,7 +246,9 @@ def prepare_inputs(
     prepared = {}
     try:
         connection.execute("SET threads=?", [threads])
-        connection.execute("SET memory_limit='80GB'")
+        # DuckDB grows to its limit before spilling to temp_directory; keep the
+        # limit well below the memory of a shared host.
+        connection.execute("SET memory_limit='16GB'")
         connection.execute("SET temp_directory=?", [str(paths.work_dir / "duckdb-tmp")])
         for dataset_id, source in sources.items():
             output = peptide_dir / f"{dataset_id}.parquet"
@@ -263,6 +265,10 @@ def prepare_inputs(
                 f"{stats['proteins']:,} proteins, "
                 f"{stats['peptides']:,} peptides, {stats['samples']} samples"
             )
+            if stats["samples"] < 2:
+                # MaxLFQ solves pairwise sample ratios; one sample has none.
+                print(f"skipping {dataset_id}: MaxLFQ needs at least two samples")
+                continue
             prepared[dataset_id] = output
     finally:
         connection.close()
@@ -361,9 +367,12 @@ def main() -> None:
     prepared = prepare_inputs(paths, sources, args.threads, args.force)
     matrices = quantify_all(paths, prepared, args.threads, args.force)
     cv_summary = common_cv_summary(matrices)
-    medians = method_medians(matrices, MAIN_DATASETS)
-    pearson, spearman = cross_experiment_correlations(medians, MAIN_DATASETS)
-    stability = expression_stability(medians, MAIN_DATASETS)
+    datasets = tuple(
+        dataset_id for dataset_id in MAIN_DATASETS if dataset_id in matrices
+    )
+    medians = method_medians(matrices, datasets)
+    pearson, spearman = cross_experiment_correlations(medians, datasets)
+    stability = expression_stability(medians, datasets)
     tmt_summary, tmt_values = tmt_lfq_comparison(matrices)
     summary = save_results(
         paths.results_dir,

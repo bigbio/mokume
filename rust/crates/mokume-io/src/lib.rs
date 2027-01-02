@@ -1,7 +1,10 @@
+mod channels;
 pub mod feature_mapping;
 mod group_specificity;
 pub mod localization;
 pub mod msstats;
+mod output_file;
+mod output_paths;
 pub mod peptide_parquet;
 mod provenance;
 pub mod psm;
@@ -10,6 +13,7 @@ pub mod sdrf;
 pub mod sites;
 
 pub use arrow::record_batch::RecordBatch;
+pub use channels::ListedChannels;
 pub use feature_mapping::{
     QpxFeatureProteinGroup, QpxFeatureProteinGroupReader, flatten_feature_protein_groups,
 };
@@ -18,15 +22,17 @@ pub use localization::{
     LocalizationCounts, LocalizedSite, ModificationTargets, read_localized_sites,
 };
 pub use msstats::MsstatsReader;
+pub use output_file::PendingOutput;
+pub use output_paths::check_output_paths;
 pub use peptide_parquet::{
-    PeptideParquetRow, RawPeptideRow, RawPeptideTable, read_peptide_parquet,
-    read_peptide_parquet_with_species, read_peptide_parquet_with_weights, write_peptide_parquet,
+    PeptideParquetLayout, PeptideParquetRow, PeptideParquetWriter, RawPeptideRowRef,
+    visit_peptide_parquet,
 };
 pub use provenance::reject_isotope_corrected;
 pub use psm::{QpxPsmParquetReader, QpxPsmRecord, flatten_psm_batch};
 pub use qpx::{
-    QpxFeatureRecord, QpxIntensityEntry, QpxParquetReader, QpxScoreValue, flatten_qpx_batch,
-    flatten_qpx_batch_with_score,
+    QpxFeatureRecord, QpxIntensityEntry, QpxParquetReader, QpxScoreValue, SOLVER_RESIDUE_FRACTION,
+    ScanMeasures, flatten_qpx_batch, flatten_qpx_batch_with_score,
 };
 pub use sdrf::{
     SdrfLookupCache, SdrfRawTable, SdrfRecord, SdrfTable, SharedSourceName, normalize_file_key,

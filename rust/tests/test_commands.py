@@ -493,7 +493,9 @@ def test_visualize_reads_tab_delimited_protein_tables(tmp_path, monkeypatch):
         "P1\tS1\t1.0\n"
         "P2\tS1\t2.0\n"
         "P1\tS2\t1.1\n"
-        "P2\tS2\t2.1\n",
+        "P2\tS2\t2.1\n"
+        "P1\tS3\t1.2\n"
+        "P2\tS3\t2.2\n",
         encoding="utf-8",
     )
     module = importlib.import_module("mokume.commands.visualize")
@@ -636,3 +638,78 @@ def test_tissuemap_generate_config_rejects_run_options(tmp_path):
 
     assert code == 2
     assert not (tmp_path / "config.yaml").exists()
+
+
+@pytest.mark.parametrize(
+    ("n_samples", "n_proteins", "error"),
+    [
+        (3, 2, None),
+        (2, 2, "at least 3 samples"),
+        (3, 1, "at least 2 effective features"),
+    ],
+)
+def test_tsne_handles_small_protein_tables(tmp_path, n_samples, n_proteins, error):
+    rows = ["ProteinName\tSampleID\tPiBAQLog"]
+    for sample in range(n_samples):
+        for protein in range(n_proteins):
+            rows.append(
+                f"{protein:03d}\t{sample:03d}\t{sample ** (protein + 1) + protein}"
+            )
+    (tmp_path / "demo-proteins.tsv").write_text("\n".join(rows), encoding="utf-8")
+    module = importlib.import_module("mokume.commands.visualize")
+    output = tmp_path / "tsne.pdf"
+    argv = ["--input", str(tmp_path), "--output", str(output)]
+    if error:
+        with pytest.raises(SystemExit, match=error):
+            module.main(argv)
+    else:
+        assert module.main(argv) == 0
+        assert output.stat().st_size > 0
+
+
+def test_tsne_uses_fixed_seed(monkeypatch):
+    manifold = importlib.import_module("sklearn.manifold")
+    options = []
+    tsne = manifold.TSNE
+
+    def capture(**kwargs):
+        options.append(kwargs)
+        return tsne(**kwargs)
+
+    monkeypatch.setattr(manifold, "TSNE", capture)
+    visualize = importlib.import_module("mokume.commands.visualize")
+    frame = pd.DataFrame({"PC1": [0.0, 1.0, 3.0, 4.0], "PC2": [1.0, 0.0, 3.0, 2.0]})
+    compute_tsne = getattr(visualize, "_compute_tsne_compat")
+    first = compute_tsne(frame, perplexity=1.0)
+    second = compute_tsne(frame, perplexity=1.0)
+    assert [entry.get("random_state") for entry in options] == [0, 0]
+    pd.testing.assert_frame_equal(first, second)
+
+
+@pytest.mark.parametrize("delimiter", [",", "\t"])
+def test_tsne_keeps_text_protein_and_sample_ids(tmp_path, monkeypatch, delimiter):
+    rows = [
+        ("ProteinName", "SampleID", "PiBAQLog"),
+        ("001", "01", "3"),
+        ("NA", "01", "4"),
+        ("001", "02", "NA"),
+        ("NA", "02", "6"),
+        ("001", "NA", "5"),
+        ("NA", "NA", "7"),
+    ]
+    (tmp_path / "demo-proteins.tsv").write_text(
+        "\n".join(delimiter.join(row) for row in rows), encoding="utf-8"
+    )
+    plotting = importlib.import_module("mokume.plotting")
+
+    def check_pca(matrix, n_components):
+        assert matrix.columns.tolist() == ["001", "NA"]
+        assert matrix.index.get_level_values("SampleID").tolist() == ["01", "02", "NA"]
+        assert matrix.loc[("02", "demo"), "001"] == 0
+        assert n_components == 2
+        return matrix
+
+    monkeypatch.setattr(plotting, "compute_pca_with_plot", check_pca)
+    module = importlib.import_module("mokume.commands.visualize")
+    output = tmp_path / "tsne.pdf"
+    assert module.main(["--input", str(tmp_path), "--output", str(output)]) == 0

@@ -24,6 +24,7 @@ mod cases {
             transferred: false,
             label: None,
             intensity: 100.0,
+            measures: ScanMeasures::default(),
             row_start: true,
         };
         let filtering = FilterConfig::default();

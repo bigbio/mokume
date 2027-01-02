@@ -90,8 +90,8 @@ def _impute_for_pca(
     x_sub: np.ndarray,
     method: str,
     n_neighbors: int,
-) -> np.ndarray:
-    """Fill missing log2 intensities before PCA."""
+) -> tuple[np.ndarray, dict]:
+    """Fill missing log2 intensities before PCA and report how they were filled."""
     method = method.lower()
     options = {"n_neighbors": n_neighbors} if method in {"knn", "seqknn"} else {}
     return impute_log2_intensities(x_sub, method, **options)
@@ -204,7 +204,7 @@ def embed(
 
     x_sub = x_data[:, keep_mask]
     logger.info("Imputation: %s", config.imputation_method)
-    x_sub = _impute_for_pca(
+    x_sub, imputation = _impute_for_pca(
         x_sub, config.imputation_method, config.imputation_n_neighbors
     )
 
@@ -225,6 +225,7 @@ def embed(
         "pca_var_explained": round(var_explained, 4),
         "n_proteins_used": int(n_kept),
         "imputation_method": config.imputation_method,
+        "imputation": imputation,
         "embedding_method": method,
     }
     return adata

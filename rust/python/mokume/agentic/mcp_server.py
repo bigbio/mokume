@@ -88,7 +88,12 @@ def create_server(knowledge: str | None = None):
         recommendation: dict[str, Any],
         options: dict[str, Any],
     ) -> dict[str, Any]:
-        """Validate and run a scoped candidate block with the Rust kernel."""
+        """Validate and run a scoped candidate block with the Rust kernel.
+
+        The CLI and Python API's `zero` imputation method fills 0 on the log2
+        scale. The fill is 1 in linear output and 0 in already-log2 output.
+        This method is outside the recommendation catalog.
+        """
         with _client_visible_errors(tool_error):
             runtime_options = dict(options)
             output_dir = runtime_options.pop("output_dir", None)

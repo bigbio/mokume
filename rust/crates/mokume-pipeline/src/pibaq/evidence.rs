@@ -1,10 +1,12 @@
+use mokume_io::PendingOutput;
+
 use crate::aggregation::ProteinFamily;
 use crate::pibaq::PibaqEvidence;
 use crate::pibaq::allocation::{FamilyCounts, PibaqCell, family_row_id};
 use crate::state::CellKey;
 use crate::{
     File, HashMap, MokumeError, Path, PibaqSharedMode, ProteinId, Result, StringIdRegistry,
-    WriterBuilder, create_parent_dir, csv_error,
+    WriterBuilder, csv_error,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -187,8 +189,8 @@ pub(crate) fn write_pibaq_evidence(
     rows: &[PibaqEvidenceRow],
     mode: PibaqSharedMode,
 ) -> Result<()> {
-    create_parent_dir(path)?;
-    let file = File::create(path).map_err(|source| MokumeError::Io {
+    let pending = PendingOutput::new(path)?;
+    let file = File::create(pending.path()).map_err(|source| MokumeError::Io {
         path: path.to_path_buf(),
         source,
     })?;
@@ -213,5 +215,6 @@ pub(crate) fn write_pibaq_evidence(
         path: path.to_path_buf(),
         source,
     })?;
-    Ok(())
+    drop(writer);
+    pending.commit()
 }

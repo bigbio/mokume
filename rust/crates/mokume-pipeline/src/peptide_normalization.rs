@@ -160,17 +160,7 @@ fn apply_quantile_to_peptide_cells(
         if !allowed_cells.contains(cell) {
             continue;
         }
-        for (peptide, intensity) in peptides {
-            let canonical = peptide_to_canonical
-                .get(peptide)
-                .copied()
-                .unwrap_or(*peptide);
-            *canonical_cells
-                .entry(*cell)
-                .or_default()
-                .entry(canonical)
-                .or_insert(0.0) += *intensity;
-        }
+        canonical_cells.insert(*cell, sum_canonical_cell(peptides, peptide_to_canonical));
     }
 
     let assignments = quantile_cell_assignments(&canonical_cells);

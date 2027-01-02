@@ -72,7 +72,7 @@ def compute_markers(adata: ad.AnnData, min_group_size: int = 2) -> ad.AnnData:
 
     # Fill missing values per sample with MinDet before ranking.
     x_backup = adata_sub.X.copy()
-    adata_sub.X = impute_log2_intensities(np.asarray(adata_sub.X), "mindet")
+    adata_sub.X, imputation = impute_log2_intensities(np.asarray(adata_sub.X), "mindet")
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)
@@ -88,6 +88,7 @@ def compute_markers(adata: ad.AnnData, min_group_size: int = 2) -> ad.AnnData:
 
     # Copy results back to original adata
     adata.uns["tissue_markers"] = adata_sub.uns["tissue_markers"]
+    adata.uns["marker_imputation"] = imputation
     logger.info("Wilcoxon rank_genes_groups done")
     return adata
 

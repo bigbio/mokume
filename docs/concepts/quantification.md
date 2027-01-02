@@ -12,7 +12,7 @@ mokume supports multiple protein quantification methods, each suited to differen
 | **DirectLFQ** | Intensity traces with hierarchical alignment | No | `directlfq` |
 | **Sum** | Sum of all peptide intensities | No | `sum` |
 | **Ratio** | Log2 sample/reference per plex (PS protocol) | No | `ratio` |
-| **Virtual-reference median** | Median of PSM log2 ratios to each PSM's own mean (TMT) | No | `vref-median` |
+| **Virtual-reference median** | Weighted median of PSM log2 profiles aligned to each other (TMT) | No | `vref-median` |
 | **TMT Abundance** | Median of log2 peptide intensities | No | `abd` |
 | **TMT Reporter Intensity** | Sum of raw reporter intensities | No | `intensity` |
 | **Median** | Median of peptide intensities | No | `median` |
@@ -234,16 +234,27 @@ For each protein, the solver:
    Optional `--stabilize` applies the paper's large-ratio stabilization (Eq. 5)
    to these pairwise ratios before solving the protein profile.
 3. Solves the sample-ratio graph without a reference peptide, ridge penalty or
-   median-aggregation fallback, then rescales the supported protein profile to
-   the total input peptide intensity over all samples.
+   median-aggregation fallback, then scales the solved profile to the total
+   input peptide intensity of the solved samples. Intensity observed only in
+   samples left without a valid ratio does not enter the scale.
 
 Samples without a valid ratio remain unquantified (zero in the Rust solver;
 absent from positive long-format output and missing in the protein matrix).
 Disconnected nontrivial sample components are solved separately and reported
-with a warning. Their relative scales use each component's observed total,
-followed by global total rescaling; this is an explicit convention because
-shared-peptide ratios cannot identify offsets between disconnected components.
+with a warning. Each component keeps the observed total of its own samples; this
+is an explicit convention because shared-peptide ratios cannot identify offsets
+between disconnected components.
 The Rust `solve_max_lfq` result exposes component membership.
+
+Cox et al. (2014) preserve a protein's summed intensity over samples but do not
+say whether unquantified samples count toward that sum. MaxQuant output follows
+the solved samples. In `proteinGroups.txt` tables from MaxQuant 1.5.5.1
+(PXD016836), 1.6.2.10 (PXD024939) and 1.6.5.0 (PXD035780), per-sample
+LFQ-to-raw factors were fitted on protein groups whose detected samples all
+carry an LFQ value. For groups with an unquantified sample, the LFQ total
+predicted from the quantified samples has a median absolute log2 error of 0.04,
+0.008 and 0.03, against 0.88, 0.94 and 0.25 when all samples count, and is the
+closer prediction for 90%, 93% and over 99% of those groups.
 
 Normalization remains an **explicit upstream step**. Fraction-aware delayed
 normalization (the paper's Eq. 1–2) is not implemented. This core is not a complete reproduction of the MaxQuant
@@ -357,17 +368,23 @@ Simply sums all peptide intensities per protein per sample. The simplest approac
 
 ## Ratio (PS Protocol)
 
-For **multi-plex TMT experiments with reference channels**, the ratio method computes log2(sample/reference) per PSM per plex, then aggregates to protein level via median.
+For **multi-plex TMT experiments with reference channels**, the ratio method computes log2(sample/reference) for each peptidoform and charge in each plex, then aggregates to protein level via median.
 
 ```text
 PSM intensities → average fractions → divide by reference → log2
-→ median by peptide → median by protein → wide matrix
+→ median by peptide in each plex → median over plexes
+→ median by protein → wide matrix
 ```
 
 This method requires an SDRF file to detect reference samples and plexes.
+A ratio compares the same peptidoform at the same charge in both channels: an
+oxidized peptide is never divided by its unmodified form, so a peptide whose
+sample and reference channels have only different forms has no ratio. A
+peptide is a sequence; its ratio in a plex is the median over its peptidoforms
+and charge states, and each peptide counts once in the protein median.
 `--min-unique` applies per (protein, sample) and counts the peptides with a
 ratio there, that is, with a positive intensity in the sample and in its plex
-reference; the charge states of a peptide count once. The DEqMS peptide counts
+reference; the peptidoforms and charge states of a peptide count once. The DEqMS peptide counts
 of the Rust kernel count the same peptides.
 
 For replicated conditions, `--min-sample-correlation <r>` can remove samples
@@ -395,21 +412,116 @@ feature row is one PSM with all of its reporter channels.
 
 ```text
 for each PSM row r and observed channel c:   d[r, c] = log2 x[r, c] - mean_c' log2 x[r, c']
-protein value in channel c = 2 ^ ( median_r d[r, c] + median_r mean_c' log2 x[r, c'] )
+shift s[r] = median_c ( d[r, c] - q[c] ),  q[c] = wmedian_r ( d[r, c] - s[r] ),  c observed by at least two PSMs
+shape u[c] = smedian_r ( d[r, c] - s[r] )
+size b = imedian_r ( slope of d[r, .] on u ),  one for all plexes of the protein
+profile p[c] = m + b * ( u[c] - m ),  m = mean of u over the channels of the plex
+protein value in channel c = 2 ^ ( p[c] + imedian_r ( s[r] + mean_c' log2 x[r, c'] ) )
+wmedian: weighted median, the value of one PSM
+smedian, imedian: from three effective PSMs on, n = (sum w)^2 / sum w^2, the mean of the values
+         over the middle 1/n of the cumulative weight; up to two the weighted mean (smedian)
+         or wmedian (imedian); linear in between
+         (without scan measures, below, all PSMs weigh the same: b is 1 and the medians are the ordinary one)
 ```
 
 1. Each PSM is centred on the mean log2 intensity of the channels it observes
    (a virtual reference), so its absolute intensity cancels and one bright PSM
    cannot outweigh the others, as it does in `sum`.
-2. The protein value in a channel is the median of the centred values over the
-   protein's PSMs that observe that channel.
-3. The protein's median PSM mean log2 intensity is added back, so the output
-   stays on an intensity scale and downstream steps (IRS, imputation,
+2. The profile of the protein is taken from the centred values in two parts, its
+   shape and its size. Peptides isolated together with the identified one shrink
+   the profile of a PSM and mostly keep its shape, while noise changes the shape.
+   So all PSMs give the shape and the clean ones the size:
+    - The shape is taken channel by channel, over all PSMs that observe the sample,
+      by how many PSMs the weights effectively hold, `n = (sum of weights)^2 / sum
+      of squared weights` (Kish, Survey Sampling, Wiley 1965). Up to two it is
+      their weighted mean. From three on it is the weighted Hyndman–Fan type 7
+      median (Akinshin, Weighted quantile estimators, 2023, arXiv:2304.07265), the
+      mean of the PSM values over the middle `1/n` of the cumulative weight. Between
+      two and three the two are blended linearly.
+    - The size is a median over the slopes of the PSMs on the shape, with the same
+      rule but for few PSMs: up to two effective ones it is the slope of the heavier
+      one, because a mean would let the one with more co-isolated signal lower a
+      large change. A PSM that misses channels counts by the part of the shape that
+      it observes.
+    - The plexes of a protein share one size. Sizes of their own differ mostly by
+      noise, which would stretch the plexes against each other. A run that misses a
+      channel belongs to the plex that has it.
+    - What a channel adds to all proteins, as when more peptide was labelled in it,
+      stays in the shape and in the PSMs. It brings the size of a protein that hardly
+      changes close to 1, so that its PSMs are averaged, and a large change keeps its
+      size.
+
+   A PSM's pull vanishes with its weight, so one with almost none does not decide
+   between two heavier ones. PSMs of equal weight, as in a file without the measures
+   below, keep the size of their shape, so the value is their median.
+3. The mean of a PSM depends on which channels it observes, and one nearly empty
+   channel can move it far. So each PSM is shifted by its median distance to the
+   protein's values, and the values are taken again from the shifted PSMs, up to
+   ten times or until the shifts settle: a median polish (Tukey, Exploratory Data
+   Analysis, Addison-Wesley 1977). These passes use the weighted median without
+   interpolation, because with it the shifts do not settle; the shape and the size
+   are taken once from the aligned PSMs. Only channels that at least two PSMs of the
+   protein observe enter the distance; a PSM that shares no channel with another
+   one keeps its mean.
+4. The protein's median PSM level (mean log2 intensity plus shift) is added back,
+   so the output stays on an intensity scale and downstream steps (IRS, imputation,
    differential expression) read it like any other intensity matrix. Within a
    sample, values of different proteins are comparable only roughly.
 
-Missing channels: a PSM with missing channels is centred on the channels it
-observes, and it does not contribute to the missing ones; a protein channel
+PSM weights: peptides isolated together with the identified one add the mean
+channel profile of their plex to its reporter ions, which pulls its ratios
+towards 1. Three measures of a PSM tell how much: its purity, the share of the
+MS1 signal in the isolation window that belongs to the precursor (the QPX
+feature column `parent_ion_fraction`; `precursor_purity` in a file of andes);
+its interference, the share that co-isolated peptides add, modelled on the
+reporter signal of MS2 scans and, in files that have it for MS3 scans, measured
+on the fragments isolated for them (the QPX score `reporter_interference`;
+`interference` in a file of andes); and `explained_ion_current`, which andes
+writes, how much of the MS2 signal the identified peptide explains: the intensity
+of the peaks that fit its fragment ions over that of the spectrum, in which a
+peak that fits two ions counts twice. No PSM is left out for them. mokume learns
+how much each measure tells in the data at hand and weighs every PSM by it:
+
+```text
+E = a * interference + c * (1 - purity) + u * unexplained,  at most 0.95
+weight = (1 - E)^2
+```
+
+`unexplained` is 1 minus the percentile rank of the PSM's `explained_ion_current`
+among the PSMs of its run: how much of a scan a peptide explains depends on the
+instrument and its settings, so only the order counts.
+
+The PSMs of one protein in one plex should show one profile. `a`, `c` and `u` (not
+negative) are the least squares fit, over all proteins, of how far each PSM
+deviates from the weighted mean of the protein's other PSMs towards the mean
+profile of the plex, repeated until the coefficients settle; the experimental
+design is not used. Only PSMs that observe every channel of their plex enter
+the fit: a PSM that misses a channel shares its signal among the others, which
+would read as a deviation. A nearly empty channel therefore leaves few PSMs to
+learn from; without any complete PSM all PSMs weigh the same. The log reports the
+coefficients, and warns when they have not settled after 30 rounds. A measure
+that does not follow the deviations gets a coefficient near 0, one that has the
+same value everywhere gets 0. A PSM without interference or purity takes the
+median of the PSMs that have it, and one without `explained_ion_current` takes
+the middle rank; a value that is not a number counts as missing. Files without
+any measure give the unweighted median. The other methods do not use these
+weights.
+
+The coefficients are shared by all plexes of the input. What a measure tells
+depends on the acquisition, so quantify plexes measured with different methods,
+such as MS2 and SPS-MS3 reporters, in separate calls.
+
+The weights do not remove the added signal, and all channels of a plex receive
+it in the same scans, so replicate channels agree on the error it leaves. limma
+and DEqMS therefore [add this error to their
+test](differential-expression.md#co-isolated-peptides-in-tmt-data).
+
+Plexes: PSMs are aligned through the samples they have in common, so the values
+of a protein in two plexes without a common sample are not brought to one scale.
+Use a reference channel and `--irs` for that.
+
+Missing channels: a PSM with missing channels is aligned to the protein on the
+channels it observes, and it does not contribute to the missing ones; a protein channel
 observed by no PSM stays missing. When several channels of one PSM belong to
 the same sample, all of them enter the PSM mean and the sample takes the mean
 of their centred values. PSMs that observe fewer than two samples carry no
@@ -420,29 +532,54 @@ whose rows list intensities from several runs. `--min-unique` applies per
 of the PSMs that were centred; with `--min-unique 1`, a single-PSM protein
 reproduces that PSM's reporter intensities.
 
-Normalization: `--run-normalization` and the factor-based
-`--sample-normalization global-median` (default) or `condition-median` scale
-the reporter intensities before the PSMs are centred, so they equalize the
-channels inside every PSM. Sample normalizations that rewrite peptide cells
-(`hierarchical`, `quantile`, `median-center`, ...) are rejected. To centre the
-protein matrix itself, add `--protein-median-center` (below).
+Normalization: by default the samples are centred by the ratios of the
+proteins (`--protein-median-center`, below). `--sample-normalization
+global-median` or `condition-median`, and `--normalization-proteins`, scale the
+reporter intensities instead, before the PSMs are centred;
+`--sample-normalization none` leaves the samples as measured. Sample
+normalizations that rewrite peptide cells (`hierarchical`, `quantile`,
+`median-center`, ...) are rejected.
 
 ```bash
 mokume quantify features2proteins \
     -p features.parquet -s experiment.sdrf.tsv -o proteins.csv \
-    --quant-method vref-median --min-unique 2 \
-    --sample-normalization global-median --protein-median-center
+    --quant-method vref-median --min-unique 2
 ```
 
 ## Protein-level median centring
 
 `--protein-median-center` runs after aggregation and after `--irs`: each
-sample is scaled so its median over the quantified proteins equals the median
-of all sample medians (a shift in log2 for the log2-valued `ratio` and `abd`).
-It does not repeat the feature-level sample normalization: that one equalizes
-the feature intensities that go into the aggregation, this one equalizes the
-protein values that come out of it, and leaves within-sample protein ratios
-unchanged. It runs before the sample-correlation and coverage filters,
+sample is scaled by one factor (a shift in log2 for the log2-valued `ratio` and
+`abd`), so within-sample protein ratios stay. It is the default for
+`vref-median`.
+
+The factor comes from the ratios of the proteins, not from their levels. With
+the log2 value $y_{ps}$ of protein $p$ in sample $s$,
+
+$$a_p = \operatorname{mean}_s\left(y_{ps} - b_s\right), \qquad
+b_s = \operatorname{median}_p\left(y_{ps} - a_p\right)$$
+
+are repeated until the offsets $b_s$ settle, over the samples that have the
+protein and the proteins that at least two samples have. This is the idea of the
+median of ratios of [Anders and Huber 2010 *Genome Biology*
+11:R106](https://doi.org/10.1186/gb-2010-11-10-r106), for tables with missing
+values.
+
+- A changing protein moves the median of the ratios by one rank, whatever its
+  level. The median level moves with every changing protein that crosses it, and
+  with every weak protein that a sample misses.
+- One rank is worth more where the samples scatter more, so the gain over the
+  median level is largest between similar samples and small between very different
+  ones.
+- The offsets have a median of 0, so an empty channel does not move the other
+  samples. If they do not settle, because some samples share few proteins, a
+  warning says so.
+- It assumes that most proteins do not change in one direction. If a third of
+  them go up together, the others come out slightly low; if more than half do, no
+  centring on all proteins is right. Name proteins that stay constant with
+  `--normalization-proteins` then.
+
+Centring runs before the sample-correlation and coverage filters,
 imputation and batch correction. It works with every intensity method;
 `peptide-count` and `spectral-count` reject it.
 

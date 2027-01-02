@@ -5,7 +5,7 @@ Benchmarking studies for mokume protein quantification methods.
 ## Available Benchmarks
 
 - [quant-hela-method-comparison](./quant-hela-method-comparison/) compares six
-  current Rust quantification methods across 20 human datasets and the paired
+  current Rust quantification methods across 19 human datasets and the paired
   PXD007683 TMT/LFQ inputs. It reports metric-specific behavior without a
   ground-truth winner.
 - [batch-quartet-multilab](./batch-quartet-multilab/) evaluates four current
@@ -13,16 +13,16 @@ Benchmarking studies for mokume protein quantification methods.
   design. Batch diagnostics use a matched 53-protein universe; coverage is
   reported separately.
 - [quant-pxd007683-tmt-vs-lfq](./quant-pxd007683-tmt-vs-lfq/) is the PXD007683
-  spike-in benchmark. Its current refresh covers the LFQ arm: DirectLFQ and
-  MaxLFQ reach about 6.8% median CV on the common universe, while piBAQ has the
-  widest coverage.
+  spike-in benchmark. Its current refresh covers the LFQ arm: median CV on the
+  common universe is 6.8% for DirectLFQ and 11.8% for MaxLFQ. Coverage depends
+  on each method's peptide filter.
 
 ## Quick Summary
 
 ### quant-hela-method-comparison
 
-Evaluates piBAQ, MaxLFQ, DirectLFQ, Top3, Top10, and Sum across 20 public human
-datasets. The paired PXD007683 TMT/LFQ check uses 5,312 common proteins. CV is
+Evaluates piBAQ, MaxLFQ, DirectLFQ, Top3, Top10, and Sum across 19 public human
+datasets. The paired PXD007683 TMT/LFQ check uses 5,175 common proteins. CV is
 descriptive sample dispersion, not a technical-replicate ranking.
 
 ### batch-quartet-multilab
@@ -43,7 +43,7 @@ Recomputes the 11-sample PXD007683 LFQ arm with the current Rust kernel.
 ## Running Benchmarks
 
 ```bash
-pip install "mokume[analysis]"      # Rust kernel + plotting dependencies
+pip install "mokume[analysis]" duckdb pyarrow  # Rust kernel, plotting, and table input
 cd benchmarks/<benchmark-name>
 # Follow the input paths and entry point documented in that benchmark's README.
 ```

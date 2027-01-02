@@ -22,13 +22,24 @@ use crate::{ProteinGroupOrders, QpxFeatureRecord, parse_protein_accession};
 /// The first QPX specification whose `unique` is true only for a peptide of a
 /// one-protein group.
 const ONE_PROTEIN_UNIQUE: (u32, u32) = (1, 3);
+/// The specification whose definition `unique` follows in a file that QPX
+/// rewrote: a rewrite keeps the values but stamps its own `qpx_version`.
+const UNIQUE_DEFINITION_KEY: &str = "qpx.unique_definition";
 /// The first QPX release whose OpenMS consensusXML converter resolves a
 /// feature's group from all its protein evidence and sets `unique` from the
 /// group's size; earlier releases took the group of the first evidence.
 const OPENMS_GROUP_UNIQUE: (u32, u32, u32, bool) = (1, 1, 4, true);
 /// Converters that write no pepmap and mark every peptide of a multi-protein
-/// group `unique = false`: the group is all their files say about a peptide.
-const WITHOUT_PEPMAP: [&str; 4] = ["cdap", "openms-consensus", "quantms-msstats", "spectronaut"];
+/// group `unique = false`, whatever specification their files state: the group
+/// is all their files say about a peptide. `quantms` is the name of
+/// `quantms-msstats` before QPX 1.1.
+const WITHOUT_PEPMAP: [&str; 5] = [
+    "cdap",
+    "openms-consensus",
+    "quantms",
+    "quantms-msstats",
+    "spectronaut",
+];
 /// The column `qpxc merge` adds to the feature files it writes: the source of
 /// a row.
 const MERGE_SOURCE_COLUMN: &str = "source_dataset";
@@ -78,7 +89,7 @@ impl GroupSpecificPeptides {
     /// `<prefix>.pepmap.parquet` when there is one.
     pub fn from_path(path: &Path) -> Result<Self> {
         let footer = Footer::read(path)?;
-        if !footer.one_protein_unique() {
+        if !footer.one_protein_unique {
             return Ok(Self::default());
         }
         let pepmap_path = sibling_pepmap(path, footer.merged);
@@ -210,11 +221,11 @@ fn group_members(feature: &QpxFeatureRecord) -> HashSet<&str> {
         .collect()
 }
 
-/// The footer entries that say what `unique` means, and whether the file is
-/// part of a view `qpxc merge` wrote.
+/// What the footer of a feature file says about its `unique`, and whether the
+/// file is part of a view `qpxc merge` wrote.
 struct Footer {
-    spec: Option<(u32, u32)>,
-    writer: Option<(u32, u32, u32, bool)>,
+    /// `unique` is true only for a peptide of a one-protein group.
+    one_protein_unique: bool,
     creator: Option<String>,
     merged: bool,
 }
@@ -232,23 +243,41 @@ impl Footer {
                 .and_then(|entry| entry.value.clone())
         };
         Ok(Self {
-            spec: value("qpx_version").as_deref().and_then(parse_spec_version),
-            writer: value("writer_version")
-                .as_deref()
-                .and_then(parse_package_version),
+            one_protein_unique: one_protein_unique(value),
             creator: value("creator"),
             merged: metadata.schema().index_of(MERGE_SOURCE_COLUMN).is_ok(),
         })
     }
+}
 
-    /// Whether `unique` is true only for a peptide of a one-protein group: from
-    /// specification 1.3, and in OpenMS consensusXML conversions from QPX 1.1.4.
-    fn one_protein_unique(&self) -> bool {
-        self.spec.is_some_and(|spec| spec >= ONE_PROTEIN_UNIQUE)
-            || (self.creator.as_deref() == Some("openms-consensus")
-                && self
-                    .writer
-                    .is_some_and(|writer| writer >= OPENMS_GROUP_UNIQUE))
+/// Whether `unique` is true only for a peptide of a one-protein group in the
+/// file whose footer entries `value` returns: the rules of the QPX
+/// specification ("`unique` in Rewritten Files"), but not for the OpenMS
+/// consensusXML conversions before QPX 1.1.4, whose groups cannot decide.
+fn one_protein_unique(value: impl Fn(&str) -> Option<String>) -> bool {
+    let spec = |key: &str| value(key).as_deref().and_then(parse_spec_version);
+    let writer = || {
+        value("writer_version")
+            .as_deref()
+            .and_then(parse_package_version)
+    };
+    if let Some(definition) = spec(UNIQUE_DEFINITION_KEY) {
+        return definition >= ONE_PROTEIN_UNIQUE;
+    }
+    // A file that states no specification is of 1.0.
+    let stated = spec("qpx_version").unwrap_or((1, 0));
+    match value("creator").as_deref() {
+        // The DIA-NN converter took up the definition together with the decoy
+        // flags of its identity composite, which a rewrite by QPX 1.4.0 keeps
+        // as it was.
+        Some("diann") if stated < (1, 5) => value("identity_composite")
+            .is_some_and(|composite| composite.contains("is_library_decoy")),
+        _ if stated >= ONE_PROTEIN_UNIQUE => true,
+        // QPX 1.3.0 states specification 1.2.
+        Some("maxquant") => matches!(writer(), Some((1, 3, ..))),
+        Some("openms-consensus") => writer().is_some_and(|writer| writer >= OPENMS_GROUP_UNIQUE),
+        Some(creator) => WITHOUT_PEPMAP.contains(&creator),
+        None => false,
     }
 }
 

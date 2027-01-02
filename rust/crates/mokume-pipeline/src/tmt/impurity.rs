@@ -5,11 +5,9 @@ use std::fs::read_to_string;
 use std::path::Path;
 
 use mokume_core::{MokumeError, Result};
+use mokume_io::SOLVER_RESIDUE_FRACTION;
 
 use super::invalid_input;
-
-/// Corrected values at or below this fraction of the row maximum are set to zero.
-const RESIDUE_FRACTION: f64 = 1e-6;
 
 /// Reporter channel key, e.g. `TMT127N` / `127N` -> `127N`.
 pub(crate) fn channel_key(label: &str) -> Option<String> {
@@ -106,7 +104,7 @@ impl ImpurityMatrix {
         }
         // Solver residue is not a measured intensity: report it as an empty channel.
         for value in &mut x {
-            if *value <= RESIDUE_FRACTION * scale {
+            if *value <= SOLVER_RESIDUE_FRACTION * scale {
                 *value = 0.0;
             }
         }

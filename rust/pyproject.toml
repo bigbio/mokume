@@ -75,6 +75,8 @@ tissuemap = [
     "matplotlib>=3.10.9",
     "seaborn",
     "pyarrow",
+    "PyYAML>=6.0.4",
+    "scikit-learn",
 ]
 plugin = [
     "mcp>=2.3.0,<3",

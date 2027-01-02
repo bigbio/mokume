@@ -2,6 +2,10 @@
 """
 Run the complete PXD007683 benchmark pipeline.
 
+Archived: this Python workflow no longer runs against the current package,
+and its MaxLFQ results cannot be attributed to MaxLFQ (see "Archived Python
+workflow" in the benchmark README). Use refresh_lfq_rust.py for current results.
+
 This script runs all benchmark analyses in sequence:
 1. Download data (if needed)
 2. Grid search over methods

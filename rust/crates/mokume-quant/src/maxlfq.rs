@@ -79,20 +79,15 @@ pub fn solve_max_lfq_with_stabilization(
     );
     let (relatives, stabilized_pairs) =
         solve_components(&rows, &columns, &components, min_ratio_count, stabilize)?;
+    // Eq. 3 fixes ratios, not the absolute scale. Each component keeps the
+    // summed input intensity of its own samples; samples left unquantified do
+    // not enter the scale.
     let mut log_profile = vec![f64::NEG_INFINITY; samples.len()];
     for (component, relative) in components.iter().zip(relatives) {
         let total = log_total(&rows, component.iter().copied());
         let shift = total - log_sum_exp2(&relative);
         for (&sample, value) in component.iter().zip(relative) {
             log_profile[sample] = value + shift;
-        }
-    }
-    // Eq. 3 fixes ratios, not the absolute scale. Rescale the entire supported
-    // profile to the original summed intensity, including isolated observations.
-    if !components.is_empty() {
-        let shift = log_total(&rows, 0..samples.len()) - log_sum_exp2(&log_profile);
-        for value in &mut log_profile {
-            *value += shift;
         }
     }
     Ok(MaxLfqResult {
@@ -299,8 +294,8 @@ impl SampleColumns {
 /// Weighted median with the midpoint convention: the value at which the
 /// cumulative weight first exceeds half the total, or the mean of two values
 /// when half the total falls exactly between them. Equal weights take
-/// [`median`] itself, so they reproduce the unweighted result bit for bit.
-fn weighted_median(pairs: &mut [(f64, f64)], values: &mut Vec<f64>) -> Option<f64> {
+/// the plain median, so they reproduce the unweighted result bit for bit.
+pub fn weighted_median(pairs: &mut [(f64, f64)], values: &mut Vec<f64>) -> Option<f64> {
     let first = pairs.first()?.1;
     if pairs.iter().all(|&(_, weight)| weight == first) {
         values.clear();

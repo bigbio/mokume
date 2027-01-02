@@ -10,7 +10,7 @@ use arrow::record_batch::RecordBatch;
 use parquet::arrow::ArrowWriter;
 
 use mokume_core::{QuantMethod, TmtConfig, TmtRowMerge};
-use mokume_io::{QpxFeatureRecord, SdrfLookupCache, SdrfRawTable, SdrfTable};
+use mokume_io::{QpxFeatureRecord, ScanMeasures, SdrfLookupCache, SdrfRawTable, SdrfTable};
 
 use super::{TmtPlexes, TmtRowProcessor};
 use crate::aggregation::FeatureAggregation;
@@ -41,6 +41,7 @@ fn row(peptidoform: &str, values: &[(&str, f64)]) -> Vec<QpxFeatureRecord> {
             transferred: false,
             label: Some((*label).to_owned()),
             intensity: *intensity,
+            measures: ScanMeasures::default(),
             row_start: index == 0,
         })
         .collect()
@@ -144,6 +145,35 @@ fn ratio_best_row_supports_a_shared_reference_with_explicit_plexes()
             (("P2".to_owned(), "case_b".to_owned()), -1.0),
         ])
     );
+    Ok(())
+}
+
+#[test]
+fn ratio_pairs_the_channels_of_one_peptidoform() -> Result<(), Box<dyn std::error::Error>> {
+    let text = concat!(
+        "source name\tcomment[data file]\tcomment[label]\n",
+        "ref\trun1.raw\tTMT126\n",
+        "case\trun1.raw\tTMT127N\n",
+    );
+    // The reference has only the unmodified peptide at charge 2 and the case only
+    // the oxidized one, or only charge 3, so MPEPTIDEK has no ratio and SEQUENCEK
+    // alone gives log2 2.
+    for (peptidoform, charge) in [("M[UNIMOD:35]PEPTIDEK", 2), ("MPEPTIDEK", 3)] {
+        let mut rows = vec![
+            row("MPEPTIDEK", &[("TMT126", 10.0), ("TMT127N", 0.0)]),
+            row(peptidoform, &[("TMT126", 0.0), ("TMT127N", 40.0)]),
+            row("SEQUENCEK", &[("TMT126", 100.0), ("TMT127N", 200.0)]),
+        ];
+        for channel in &mut rows[1] {
+            channel.sequence = "MPEPTIDEK".to_owned();
+            channel.charge = charge;
+        }
+        assert_eq!(
+            best_row_ratios(text, None, rows)?,
+            HashMap::from([(("P1".to_owned(), "case".to_owned()), 1.0)]),
+            "{peptidoform} at charge {charge}"
+        );
+    }
     Ok(())
 }
 

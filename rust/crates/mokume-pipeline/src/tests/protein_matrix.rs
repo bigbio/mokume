@@ -39,6 +39,7 @@ mod cases {
             excluded_samples: HashSet::new(),
             peptide_counts: HashMap::new(),
             precision: HashMap::new(),
+            coisolation: None,
             values: ProteinValues::Cells(cells),
             values_are_log2: false,
         };
@@ -157,6 +158,7 @@ mod cases {
             excluded_samples: HashSet::new(),
             peptide_counts: std::collections::HashMap::new(),
             precision: std::collections::HashMap::new(),
+            coisolation: None,
             values: ProteinValues::Cells(cells),
             values_are_log2: false,
         }

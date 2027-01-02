@@ -84,15 +84,7 @@ fn canonical_log2_cells(
         if !allowed_cells.contains(cell) {
             continue;
         }
-        let mut summed = HashMap::<PeptideId, f64>::new();
-        for (peptide, intensity) in peptides {
-            let canonical = peptide_to_canonical
-                .get(peptide)
-                .copied()
-                .unwrap_or(*peptide);
-            *summed.entry(canonical).or_insert(0.0) += *intensity;
-        }
-        let log_row = summed
+        let log_row = super::sum_canonical_cell(peptides, peptide_to_canonical)
             .into_iter()
             .filter(|(_, value)| value.is_finite() && *value > 0.0)
             .map(|(canonical, value)| (canonical, value.log2()))

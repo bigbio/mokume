@@ -29,6 +29,8 @@ import argparse
 import importlib
 import sys
 
+from mokume.io._csv import read_identified_csv
+
 
 # Column headers in the protein table written by Rust.
 SAMPLE_ID = "SampleID"
@@ -87,7 +89,7 @@ def main(argv=None):
     # Import pandas / mokume.plotting lazily so a clear message is printed when
     # the analysis extra is missing, rather than an opaque ImportError trace.
     try:
-        import pandas as pd
+        importlib.import_module("pandas")
     except ImportError as exc:  # pragma: no cover - environment guard
         raise SystemExit(
             "QC report aborted: pandas is not installed ({0}). "
@@ -102,7 +104,9 @@ def main(argv=None):
             "installed ({0}). Install with: pip install mokume[analysis]".format(exc)
         )
 
-    res = pd.read_csv(args.protein_table, sep="\t")
+    res = read_identified_csv(
+        args.protein_table, sep="\t", id_columns=("ProteinName", SAMPLE_ID)
+    )
     _require_column(res, SAMPLE_ID, args.protein_table)
     _require_column(res, args.plot_column, args.protein_table)
 

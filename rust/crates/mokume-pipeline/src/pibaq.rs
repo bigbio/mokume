@@ -221,7 +221,13 @@ impl PibaqAggregation {
         mut self,
         proteins: &mut StringIdRegistry<ProteinId>,
     ) -> (HashMap<CellKey, PibaqDetailedCell>, Vec<PibaqEvidenceRow>) {
-        let observations = std::mem::take(&mut self.observations)
+        // Map iteration order changes between runs; peptide and sample IDs follow
+        // the input, so this order keeps the intensity sums below reproducible.
+        let mut observations = std::mem::take(&mut self.observations)
+            .into_iter()
+            .collect::<Vec<_>>();
+        observations.sort_unstable_by_key(|(key, _)| (key.peptide, key.sample));
+        let observations = observations
             .into_iter()
             .filter_map(|(key, intensity)| {
                 self.peptide_names

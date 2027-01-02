@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import pytest
+import numpy as np
 import pandas as pd
 
+from mokume.agentic._service_io import load_peptide_counts, read_matrix
 from mokume.agentic.contract import method_contract, validate_config_values
 from mokume.agentic.runner import ExperimentContext, _run_rust_de
+from mokume.agentic.service import InspectionRequest, RecommendationService
 from mokume.agentic.state import CandidateConfig
 
 
@@ -94,3 +97,52 @@ def test_runner_maps_auto_gate_and_omits_rots_fdr(monkeypatch) -> None:
 
     assert captured["effect_size_gate"] == "mixture"
     assert "fdr_method" not in captured
+
+
+def test_inspection_counts_exact_matches_and_ones_filled(tmp_path):
+    matrix = tmp_path / "matrix.csv"
+    matrix.write_text(
+        "ProteinName,A1,A2,B1,B2\n000,10,11,30,29\n001,3,4,5,6\n002,1,2,3,4\n",
+        encoding="utf-8",
+    )
+    sdrf = tmp_path / "samples.tsv"
+    sdrf.write_text(
+        "source name\tfactor value[condition]\nA1\tA\nA2\tA\nB1\tB\nB2\tB\n",
+        encoding="utf-8",
+    )
+    counts = tmp_path / "counts.tsv"
+    counts.write_text(
+        "protein\tpeptide_count\n000\t1\n001\t3\n099\t2\n", encoding="utf-8"
+    )
+
+    inspected = RecommendationService().inspect_dataset(
+        InspectionRequest(
+            str(matrix),
+            str(sdrf),
+            "linear",
+            ["A", "B"],
+            str(counts),
+            {"data_type": "LFQ"},
+        )
+    )
+    summary = inspected["peptide_count_matching"]
+    assert summary == {
+        "matrix_proteins": 3,
+        "count_entries": 3,
+        "matched_proteins": 2,
+        "matched_fraction": pytest.approx(2 / 3),
+        "defaulted_proteins": 1,
+        "unused_count_entries": 1,
+        "unmatched_examples": ["002"],
+    }
+
+
+def test_agentic_matrix_and_counts_preserve_na_identifier(tmp_path):
+    matrix = tmp_path / "matrix.csv"
+    matrix.write_text("protein,S1,S2\n001,4,NA\nNA,8,16\n", encoding="utf-8")
+    counts = tmp_path / "counts.csv"
+    counts.write_text("protein,peptide_count\n001,1\nNA,2\n", encoding="utf-8")
+    frame = read_matrix(str(matrix))
+    assert frame["protein"].tolist() == ["001", "NA"]
+    assert np.isnan(frame.loc[0, "S2"])
+    assert load_peptide_counts(str(counts), frame).to_dict() == {"001": 1, "NA": 2}

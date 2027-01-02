@@ -52,9 +52,10 @@ fn features2peptides_keep_shared_peptides_matches_python_oracle() -> Result<(), 
 }
 
 // `--save-parquet` writes a sibling with the same values as the CSV and
-// the frozen schema from the former Python export: Utf8 ProteinName and
-// PeptideCanonical, Dictionary(Int8, Utf8) SampleID and Condition, Int32
-// BioReplicate and Float32 NormIntensity.
+// the schema of the former Python export, except for 32-bit dictionary keys
+// so any number of samples fits: Utf8 ProteinName and PeptideCanonical,
+// Dictionary(Int32, Utf8) SampleID and Condition, Int32 BioReplicate and
+// Float32 NormIntensity.
 #[test]
 fn features2peptides_save_parquet_matches_csv_and_python_schema() -> Result<(), Box<dyn Error>> {
     let (_tempdir, root) = temp_root()?;
@@ -85,9 +86,9 @@ fn features2peptides_save_parquet_matches_csv_and_python_schema() -> Result<(), 
     );
     assert_eq!(pq.dtypes[0], "Utf8");
     assert_eq!(pq.dtypes[1], "Utf8");
-    assert_eq!(pq.dtypes[2], "Dictionary(Int8, Utf8)");
+    assert_eq!(pq.dtypes[2], "Dictionary(Int32, Utf8)");
     assert_eq!(pq.dtypes[3], "Int32");
-    assert_eq!(pq.dtypes[4], "Dictionary(Int8, Utf8)");
+    assert_eq!(pq.dtypes[4], "Dictionary(Int32, Utf8)");
     assert_eq!(pq.dtypes[5], "Float32");
 
     // Parquet values equal the CSV matrix cell-for-cell.

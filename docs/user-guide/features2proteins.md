@@ -101,6 +101,14 @@ run view. The sample-level peptide exports use the same ion merge. With
 sum for each peptidoform and charge. The retained rows still go through the
 technical-replicate merge described above.
 
+An SDRF may leave out the channels of a plex that hold no sample. mokume skips
+the reporter intensities of such a channel and logs a warning that names it;
+`--tmt-impurity` still corrects the other channels with them. If the SDRF
+also lists a channel of that run that no feature has, such as `TMT131` where the
+features say `TMT131N`, the two may be the same channel under different names,
+and the command stops with an error. A run that is not in the SDRF, and an
+`--irs-channel` that the SDRF leaves out, are errors too.
+
 Sample-level normalization (such as the global median) and the cross-sample
 methods (MaxLFQ, DirectLFQ) use every sample, so merging runs into one sample
 also changes the values of the other samples. A duplicated source name in the
@@ -125,7 +133,7 @@ sample its own source name. Neither message changes the output.
 | Sum | `--quant-method sum` | No | Sum of all peptides |
 | Median | `--quant-method median` | No | Median peptide intensity |
 | Ratio | `--quant-method ratio` | No | Log2 sample/reference (TMT) |
-| Virtual-reference median | `--quant-method vref-median` | No | Median of PSM log2 ratios to each PSM's own channel mean (TMT) |
+| Virtual-reference median | `--quant-method vref-median` | No | Weighted median of PSM log2 profiles aligned to each other (TMT), their shape from all PSMs and its size from the clean ones, with the purity and interference of the isolation window and the explained ion current as weights |
 | TMT Abundance | `--quant-method abd` | No | Median of log2 peptide intensities (TMT) |
 | TMT Reporter Intensity | `--quant-method intensity` | No | Sum of raw reporter intensities (TMT) |
 | Peptide Count | `--quant-method peptide-count` | No | Distinct canonical peptides from feature QPX |
@@ -208,9 +216,14 @@ which does not read `unique`. `features2peptides` keeps shared peptides with
 `--keep-shared-peptides`.
 
 QPX marks `unique` true only for a peptide of a one-protein group: in feature
-files of QPX specification 1.3 or later, and in OpenMS consensusXML
-conversions from QPX 1.1.4; some converters also mark it false when the
-peptide maps to another protein, in no group or in another group. QPX
+files of QPX specification 1.3 or later, in all CDAP, Spectronaut and quantms
+MSstats conversions, in MaxQuant conversions by QPX 1.3.0 and in OpenMS
+consensusXML conversions from QPX 1.1.4. Some converters also mark it false when
+the peptide maps to another protein, in no group or in another group. Files of
+other converters that state an older specification keep `unique` as written, and
+so do older DIA-NN files that QPX 1.4.0 rewrote. A file that a later QPX
+rewrote, for example with `qpxc migrate`, follows the definition that its footer
+names in `qpx.unique_definition`, not the one of its `qpx_version`. QPX
 specification 1.5 adds `is_group_unique`: true when no protein the peptide maps
 to is in another group of the dataset. In these files a row with an
 `is_group_unique` value counts as unique to its group when the value is true
@@ -448,6 +461,7 @@ It is unavailable for DirectLFQ, Ratio, peptide-count, and spectral-count.
     normalization is actually applied.
 
 - `hierarchical` is the default for MaxLFQ, `top<N>`, `sum` and `median`. It aligns the peptides that samples share, so detection depth and match-between-runs transfers do not move it.
+- `vref-median` uses no sample normalization of the intensities by default and centres its protein values by their ratios (`--protein-median-center`).
 - `global-median` remains the default for piBAQ, `abd` and `intensity`, and whenever `--normalization-proteins` is given. Its sample median moves with the number of weak features each run detects or receives by transfer.
 
 ## IRS Normalization (Multi-Plex TMT)
@@ -528,6 +542,11 @@ mokume quantify features2proteins \
     Ratio quantification handles cross-plex normalization inherently via
     per-plex reference division. Combining it with `--irs` is rejected.
 
+Each peptidoform and charge is divided by its own reference intensity in the
+plex. A peptide's ratio is the median over its peptidoforms and charge states in
+each plex, then over the plexes, and the protein ratio is the median over its
+peptides.
+
 With `--ratio-fraction-merge max`, Mokume takes the maximum per technical
 replicate and averages the measured replicates before calculating ratios.
 The default `mean` averages the positive measurements directly.
@@ -537,8 +556,10 @@ The default `mean` averages the positive measurements directly.
 
 A SILAC run is a plex of two or three channels. Ratio quantification gives each
 protein the median of its peptides' log2(channel / reference) within the run,
-so a peptide counts only when both channels were measured, and runs need no
-cross-run normalization.
+so a peptide counts only when both channels were measured in the same
+peptidoform and charge, and runs need no cross-run normalization. The isotope
+label is not part of the peptidoform: QPX lists the light and heavy channels of
+a peptide in one feature.
 
 ```bash
 mokume quantify features2proteins \
@@ -632,6 +653,14 @@ Contrasts must be explicitly specified via repeated `--de-contrast GROUP_A GROUP
 options or `--de-contrast-file` (TSV). Both can be combined, and any DE option
 enables differential expression without a separate switch.
 
+Conditions come from the first `factor value[*]` column of the SDRF. A
+key-value factor value such as `CT=mixture;QY=12500 amol;CN=UPS1` is labelled
+by its amount (`QY`), else its compound (`CN`), else its name (`NT`), unless
+another factor value of the SDRF shortens to the same label; then each keeps
+its full value. A contrast may name a condition by its label or its full value.
+A shortened label that several factor values share is rejected with the full
+values to choose from.
+
 === "Inline contrasts"
 
     ```bash
@@ -704,6 +733,12 @@ enables differential expression without a separate switch.
     See [Differential Expression
     concepts](../concepts/differential-expression.md) for a
     detailed comparison of methods.
+
+!!! note "TMT with `vref-median`"
+    When the input has the scan measures of the PSM weights, `limma` and `deqms`
+    add the [error that co-isolated peptides cause in all
+    replicates](../concepts/differential-expression.md#co-isolated-peptides-in-tmt-data).
+    `limrots`, which `auto` selects for a complete matrix, does not include it.
 
 ### Covariates and paired designs
 
@@ -784,11 +819,14 @@ mokume quantify features2proteins \
 
 | Imputation Option | Default | Description |
 |-------------------|---------|-------------|
-| `--impute-method` | none | Select a method and enable imputation; use `zero` for zero filling |
+| `--impute-method` | none | Select an imputation method |
 | `--impute-quantile` | 0.01 | Quantile for MinProb/MinDet |
 | `--impute-tune-sigma` | 1.0 | MinProb/QRILC multiplier of the fitted SD |
 | `--impute-seed` | 42 | Seed of the MinProb/QRILC draws |
 | `--impute-n-neighbors` | 5 | Neighbours for KNN/SeqKNN |
+
+The `zero` method fills missing cells with 0 on the log2 scale. The fill is 1 in
+a linear output matrix and 0 in a matrix already on the log2 scale.
 
 Imputation tuning options are method-scoped: quantile applies to MinDet/MinProb,
 tune sigma and seed to MinProb/QRILC, and neighbour count to KNN/SeqKNN.

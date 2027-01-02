@@ -278,8 +278,9 @@ def plot_correlations(pearson: dict[str, pd.DataFrame], figures_dir: Path) -> No
             cbar_kws={"shrink": 0.7},
         )
         axis.set_title(METHOD_LABELS[method])
-        axis.set_xlabel("20 human datasets")
-        axis.set_ylabel("20 human datasets")
+        label = f"{len(pearson[method])} human datasets"
+        axis.set_xlabel(label)
+        axis.set_ylabel(label)
     figure.suptitle(
         "Cross-experiment Pearson correlation on pairwise matched proteins",
         fontsize=15,

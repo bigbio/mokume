@@ -318,15 +318,15 @@ fn write_batch(path: &Path, batch: &RecordBatch) -> TestResult {
 
 /// The two-plex fixture on disk: features, one localization file per run
 /// (plex1, plex2 and plex3, which has no features), SDRF and FASTA.
-struct Fixture {
-    directory: TempDir,
-    parquet: PathBuf,
-    sdrf: PathBuf,
+pub(super) struct Fixture {
+    pub(super) directory: TempDir,
+    pub(super) parquet: PathBuf,
+    pub(super) sdrf: PathBuf,
     fasta: PathBuf,
 }
 
 impl Fixture {
-    fn new() -> TestResult<Self> {
+    pub(super) fn new() -> TestResult<Self> {
         let directory = TempDir::new()?;
         let root = directory.path();
         let parquet = root.join("features.parquet");
@@ -439,6 +439,28 @@ fn site_ratio_is_median_of_feature_ratios() -> TestResult {
     assert!(table.iter().all(|row| row[6] != "ref1" && row[6] != "ref2"));
     let row = table.iter().find(|row| row[0] == S6).ok_or("no S6 row")?;
     assert_eq!(row[1..6], ["P00001", "S", "6", PHOSPHO, "1"]);
+    Ok(())
+}
+
+#[test]
+fn channels_that_the_sdrf_omits_are_skipped() -> TestResult {
+    let fixture = Fixture::new()?;
+    std::fs::write(
+        &fixture.sdrf,
+        concat!(
+            "source name\tcharacteristics[pooled sample]\tcomment[data file]\tcomment[label]\n",
+            "S1\tnot pooled\tplex1.raw\tTMT127N\n",
+            "ref1\tpooled\tplex1.raw\tTMT127C\n",
+            "S3\tnot pooled\tplex2.raw\tTMT127N\n",
+            "ref2\tpooled\tplex2.raw\tTMT127C\n",
+        ),
+    )?;
+    let (summary, table) = run(&fixture.config(&["plex1", "plex2"], "none", "sites.tsv"))?;
+    assert_eq!((summary.features, summary.joined), (8, 7));
+    assert_cell(&table, S6, "S1", (2.0, 3))?;
+    assert_cell(&table, S16, "S1", (2.0, 1))?;
+    assert_cell(&table, S6, "S3", (3.0, 1))?;
+    assert!(table.iter().all(|row| row[6] == "S1" || row[6] == "S3"));
     Ok(())
 }
 

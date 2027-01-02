@@ -20,9 +20,9 @@
 use mokume_core::{MokumeError, Result};
 
 use super::correct::bh_adjust;
-use super::limma::{LimmaModeration, MIN_PER_GROUP, squeeze_var};
+use super::limma::{LimmaModeration, MIN_PER_GROUP, set_log_odds, squeeze_var};
 use super::student_t::student_t_sf;
-use super::{DeResult, classify};
+use super::{DeResult, StandardError, classify};
 
 /// `lm.fit`'s rank tolerance.
 const LM_TOL: f64 = 1e-7;
@@ -98,11 +98,12 @@ pub fn limma_design(
                 adj_p_value,
                 t_statistic: fit.t_statistic,
                 ave_expr: fit.ave_expr,
-                b: 0.0,
+                b: fit.log_odds,
                 mean_a: fit.mean_a,
                 mean_b: fit.mean_b,
                 n_a: fit.count_a,
                 n_b: fit.count_b,
+                standard_error: Some(fit.standard_error),
                 significance: classify(
                     adj_p_value,
                     fit.log2_fold_change,
@@ -151,7 +152,7 @@ pub(super) fn run_design_moderation(
     let mut posterior = var_post.into_iter();
     let df_pooled: f64 = dfs.iter().sum();
 
-    let moderations = fits
+    let mut moderations = fits
         .into_iter()
         .map(|(index, row, fit)| {
             let var_post = if fit.df_residual > 0.0 {
@@ -163,7 +164,8 @@ pub(super) fn run_design_moderation(
             let moderation = moderate(row, &fit, var_post, df_total, spec, &correlation);
             (index, moderation)
         })
-        .collect();
+        .collect::<Vec<_>>();
+    set_log_odds(&mut moderations, s2_prior, df_prior, df_pooled);
     Ok((moderations, df_prior))
 }
 
@@ -198,6 +200,10 @@ fn moderate(
 ) -> LimmaModeration {
     let (coefficient, stdev_unscaled) = contrast(fit, spec.weights, correlation);
     let t_statistic = coefficient / stdev_unscaled / var_post.sqrt();
+    let standard_error = StandardError {
+        value: stdev_unscaled * var_post.sqrt(),
+        df: df_total,
+    };
     let (sum_a, count_a) = sum_count(row, spec.group_a.iter().copied());
     let (sum_b, count_b) = sum_count(row, spec.group_b.iter().copied());
     let (sum_all, count_all) = sum_count(row, 0..row.len());
@@ -213,6 +219,8 @@ fn moderate(
         stdev_unscaled,
         t_statistic,
         p_value: 2.0 * student_t_sf(t_statistic.abs(), df_total),
+        standard_error,
+        log_odds: f64::NAN,
     }
 }
 

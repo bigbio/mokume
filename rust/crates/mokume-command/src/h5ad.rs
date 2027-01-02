@@ -43,6 +43,7 @@ use std::str::FromStr;
 use hdf5_metno::types::VarLenUnicode;
 use hdf5_metno::{File, Group, Location};
 use mokume_core::{MokumeError, Result};
+use mokume_io::PendingOutput;
 use ndarray::Array2;
 
 /// AnnData encoding-version strings, kept as constants so the layout stays in
@@ -217,8 +218,9 @@ pub fn write_h5ad(path: &Path, export: &AnnDataExport<'_>) -> Result<()> {
 
     let x = to_array2(path, export.x, n_var, "X")?;
 
-    let file =
-        File::create(path).map_err(|source| h5_error(path, format!("creating file: {source}")))?;
+    let pending = PendingOutput::new(path)?;
+    let file = File::create(pending.path())
+        .map_err(|source| h5_error(path, format!("creating file: {source}")))?;
     write_encoding(path, &file, "anndata", ENC_VERSION_ANNDATA)?;
 
     write_array_dataset(path, &file, "X", &x)?;
@@ -239,9 +241,10 @@ pub fn write_h5ad(path: &Path, export: &AnnDataExport<'_>) -> Result<()> {
         create_empty_dict_group(path, &file, name)?;
     }
 
+    drop(layers);
     file.close()
         .map_err(|source| h5_error(path, format!("closing file: {source}")))?;
-    Ok(())
+    pending.commit()
 }
 
 #[cfg(test)]
@@ -259,6 +262,31 @@ mod tests {
             .tempdir()?;
         let path = directory.path().join("out.h5ad");
         Ok((directory, path))
+    }
+
+    #[test]
+    fn invalid_layer_preserves_previous_h5ad() -> TestResult<()> {
+        let (directory, path) = temp_path("invalid-layer")?;
+        let export = AnnDataExport {
+            obs_names: &["S1".to_owned()],
+            obs_index_name: "SampleID",
+            var_names: &["P1".to_owned()],
+            var_index_name: "ProteinName",
+            x: &[vec![1.0]],
+            layers: &[],
+        };
+        write_h5ad(&path, &export)?;
+        let previous = std::fs::read(&path)?;
+
+        let invalid = AnnDataExport {
+            layers: &[("PiBAQBec".to_owned(), vec![vec![1.0, 2.0]])],
+            ..export
+        };
+        let error = write_h5ad(&path, &invalid).expect_err("layer has too many columns");
+        assert!(error.to_string().contains("PiBAQBec"), "{error}");
+        assert_eq!(std::fs::read(&path)?, previous);
+        assert_eq!(std::fs::read_dir(directory.path())?.count(), 1);
+        Ok(())
     }
 
     #[test]

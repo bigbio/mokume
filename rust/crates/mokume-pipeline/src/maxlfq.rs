@@ -10,8 +10,8 @@ use crate::{LfqPeptideObservation, LfqProteinIntensity, threading};
 /// Quantify prepared peptide-species observations with Cox et al.'s Eq. 3.
 /// Normalization must be performed explicitly upstream. Peptide identifiers
 /// are used as supplied; a canonical-only table cannot recover charge/PTM data.
-pub fn run_maxlfq_from_peptides_with_threads(
-    observations: &[LfqPeptideObservation],
+pub fn run_maxlfq_from_peptides_with_threads<'a>(
+    observations: impl Iterator<Item = LfqPeptideObservation<'a>> + Clone + Send,
     min_ratio_count: usize,
     stabilize: bool,
     threads: Option<usize>,
@@ -21,15 +21,15 @@ pub fn run_maxlfq_from_peptides_with_threads(
     })
 }
 
-fn quantify(
-    observations: &[LfqPeptideObservation],
+fn quantify<'a>(
+    observations: impl Iterator<Item = LfqPeptideObservation<'a>> + Clone,
     min_ratio_count: usize,
     stabilize: bool,
 ) -> Result<Vec<LfqProteinIntensity>> {
-    let mut grouped = BTreeMap::<&str, Vec<&LfqPeptideObservation>>::new();
+    let mut grouped = BTreeMap::<&str, Vec<LfqPeptideObservation<'_>>>::new();
     let names = observations
-        .iter()
-        .map(|row| row.sample.as_str())
+        .clone()
+        .map(|row| row.sample)
         .collect::<std::collections::BTreeSet<_>>()
         .into_iter()
         .collect::<Vec<_>>();
@@ -44,15 +44,15 @@ fn quantify(
     // Validate the configuration even when no protein observations are supplied.
     solve_max_lfq_with_stabilization(&[], &samples, min_ratio_count, stabilize)?;
     for row in observations {
-        grouped.entry(&row.protein).or_default().push(row);
+        grouped.entry(row.protein).or_default().push(row);
     }
     let output = grouped.into_iter().collect::<Vec<_>>().into_par_iter().map(|(protein, rows)| {
         let mut peptides = BTreeMap::new();
         let measurements = rows.iter().map(|row| {
             let next = PeptideId::new(peptides.len() as u32);
             PeptideMeasurement {
-                peptide: *peptides.entry(row.peptide.as_str()).or_insert(next),
-                sample: sample_index[row.sample.as_str()],
+                peptide: *peptides.entry(row.peptide).or_insert(next),
+                sample: sample_index[row.sample],
                 intensity: row.intensity,
                 weight: row.weight,
             }

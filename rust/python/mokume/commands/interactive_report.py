@@ -38,7 +38,10 @@ Exit code 0 on success; non-zero (with a message on stderr) otherwise.
 from __future__ import annotations
 
 import argparse
+import importlib
 import sys
+
+from mokume.io._csv import read_identified_csv
 
 from ._de_cli import (
     add_de_result_arguments,
@@ -117,7 +120,7 @@ def main(argv=None):
     # Import pandas / mokume.reports lazily so a clear message is printed when
     # the analysis extra is missing, rather than an opaque ImportError trace.
     try:
-        import pandas as pd
+        importlib.import_module("pandas")
     except ImportError as exc:  # pragma: no cover - environment guard
         raise SystemExit(
             "Interactive report aborted: pandas is not installed ({0}). "
@@ -144,16 +147,24 @@ def main(argv=None):
             "generated per differential-expression contrast."
         )
 
-    from mokume.reports.interactive import generate_de_report
     from mokume.normalization.irs import detect_condition_from_sdrf
 
-    protein_df = pd.read_csv(args.protein_matrix)
+    protein_df = read_identified_csv(args.protein_matrix)
     sample_to_condition = detect_condition_from_sdrf(args.sdrf)
     _require_sample_conditions(sample_to_condition)
+    _write_reports(args, protein_df, sample_to_condition)
+    return 0
+
+
+def _write_reports(args, protein_df, sample_to_condition):
+    """Write a report for each requested contrast."""
+    from mokume.reports.interactive import generate_de_report
 
     for key, cond_a, cond_b, de_csv in args.contrast:
         _validate_contrast_conditions(sample_to_condition, cond_a, cond_b)
-        de_df = pd.read_csv(de_csv, float_precision="round_trip")
+        de_df = read_identified_csv(
+            de_csv, float_precision="round_trip", id_columns=("ProteinName",)
+        )
         output_html = _resolve_output_html(args.output, key, len(args.contrast))
         generate_de_report(
             de_results=de_df,
@@ -173,8 +184,6 @@ def main(argv=None):
             is_log2=args.log2,
         )
         print("Interactive report saved to {0}".format(output_html))
-
-    return 0
 
 
 if __name__ == "__main__":

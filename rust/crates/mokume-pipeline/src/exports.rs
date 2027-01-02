@@ -216,7 +216,7 @@ impl IntermediateExports {
 }
 
 /// Replace the CSV output extension with `.parquet`.
-fn parquet_sibling(path: &Path) -> PathBuf {
+pub(crate) fn parquet_sibling(path: &Path) -> PathBuf {
     path.with_extension("parquet")
 }
 

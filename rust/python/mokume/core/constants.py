@@ -56,6 +56,6 @@ def load_sdrf(sdrf_path: str) -> pd.DataFrame:
     """
     if not os.path.exists(sdrf_path):
         raise FileNotFoundError(f"{sdrf_path} does not exist!")
-    sdrf_df = pd.read_csv(sdrf_path, sep="\t")
+    sdrf_df = pd.read_csv(sdrf_path, sep="\t", dtype=str)
     sdrf_df.columns = [col.lower() for col in sdrf_df.columns]
     return sdrf_df

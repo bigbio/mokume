@@ -892,8 +892,13 @@ fn selected_score_value(
 }
 
 /// Whether a label names an isobaric reporter channel, which ends in its nominal
-/// mass: `TMT127N`, `TMT128ND`, or `ITRAQ114`, but not `SILAC light` or `MTRAQ4`.
+/// mass: `TMT127N`, `TMT128ND`, or `ITRAQ114`, but not `SILAC light`, `MTRAQ4`
+/// or a run label such as `Run_B_001`.
 fn is_reporter_channel(label: &str) -> bool {
+    let upper = label.to_ascii_uppercase();
+    if !(upper.starts_with("TMT") || upper.starts_with("ITRAQ")) {
+        return false;
+    }
     let mass = label.trim_end_matches(['N', 'C', 'D']);
     mass.len() - mass.trim_end_matches(|c: char| c.is_ascii_digit()).len() == 3
 }
@@ -1332,6 +1337,16 @@ mod tests {
     use arrow::record_batch::RecordBatch;
     use std::fs::File;
     use std::path::Path;
+
+    #[test]
+    fn reporter_channels_need_an_isobaric_prefix() {
+        for label in ["TMT126", "TMT127N", "TMT128ND", "ITRAQ114", "tmt131C"] {
+            assert!(super::is_reporter_channel(label), "{label}");
+        }
+        for label in ["Run_B_001", "SILAC light", "MTRAQ4", "126", "TMT4"] {
+            assert!(!super::is_reporter_channel(label), "{label}");
+        }
+    }
 
     #[test]
     fn flattens_legacy_qpx_sample_accession() -> Result<(), Box<dyn std::error::Error>> {

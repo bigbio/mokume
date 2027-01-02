@@ -16,6 +16,7 @@ static NEXT_OUTPUT: AtomicU64 = AtomicU64::new(0);
 pub struct PendingOutput {
     target: PathBuf,
     temporary: Option<PathBuf>,
+    permissions: Option<fs::Permissions>,
 }
 
 impl PendingOutput {
@@ -25,6 +26,7 @@ impl PendingOutput {
             return Ok(Self {
                 target: path.to_path_buf(),
                 temporary: None,
+                permissions: None,
             });
         };
         if let Some(parent) = target
@@ -33,10 +35,16 @@ impl PendingOutput {
         {
             fs::create_dir_all(parent).map_err(|source| io_error(parent, source))?;
         }
-        let temporary = create_temporary(&target)?;
+        let permissions = match fs::metadata(&target) {
+            Ok(metadata) => Some(metadata.permissions()),
+            Err(source) if source.kind() == io::ErrorKind::NotFound => None,
+            Err(source) => return Err(io_error(&target, source)),
+        };
+        let temporary = create_temporary(&target, permissions.as_ref())?;
         Ok(Self {
             target,
             temporary: Some(temporary),
+            permissions,
         })
     }
 
@@ -48,6 +56,10 @@ impl PendingOutput {
     /// Replace the target after the writer has flushed and closed.
     pub fn commit(mut self) -> Result<()> {
         if let Some(temporary) = &self.temporary {
+            if let Some(permissions) = &self.permissions {
+                fs::set_permissions(temporary, permissions.clone())
+                    .map_err(|source| io_error(&self.target, source))?;
+            }
             fs::rename(temporary, &self.target).map_err(|source| io_error(&self.target, source))?;
             self.temporary = None;
         }
@@ -98,7 +110,7 @@ fn is_descriptor_path(path: &Path) -> bool {
         || path.starts_with("/proc/self/fd")
 }
 
-fn create_temporary(target: &Path) -> Result<PathBuf> {
+fn create_temporary(target: &Path, permissions: Option<&fs::Permissions>) -> Result<PathBuf> {
     let basename = target.file_name().ok_or_else(|| {
         io_error(
             target,
@@ -114,11 +126,34 @@ fn create_temporary(target: &Path) -> Result<PathBuf> {
         let temporary = target.with_file_name(name);
         // A terminated process can leave a file with a PID that has since been reused.
         match File::create_new(&temporary) {
-            Ok(_) => return Ok(temporary),
+            Ok(file) => {
+                if let Some(permissions) = permissions {
+                    file.set_permissions(writable(permissions))
+                        .map_err(|source| io_error(target, source))?;
+                }
+                return Ok(temporary);
+            }
             Err(source) if source.kind() == io::ErrorKind::AlreadyExists => {}
             Err(source) => return Err(io_error(target, source)),
         }
     }
+}
+
+/// The permissions of the replaced file while its replacement is written:
+/// no wider, so that a private result stays private, but writable by its
+/// owner. The exact permissions are restored on commit.
+#[cfg(unix)]
+fn writable(permissions: &fs::Permissions) -> fs::Permissions {
+    use std::os::unix::fs::PermissionsExt;
+    fs::Permissions::from_mode(permissions.mode() | 0o200)
+}
+
+#[cfg(not(unix))]
+fn writable(permissions: &fs::Permissions) -> fs::Permissions {
+    let mut permissions = permissions.clone();
+    #[allow(clippy::permissions_set_readonly_false)]
+    permissions.set_readonly(false);
+    permissions
 }
 
 fn io_error(path: &Path, source: io::Error) -> MokumeError {
@@ -149,6 +184,28 @@ mod tests {
 
         assert_eq!(fs::read(&path)?, b"new result");
         assert!(!temporary.exists());
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn replacement_keeps_the_permissions_of_the_replaced_output() -> TestResult {
+        use std::os::unix::fs::PermissionsExt;
+        let directory = tempfile::tempdir()?;
+        for mode in [0o600, 0o444] {
+            let path = directory.path().join(format!("result-{mode:o}.csv"));
+            fs::write(&path, b"previous result")?;
+            fs::set_permissions(&path, fs::Permissions::from_mode(mode))?;
+
+            let pending = PendingOutput::new(&path)?;
+            let written = fs::metadata(pending.path())?.permissions().mode() & 0o777;
+            assert_eq!(written, mode | 0o200);
+            fs::write(pending.path(), b"new result")?;
+            pending.commit()?;
+
+            assert_eq!(fs::read(&path)?, b"new result");
+            assert_eq!(fs::metadata(&path)?.permissions().mode() & 0o777, mode);
+        }
         Ok(())
     }
 

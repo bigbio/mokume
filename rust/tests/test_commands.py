@@ -1,5 +1,6 @@
 """The relocated periphery command modules import and expose ``main(argv)``."""
 
+import functools
 import importlib
 import sys
 from types import SimpleNamespace
@@ -672,6 +673,7 @@ def test_tsne_uses_fixed_seed(monkeypatch):
     options = []
     tsne = manifold.TSNE
 
+    @functools.wraps(tsne)
     def capture(**kwargs):
         options.append(kwargs)
         return tsne(**kwargs)

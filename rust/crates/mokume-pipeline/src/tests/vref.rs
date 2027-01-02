@@ -415,8 +415,13 @@ mod cases {
         let weighted = proteins[0].1.iter().zip(rows);
         let weighted = weighted.map(|(row, &(weight, ..))| WeightedRow::new(row, weight));
         let mut weighted = weighted.collect::<Vec<_>>();
-        let values = protein_profile(&mut weighted, &Plexes::new(&proteins));
-        values.unwrap_or_default().into_values().collect()
+        let values = protein_profile(&mut weighted, &Plexes::new(&proteins)).expect("a profile");
+        let samples = rows
+            .iter()
+            .flat_map(|&(_, first, values)| (first..).take(values.len()))
+            .collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(values.len(), samples.len());
+        values.into_values().collect()
     }
 
     #[test]
@@ -505,12 +510,13 @@ mod cases {
             let mut rows = rows
                 .map(|(row, weight)| WeightedRow::new(row, weight))
                 .collect::<Vec<_>>();
-            protein_profile(&mut rows, &Plexes::new(&proteins)).unwrap_or_default()
+            protein_profile(&mut rows, &Plexes::new(&proteins)).expect("a profile")
         };
         let (one_run, two_runs) = (sizes(0), sizes(1));
         assert_eq!(one_run.len(), 4);
-        for (value, expected) in two_runs.values().zip(one_run.values()) {
-            assert_close(*value, *expected);
+        assert!(two_runs.keys().eq(one_run.keys()));
+        for (sample, expected) in &one_run {
+            assert_close(two_runs[sample], *expected);
         }
     }
 

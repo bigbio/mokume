@@ -530,7 +530,8 @@ one channel per row such as MSstats) is rejected, and so is label-free input
 whose rows list intensities from several runs. `--min-unique` applies per
 (protein, sample) and, like the DEqMS peptide counts, counts only the peptides
 of the PSMs that were centred; with `--min-unique 1`, a single-PSM protein
-reproduces that PSM's reporter intensities.
+reproduces that PSM's reporter intensities before the samples are normalized
+(exactly, with `--sample-normalization none`).
 
 Normalization: by default the samples are centred by the ratios of the
 proteins (`--protein-median-center`, below). `--sample-normalization
@@ -576,8 +577,9 @@ values.
   warning says so.
 - It assumes that most proteins do not change in one direction. If a third of
   them go up together, the others come out slightly low; if more than half do, no
-  centring on all proteins is right. Name proteins that stay constant with
-  `--normalization-proteins` then.
+  centring on all proteins is right. Then name proteins that stay constant with
+  `--normalization-proteins`: it scales the reporter intensities by those
+  proteins before the PSMs are centred, and replaces this centring.
 
 Centring runs before the sample-correlation and coverage filters,
 imputation and batch correction. It works with every intensity method;

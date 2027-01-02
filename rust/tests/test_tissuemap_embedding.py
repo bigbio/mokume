@@ -457,6 +457,7 @@ def test_embedding_reports_imputation_in_h5ad(tmp_path, monkeypatch, method, exp
     [
         ("impseq", "at least two complete protein rows"),
         ("minprob", "cannot estimate SD"),
+        ("qrilc", "at least two observations"),
     ],
 )
 def test_known_imputation_data_shortage_reports_mean_fallback(method, reason):

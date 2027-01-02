@@ -36,6 +36,7 @@ mod cases {
             .copied()
             .filter(|value| value.is_finite())
             .collect::<Vec<_>>();
+        assert!(!values.is_empty(), "{row:?}");
         assert!(
             values.iter().all(|value| (value - values[0]).abs() < 1e-5),
             "{row:?}"

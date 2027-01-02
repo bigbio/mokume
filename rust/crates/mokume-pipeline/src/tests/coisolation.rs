@@ -1,6 +1,7 @@
 use super::*;
 use crate::aggregation::coisolation::{Coisolation, CoisolationBuilder};
-use crate::aggregation::vref::ProteinRows;
+use crate::aggregation::vref::{ProteinRows, WeightedRow};
+use crate::aggregation::weights::Plexes;
 
 mod cases {
     use super::*;
@@ -66,12 +67,13 @@ mod cases {
                 (protein, centred)
             })
             .collect::<Vec<_>>();
-        let mut errors = CoisolationBuilder::new(&proteins);
+        let plexes = Plexes::new(&proteins);
+        let mut errors = CoisolationBuilder::new(&plexes);
         for (((protein, centred), rows), profile) in proteins.iter().zip(rows).zip(PROFILES) {
             let weighted = centred
                 .iter()
                 .zip(*rows)
-                .map(|(row, (_, share, _))| (row, (1.0 - share).powi(2)))
+                .map(|(row, (_, share, _))| WeightedRow::new(row, (1.0 - share).powi(2)))
                 .collect::<Vec<_>>();
             let profile = (0..)
                 .map(SampleId)

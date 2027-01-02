@@ -52,16 +52,15 @@ pub(crate) struct RowWeights {
 impl RowWeights {
     /// Learn the weights from the rows of all proteins. Without any measure
     /// every row weighs 1.
-    pub(crate) fn learn(proteins: &[(ProteinId, ProteinRows)]) -> Self {
+    pub(crate) fn learn(proteins: &[(ProteinId, ProteinRows)], plexes: &Plexes) -> Self {
         let mut weights = Self::start(proteins);
         if weights.coefficients == Terms::default() {
             return weights;
         }
-        let plexes = Plexes::new(proteins);
         let rounds = (1..=MAX_ROUNDS).find(|_| {
             let parts = proteins
                 .par_iter()
-                .map(|(_, rows)| weights.fit(rows, &plexes))
+                .map(|(_, rows)| weights.fit(rows, plexes))
                 .collect::<Vec<_>>();
             let next = parts
                 .iter()
@@ -197,7 +196,7 @@ struct Profile {
 
 /// The runs that measure the same samples, and the mean profile of their rows
 /// that observe every sample.
-pub(super) struct Plexes {
+pub(crate) struct Plexes {
     by_run: HashMap<RunId, usize>,
     pub(super) samples: Vec<Vec<SampleId>>,
     pub(super) means: Vec<Vec<f64>>,
@@ -206,7 +205,7 @@ pub(super) struct Plexes {
 }
 
 impl Plexes {
-    pub(super) fn new(proteins: &[(ProteinId, ProteinRows)]) -> Self {
+    pub(crate) fn new(proteins: &[(ProteinId, ProteinRows)]) -> Self {
         let rows = || proteins.iter().flat_map(|(_, rows)| rows.iter());
         let mut runs = BTreeMap::<RunId, BTreeSet<SampleId>>::new();
         for row in rows() {

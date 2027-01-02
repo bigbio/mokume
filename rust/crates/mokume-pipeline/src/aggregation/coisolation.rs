@@ -30,7 +30,7 @@
 //! The variance of a single protein says little about its own error, so a
 //! contrast takes the mean over its proteins, or 0 if it is negative.
 
-use crate::aggregation::vref::{ProteinRows, WeightedRow};
+use crate::aggregation::vref::WeightedRow;
 use crate::aggregation::weights::Plexes;
 use crate::{BTreeMap, HashMap, HashSet, ProteinId, SampleId, median_finite, warn};
 use mokume_stats::de::MIN_PER_GROUP;
@@ -231,16 +231,15 @@ fn dot(left: &[f64], right: &[f64]) -> f64 {
 }
 
 /// Collects the shares and the profiles of the proteins.
-pub(crate) struct CoisolationBuilder {
-    plexes: Plexes,
+pub(crate) struct CoisolationBuilder<'a> {
+    plexes: &'a Plexes,
     /// Per plex, the log2 values of the proteins that have all its samples.
     profiles: Vec<Vec<Profile>>,
     shares: HashMap<ProteinId, Vec<Share>>,
 }
 
-impl CoisolationBuilder {
-    pub(crate) fn new(proteins: &[(ProteinId, ProteinRows)]) -> Self {
-        let plexes = Plexes::new(proteins);
+impl<'a> CoisolationBuilder<'a> {
+    pub(crate) fn new(plexes: &'a Plexes) -> Self {
         Self {
             profiles: plexes.samples.iter().map(|_| Vec::new()).collect(),
             plexes,
@@ -253,14 +252,15 @@ impl CoisolationBuilder {
         &mut self,
         protein: ProteinId,
         rows: &[WeightedRow<'_>],
-        profile: &HashMap<SampleId, f64>,
+        profile: &BTreeMap<SampleId, f64>,
     ) {
         let mut sums = BTreeMap::<usize, [f64; 4]>::new();
-        for (row, weight) in rows {
-            let share = 1.0 - weight.sqrt();
-            let added = weight * share;
-            let sums = sums.entry(self.plexes.whole_of(row.run)).or_default();
-            for (sum, value) in sums.iter_mut().zip([1.0, *weight, added, added * added]) {
+        for row in rows {
+            let share = 1.0 - row.weight.sqrt();
+            let added = row.weight * share;
+            let sums = sums.entry(self.plexes.whole_of(row.row.run)).or_default();
+            let terms = [1.0, row.weight, added, added * added];
+            for (sum, value) in sums.iter_mut().zip(terms) {
                 *sum += value;
             }
         }
@@ -284,10 +284,10 @@ impl CoisolationBuilder {
     }
 
     pub(crate) fn finish(self) -> Coisolation {
-        let Plexes { samples, means, .. } = self.plexes;
-        let plexes = samples.into_iter().zip(means).zip(self.profiles);
+        let samples = self.plexes.samples.iter().cloned();
+        let plexes = samples.zip(&self.plexes.means).zip(self.profiles);
         let plexes = plexes
-            .map(|((samples, mean), profiles)| PlexError::new(samples, &mean, profiles))
+            .map(|((samples, mean), profiles)| PlexError::new(samples, mean, profiles))
             .collect::<Vec<_>>();
         let shares = self.shares.values().flatten();
         let unknown = shares

@@ -8,9 +8,10 @@
 **mokume** is a comprehensive proteomics quantification toolkit: it turns
 peptide-level mass-spectrometry intensities into protein expression matrices,
 with built-in normalization, imputation, batch correction, and differential
-expression. It supports piBAQ, TopN, MaxLFQ, and DirectLFQ quantification, is
-designed for the [quantms](https://github.com/bigbio/quantms) ecosystem, and
-works as both a Python library and a command-line tool.
+expression. It supports piBAQ, TopN, MaxLFQ, and DirectLFQ for label-free data,
+ratio and virtual-reference median (`vref-median`) quantification for TMT and
+SILAC, is designed for the [quantms](https://github.com/bigbio/quantms)
+ecosystem, and works as both a Python library and a command-line tool.
 
 mokume is an evolution of [ibaqpy](https://github.com/bigbio/ibaqpy), extended
 well beyond the original iBAQ workflow to a broader range of quantification,
@@ -160,6 +161,7 @@ Runnable examples per analysis: [quantification methods](docs/examples/quantific
 | `quantify features2sites` | TMT site-level log2 ratios of localized modifications (phospho, acetyl, GG) |
 | `correct-batches` | Standalone ComBat batch correction (with AnnData export) |
 | `plot tsne` / `plot pca` / `plot de` | Static t-SNE, PCA, volcano, and heatmap plots (`analysis` extra) |
+| `plot profile` | One peptide and protein profile PNG per requested protein (`analysis` extra) |
 | `interactive-report` | Interactive HTML DE report (`analysis` extra) |
 | `tissuemap` | Per-dataset tissue proteome atlas pipeline (`tissuemap` extra) |
 
@@ -213,6 +215,27 @@ data-driven effect-size gates:
 
 LimROTS and ROTS report their own permutation-based FDR, so requesting IHW does
 not overwrite it. See [docs/concepts/differential-expression.md](docs/concepts/differential-expression.md).
+
+## TMT quantification
+
+For TMT, `vref-median` weighs each PSM by what its scan shows about
+co-isolation: the precursor purity, the reporter interference and the explained
+ion current, when the QPX file carries them. How much each measure counts is
+learned from the input. Samples are then centred by the ratios of the proteins,
+and limma and DEqMS add the co-isolation error that all replicates of a group
+share to each fold change.
+
+On two unseen PRIDE mixtures with known ratios (PXD030340 and PXD033711, both
+MS3), the share of unchanged proteins among those DEqMS reports at an adjusted
+p-value of 0.05 fell from 71.8 % to 7.6 %, and the ratio error fell to 0.37 of
+its value without these steps. The list is still above the nominal 5 %, and MS2
+reporters were not part of that test. See the
+[TMT known-ratio benchmark](benchmarks/tmt-known-ratios/) and
+[quantification concepts](docs/concepts/quantification.md).
+
+<p align="center">
+  <img src="benchmarks/tmt-known-ratios/figures/unseen_steps.png" alt="Three panels: the wrong share of the DEqMS list falls from 71.8 % to 7.6 %, changed proteins found rise from 1,314 to 8,686, and the ratio error falls to 0.37, as each of the three 0.2.0 TMT steps is added" width="100%">
+</p>
 
 ## AI-assisted method selection
 

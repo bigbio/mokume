@@ -547,6 +547,14 @@ mokume quantify features2proteins \
     --quant-method vref-median --min-unique 2
 ```
 
+Validation: on two PRIDE mixtures with known ratios that no step had seen
+(PXD030340 and PXD033711, reporters in MS3), the PSM weights, ratio centring and
+the co-isolation error in the DE test together lowered the share of unchanged
+proteins in the DEqMS list at an adjusted p-value of 0.05 from 71.8 % to 7.6 %,
+and the ratio error to 0.37 of its value without them. The list is still above
+the nominal 5 %, and MS2 reporters were not tested. Setup, intervals and limits:
+[TMT known-ratio benchmark](https://github.com/bigbio/mokume/tree/main/benchmarks/tmt-known-ratios).
+
 ## Protein-level median centring
 
 `--protein-median-center` runs after aggregation and after `--irs`: each

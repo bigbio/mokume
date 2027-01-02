@@ -12,6 +12,10 @@ Benchmarking studies for mokume protein quantification methods.
   Rust quantification methods and native Rust ComBat on the 72-sample Quartet
   design. Batch diagnostics use a matched 53-protein universe; coverage is
   reported separately.
+- [tmt-known-ratios](./tmt-known-ratios/) measures TMT `vref-median` and the
+  DE test after it on mixtures with known ratios. On two unseen PRIDE samples
+  the wrong share of the DEqMS list at an adjusted p-value of 0.05 fell from
+  71.8 % to 7.6 % with the three 0.2.0 TMT steps.
 - [quant-pxd007683-tmt-vs-lfq](./quant-pxd007683-tmt-vs-lfq/) is the PXD007683
   spike-in benchmark. Its current refresh covers the LFQ arm: median CV on the
   common universe is 6.8% for DirectLFQ and 11.8% for MaxLFQ. Coverage depends

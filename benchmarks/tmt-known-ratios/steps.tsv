@@ -1,0 +1,5 @@
+step	label	wrong_share_pct	found	ratio_error_rel
+0	Without the three steps	71.8	1314	1.000
+1	+ co-isolation error in the test	38.8	4742	1.000
+2	+ ratio centring	7.5	8679	0.385
+3	+ shape from all PSMs, size from clean ones (0.2.0)	7.6	8686	0.372

@@ -27,16 +27,19 @@ impl ListedChannels {
         listed
     }
 
+    /// Runs are kept under their SDRF key, so `plex` and `plex.raw` share one
+    /// entry.
     fn is_listed(&mut self, run: &str, label: &str, sdrf: &SdrfTable) -> bool {
-        let known = self.known.get(run).and_then(|labels| {
+        let run = sdrf.file_key(run);
+        let known = self.known.get(&run).and_then(|labels| {
             labels
                 .iter()
                 .find_map(|(known, listed)| (known == label).then_some(*listed))
         });
         known.unwrap_or_else(|| {
-            let listed = !sdrf.omits_channel(run, label);
+            let listed = !sdrf.omits_channel(&run, label);
             self.known
-                .entry(run.to_owned())
+                .entry(run)
                 .or_default()
                 .push((label.to_owned(), listed));
             listed
@@ -129,6 +132,15 @@ mod tests {
                 [("TMT127N".to_owned(), true), ("TMT128N".to_owned(), false)]
             );
         }
+        channels.finish(Some(&sdrf))
+    }
+
+    #[test]
+    fn spellings_of_one_run_share_its_channels() -> Result<()> {
+        let sdrf = SdrfTable::from_reader(SHEET.as_bytes())?;
+        let mut channels = ListedChannels::default();
+        keep(&mut channels, row("plex", &["TMT126", "TMT127N"]), &sdrf);
+        keep(&mut channels, row("plex.raw", &["TMT128N"]), &sdrf);
         channels.finish(Some(&sdrf))
     }
 

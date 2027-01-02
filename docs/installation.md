@@ -6,12 +6,6 @@
 pip install mokume
 ```
 
-!!! warning "PyPI still serves 0.1.0"
-
-    Until 0.2.0 is published, `pip install mokume` installs 0.1.0, the earlier
-    pure-Python release, whose `maxlfq` is a DirectLFQ-style trace alignment
-    rather than the MaxLFQ solver. Install 0.2.0 [from source](#from-source).
-
 `pip install mokume` installs the compiled Rust compute kernel
 (`mokume._mokume`), its Python API and periphery, the `mokume` console command,
 and pyOpenMS. The base pyOpenMS dependency supplies the runtime protease catalog

@@ -51,12 +51,6 @@ Install `mokume` from PyPI:
 pip install mokume
 ```
 
-PyPI still serves `mokume` 0.1.0, the earlier pure-Python release, whose
-`maxlfq` is a DirectLFQ-style trace alignment rather than the MaxLFQ solver.
-Until 0.2.0 is published, install it from a checkout with `pip install ./rust`,
-which needs the Rust toolchain and CMake (see
-[Installation](docs/installation.md#from-source)).
-
 The base wheel contains the native quantification, normalization, imputation,
 batch-correction, and differential-expression kernel. It also installs pyOpenMS,
 which brings numpy and matplotlib. Mokume declares pandas directly. piBAQ reads

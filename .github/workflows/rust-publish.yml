@@ -21,7 +21,24 @@ permissions:
   contents: read
 
 jobs:
+  version:
+    name: release tag matches the package version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Compare the tag with the workspace version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' rust/Cargo.toml)
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::release tag $TAG does not match the package version $version (expected v$version)"
+            exit 1
+          fi
+          echo "tag $TAG matches version $version"
+
   build:
+    needs: [version]
     name: wheel ${{ matrix.os }}-${{ matrix.target }}
     runs-on: ${{ matrix.runner }}
     defaults:
@@ -110,6 +127,7 @@ jobs:
           path: rust/dist/*.whl
 
   sdist:
+    needs: [version]
     name: sdist
     runs-on: ubuntu-latest
     steps:

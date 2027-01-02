@@ -821,6 +821,7 @@ mod tests {
         let member = rots_ensemble_member(&proteins, &refs, 8, 8, 0.05, 0.5);
         let resolution = 1.0 / (rows.len() * 2 * super::DEFAULT_N_BOOT) as f64;
         assert!(alone.iter().any(|row| row.p_value == 0.0));
+        assert_eq!(member.len(), alone.len());
         for (alone, member) in alone.iter().zip(&member) {
             assert_eq!(member.p_value, alone.p_value.max(resolution));
             assert_eq!(member.log_p_value, member.p_value.ln());

@@ -1227,10 +1227,14 @@ fn resolve_contrast_conditions(
     contrasts
         .into_iter()
         .map(|contrast| {
-            Ok(Contrast {
-                cond_a: resolve(contrast.cond_a)?,
-                cond_b: resolve(contrast.cond_b)?,
-            })
+            let cond_a = resolve(contrast.cond_a)?;
+            let cond_b = resolve(contrast.cond_b)?;
+            if cond_a == cond_b {
+                return Err(invalid_input(format!(
+                    "a contrast requires two distinct conditions; both sides name '{cond_a}'"
+                )));
+            }
+            Ok(Contrast { cond_a, cond_b })
         })
         .collect()
 }
@@ -2279,6 +2283,15 @@ mod tests {
             error.contains("CN=UPS1'") && error.contains("CN=UPS2'"),
             "{error}"
         );
+
+        let Some(error) = resolve_contrast_conditions(
+            vec![contrast("50 amol", "CT=mixture;QY=50 amol;CN=UPS1")],
+            &sdrf,
+        )
+        .err() else {
+            return Err("a condition named by value and by label was compared with itself".into());
+        };
+        assert!(error.to_string().contains("distinct conditions"), "{error}");
         Ok(())
     }
 

@@ -2,6 +2,8 @@ cff-version: 1.2.0
 title: "mokume"
 message: "If you use mokume, please cite the following paper."
 type: software
+version: 0.2.0
+date-released: "2027-01-02"
 license: MIT
 repository-code: https://github.com/bigbio/mokume
 url: https://mokume.quantms.org

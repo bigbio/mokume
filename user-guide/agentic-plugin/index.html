@@ -2005,7 +2005,14 @@ least one ID must match the matrix's first column. It is optional for
 count-independent candidates, but mandatory for <code>deqms</code> and every ensemble that
 contains <code>deqms</code>. Without it, policy omits those candidates and evaluation rejects
 any host-added one. Individual matrix proteins absent from a supplied sidecar use
-a count of one.</p>
+a count of one. When a sidecar is supplied, <code>inspect_dataset</code> returns
+<code>peptide_count_matching</code> with the matrix protein and sidecar entry totals, the
+matched count and fraction, the number assigned a default count, unused sidecar
+entries, and up to five missing protein IDs. A supplied count of one is counted
+as a match. Without a sidecar, <code>peptide_count_matching</code> is null.</p>
+<p>The CLI and Python API's <code>zero</code> imputation method fills 0 on the log2 scale.
+The fill is 1 in linear output and 0 in already-log2 output. The MCP
+recommendation catalog exposes its own set of imputation methods.</p>
 <p>When <code>data_type</code> is omitted, Mokume only recognizes explicit <code>LFQ</code>, <code>DIA</code>/<code>DIA-NN</code>,
 or <code>TMT</code>/<code>plex</code> sample-name markers. Generic names such as <code>S1</code> do not imply LFQ:
 the profile returns <code>unknown</code>, policy abstains, and the host must ask for a supported

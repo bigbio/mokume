@@ -2084,7 +2084,7 @@
 </tr>
 <tr>
 <td><strong>Virtual-reference median</strong></td>
-<td>Median of PSM log2 ratios to each PSM's own mean (TMT)</td>
+<td>Weighted median of PSM log2 profiles aligned to each other (TMT)</td>
 <td style="text-align: center;">No</td>
 <td><code>vref-median</code></td>
 </tr>
@@ -2351,16 +2351,26 @@ MaxLFQ does not call DirectLFQ, regardless of installed optional packages.</p>
    Optional <code>--stabilize</code> applies the paper's large-ratio stabilization (Eq. 5)
    to these pairwise ratios before solving the protein profile.</li>
 <li>Solves the sample-ratio graph without a reference peptide, ridge penalty or
-   median-aggregation fallback, then rescales the supported protein profile to
-   the total input peptide intensity over all samples.</li>
+   median-aggregation fallback, then scales the solved profile to the total
+   input peptide intensity of the solved samples. Intensity observed only in
+   samples left without a valid ratio does not enter the scale.</li>
 </ol>
 <p>Samples without a valid ratio remain unquantified (zero in the Rust solver;
 absent from positive long-format output and missing in the protein matrix).
 Disconnected nontrivial sample components are solved separately and reported
-with a warning. Their relative scales use each component's observed total,
-followed by global total rescaling; this is an explicit convention because
-shared-peptide ratios cannot identify offsets between disconnected components.
+with a warning. Each component keeps the observed total of its own samples; this
+is an explicit convention because shared-peptide ratios cannot identify offsets
+between disconnected components.
 The Rust <code>solve_max_lfq</code> result exposes component membership.</p>
+<p>Cox et al. (2014) preserve a protein's summed intensity over samples but do not
+say whether unquantified samples count toward that sum. MaxQuant output follows
+the solved samples. In <code>proteinGroups.txt</code> tables from MaxQuant 1.5.5.1
+(PXD016836), 1.6.2.10 (PXD024939) and 1.6.5.0 (PXD035780), per-sample
+LFQ-to-raw factors were fitted on protein groups whose detected samples all
+carry an LFQ value. For groups with an unquantified sample, the LFQ total
+predicted from the quantified samples has a median absolute log2 error of 0.04,
+0.008 and 0.03, against 0.88, 0.94 and 0.25 when all samples count, and is the
+closer prediction for 90%, 93% and over 99% of those groups.</p>
 <p>Normalization remains an <strong>explicit upstream step</strong>. Fraction-aware delayed
 normalization (the paper's Eq. 1–2) is not implemented. This core is not a complete reproduction of the MaxQuant
 workflow. For already normalized input, choose <code>none</code> explicitly to avoid
@@ -2456,14 +2466,20 @@ unchanged background.</p>
 <h2 id="sum-all-peptides">Sum (All Peptides)<a class="headerlink" href="#sum-all-peptides" title="Anchor link to this section">&para;</a></h2>
 <p>Simply sums all peptide intensities per protein per sample. The simplest approach, useful as a baseline.</p>
 <h2 id="ratio-ps-protocol">Ratio (PS Protocol)<a class="headerlink" href="#ratio-ps-protocol" title="Anchor link to this section">&para;</a></h2>
-<p>For <strong>multi-plex TMT experiments with reference channels</strong>, the ratio method computes log2(sample/reference) per PSM per plex, then aggregates to protein level via median.</p>
+<p>For <strong>multi-plex TMT experiments with reference channels</strong>, the ratio method computes log2(sample/reference) for each peptidoform and charge in each plex, then aggregates to protein level via median.</p>
 <div class="language-text highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>PSM intensities → average fractions → divide by reference → log2
-</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>→ median by peptide → median by protein → wide matrix
+</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>→ median by peptide in each plex → median over plexes
+</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>→ median by protein → wide matrix
 </span></code></pre></div>
 <p>This method requires an SDRF file to detect reference samples and plexes.
+A ratio compares the same peptidoform at the same charge in both channels: an
+oxidized peptide is never divided by its unmodified form, so a peptide whose
+sample and reference channels have only different forms has no ratio. A
+peptide is a sequence; its ratio in a plex is the median over its peptidoforms
+and charge states, and each peptide counts once in the protein median.
 <code>--min-unique</code> applies per (protein, sample) and counts the peptides with a
 ratio there, that is, with a positive intensity in the sample and in its plex
-reference; the charge states of a peptide count once. The DEqMS peptide counts
+reference; the peptidoforms and charge states of a peptide count once. The DEqMS peptide counts
 of the Rust kernel count the same peptides.</p>
 <p>For replicated conditions, <code>--min-sample-correlation &lt;r&gt;</code> can remove samples
 whose normalized log2 protein profile has mean Pearson correlation below <code>r</code>
@@ -2485,21 +2501,108 @@ per-plex reference division. Combining it with <code>--irs</code> is rejected.</
 <code>vref-median</code> method works on log2 ratios instead of summed intensities. A
 feature row is one PSM with all of its reporter channels.</p>
 <div class="language-text highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>for each PSM row r and observed channel c:   d[r, c] = log2 x[r, c] - mean_c' log2 x[r, c']
-</span><span id="__span-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>protein value in channel c = 2 ^ ( median_r d[r, c] + median_r mean_c' log2 x[r, c'] )
+</span><span id="__span-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>shift s[r] = median_c ( d[r, c] - q[c] ),  q[c] = wmedian_r ( d[r, c] - s[r] ),  c observed by at least two PSMs
+</span><span id="__span-8-3"><a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>shape u[c] = smedian_r ( d[r, c] - s[r] )
+</span><span id="__span-8-4"><a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a>size b = imedian_r ( slope of d[r, .] on u ),  one for all plexes of the protein
+</span><span id="__span-8-5"><a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a>profile p[c] = m + b * ( u[c] - m ),  m = mean of u over the channels of the plex
+</span><span id="__span-8-6"><a id="__codelineno-8-6" name="__codelineno-8-6" href="#__codelineno-8-6"></a>protein value in channel c = 2 ^ ( p[c] + imedian_r ( s[r] + mean_c' log2 x[r, c'] ) )
+</span><span id="__span-8-7"><a id="__codelineno-8-7" name="__codelineno-8-7" href="#__codelineno-8-7"></a>wmedian: weighted median, the value of one PSM
+</span><span id="__span-8-8"><a id="__codelineno-8-8" name="__codelineno-8-8" href="#__codelineno-8-8"></a>smedian, imedian: from three effective PSMs on, n = (sum w)^2 / sum w^2, the mean of the values
+</span><span id="__span-8-9"><a id="__codelineno-8-9" name="__codelineno-8-9" href="#__codelineno-8-9"></a>         over the middle 1/n of the cumulative weight; up to two the weighted mean (smedian)
+</span><span id="__span-8-10"><a id="__codelineno-8-10" name="__codelineno-8-10" href="#__codelineno-8-10"></a>         or wmedian (imedian); linear in between
+</span><span id="__span-8-11"><a id="__codelineno-8-11" name="__codelineno-8-11" href="#__codelineno-8-11"></a>         (without scan measures, below, all PSMs weigh the same: b is 1 and the medians are the ordinary one)
 </span></code></pre></div>
 <ol>
 <li>Each PSM is centred on the mean log2 intensity of the channels it observes
    (a virtual reference), so its absolute intensity cancels and one bright PSM
    cannot outweigh the others, as it does in <code>sum</code>.</li>
-<li>The protein value in a channel is the median of the centred values over the
-   protein's PSMs that observe that channel.</li>
-<li>The protein's median PSM mean log2 intensity is added back, so the output
-   stays on an intensity scale and downstream steps (IRS, imputation,
-   differential expression) read it like any other intensity matrix. Within a
-   sample, values of different proteins are comparable only roughly.</li>
+<li>The profile of the protein is taken from the centred values in two parts, its
+   shape and its size. Peptides isolated together with the identified one shrink
+   the profile of a PSM and mostly keep its shape, while noise changes the shape.
+   So all PSMs give the shape and the clean ones the size:<ul>
+<li>The shape is taken channel by channel, over all PSMs that observe the sample,
+  by how many PSMs the weights effectively hold, <code>n = (sum of weights)^2 / sum of squared weights</code> (Kish, Survey Sampling, Wiley 1965). Up to two it is
+  their weighted mean. From three on it is the weighted Hyndman–Fan type 7
+  median (Akinshin, Weighted quantile estimators, 2023, arXiv:2304.07265), the
+  mean of the PSM values over the middle <code>1/n</code> of the cumulative weight. Between
+  two and three the two are blended linearly.</li>
+<li>The size is a median over the slopes of the PSMs on the shape, with the same
+  rule but for few PSMs: up to two effective ones it is the slope of the heavier
+  one, because a mean would let the one with more co-isolated signal lower a
+  large change. A PSM that misses channels counts by the part of the shape that
+  it observes.</li>
+<li>The plexes of a protein share one size. Sizes of their own differ mostly by
+  noise, which would stretch the plexes against each other. A run that misses a
+  channel belongs to the plex that has it.</li>
+<li>What a channel adds to all proteins, as when more peptide was labelled in it,
+  stays in the shape and in the PSMs. It brings the size of a protein that hardly
+  changes close to 1, so that its PSMs are averaged, and a large change keeps its
+  size.</li>
+</ul>
+</li>
 </ol>
-<p>Missing channels: a PSM with missing channels is centred on the channels it
-observes, and it does not contribute to the missing ones; a protein channel
+<p>A PSM's pull vanishes with its weight, so one with almost none does not decide
+   between two heavier ones. PSMs of equal weight, as in a file without the measures
+   below, keep the size of their shape, so the value is their median.
+3. The mean of a PSM depends on which channels it observes, and one nearly empty
+   channel can move it far. So each PSM is shifted by its median distance to the
+   protein's values, and the values are taken again from the shifted PSMs, up to
+   ten times or until the shifts settle: a median polish (Tukey, Exploratory Data
+   Analysis, Addison-Wesley 1977). These passes use the weighted median without
+   interpolation, because with it the shifts do not settle; the shape and the size
+   are taken once from the aligned PSMs. Only channels that at least two PSMs of the
+   protein observe enter the distance; a PSM that shares no channel with another
+   one keeps its mean.
+4. The protein's median PSM level (mean log2 intensity plus shift) is added back,
+   so the output stays on an intensity scale and downstream steps (IRS, imputation,
+   differential expression) read it like any other intensity matrix. Within a
+   sample, values of different proteins are comparable only roughly.</p>
+<p>PSM weights: peptides isolated together with the identified one add the mean
+channel profile of their plex to its reporter ions, which pulls its ratios
+towards 1. Three measures of a PSM tell how much: its purity, the share of the
+MS1 signal in the isolation window that belongs to the precursor (the QPX
+feature column <code>parent_ion_fraction</code>; <code>precursor_purity</code> in a file of andes);
+its interference, the share that co-isolated peptides add, modelled on the
+reporter signal of MS2 scans and, in files that have it for MS3 scans, measured
+on the fragments isolated for them (the QPX score <code>reporter_interference</code>;
+<code>interference</code> in a file of andes); and <code>explained_ion_current</code>, which andes
+writes, how much of the MS2 signal the identified peptide explains: the intensity
+of the peaks that fit its fragment ions over that of the spectrum, in which a
+peak that fits two ions counts twice. No PSM is left out for them. mokume learns
+how much each measure tells in the data at hand and weighs every PSM by it:</p>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>E = a * interference + c * (1 - purity) + u * unexplained,  at most 0.95
+</span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>weight = (1 - E)^2
+</span></code></pre></div>
+<p><code>unexplained</code> is 1 minus the percentile rank of the PSM's <code>explained_ion_current</code>
+among the PSMs of its run: how much of a scan a peptide explains depends on the
+instrument and its settings, so only the order counts.</p>
+<p>The PSMs of one protein in one plex should show one profile. <code>a</code>, <code>c</code> and <code>u</code> (not
+negative) are the least squares fit, over all proteins, of how far each PSM
+deviates from the weighted mean of the protein's other PSMs towards the mean
+profile of the plex, repeated until the coefficients settle; the experimental
+design is not used. Only PSMs that observe every channel of their plex enter
+the fit: a PSM that misses a channel shares its signal among the others, which
+would read as a deviation. A nearly empty channel therefore leaves few PSMs to
+learn from; without any complete PSM all PSMs weigh the same. The log reports the
+coefficients, and warns when they have not settled after 30 rounds. A measure
+that does not follow the deviations gets a coefficient near 0, one that has the
+same value everywhere gets 0. A PSM without interference or purity takes the
+median of the PSMs that have it, and one without <code>explained_ion_current</code> takes
+the middle rank; a value that is not a number counts as missing. Files without
+any measure give the unweighted median. The other methods do not use these
+weights.</p>
+<p>The coefficients are shared by all plexes of the input. What a measure tells
+depends on the acquisition, so quantify plexes measured with different methods,
+such as MS2 and SPS-MS3 reporters, in separate calls.</p>
+<p>The weights do not remove the added signal, and all channels of a plex receive
+it in the same scans, so replicate channels agree on the error it leaves. limma
+and DEqMS therefore <a href="../differential-expression/#co-isolated-peptides-in-tmt-data">add this error to their
+test</a>.</p>
+<p>Plexes: PSMs are aligned through the samples they have in common, so the values
+of a protein in two plexes without a common sample are not brought to one scale.
+Use a reference channel and <code>--irs</code> for that.</p>
+<p>Missing channels: a PSM with missing channels is aligned to the protein on the
+channels it observes, and it does not contribute to the missing ones; a protein channel
 observed by no PSM stays missing. When several channels of one PSM belong to
 the same sample, all of them enter the PSM mean and the sample takes the mean
 of their centred values. PSMs that observe fewer than two samples carry no
@@ -2508,45 +2611,68 @@ one channel per row such as MSstats) is rejected, and so is label-free input
 whose rows list intensities from several runs. <code>--min-unique</code> applies per
 (protein, sample) and, like the DEqMS peptide counts, counts only the peptides
 of the PSMs that were centred; with <code>--min-unique 1</code>, a single-PSM protein
-reproduces that PSM's reporter intensities.</p>
-<p>Normalization: <code>--run-normalization</code> and the factor-based
-<code>--sample-normalization global-median</code> (default) or <code>condition-median</code> scale
-the reporter intensities before the PSMs are centred, so they equalize the
-channels inside every PSM. Sample normalizations that rewrite peptide cells
-(<code>hierarchical</code>, <code>quantile</code>, <code>median-center</code>, ...) are rejected. To centre the
-protein matrix itself, add <code>--protein-median-center</code> (below).</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>mokume<span class="w"> </span>quantify<span class="w"> </span>features2proteins<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="w">    </span>-p<span class="w"> </span>features.parquet<span class="w"> </span>-s<span class="w"> </span>experiment.sdrf.tsv<span class="w"> </span>-o<span class="w"> </span>proteins.csv<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-9-3"><a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="w">    </span>--quant-method<span class="w"> </span>vref-median<span class="w"> </span>--min-unique<span class="w"> </span><span class="m">2</span><span class="w"> </span><span class="se">\</span>
-</span><span id="__span-9-4"><a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a><span class="w">    </span>--sample-normalization<span class="w"> </span>global-median<span class="w"> </span>--protein-median-center
+reproduces that PSM's reporter intensities before the samples are normalized
+(exactly, with <code>--sample-normalization none</code>).</p>
+<p>Normalization: by default the samples are centred by the ratios of the
+proteins (<code>--protein-median-center</code>, below). <code>--sample-normalization global-median</code> or <code>condition-median</code>, and <code>--normalization-proteins</code>, scale the
+reporter intensities instead, before the PSMs are centred;
+<code>--sample-normalization none</code> leaves the samples as measured. Sample
+normalizations that rewrite peptide cells (<code>hierarchical</code>, <code>quantile</code>,
+<code>median-center</code>, ...) are rejected.</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-10-1"><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>mokume<span class="w"> </span>quantify<span class="w"> </span>features2proteins<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-10-2"><a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="w">    </span>-p<span class="w"> </span>features.parquet<span class="w"> </span>-s<span class="w"> </span>experiment.sdrf.tsv<span class="w"> </span>-o<span class="w"> </span>proteins.csv<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-10-3"><a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a><span class="w">    </span>--quant-method<span class="w"> </span>vref-median<span class="w"> </span>--min-unique<span class="w"> </span><span class="m">2</span>
 </span></code></pre></div>
 <h2 id="protein-level-median-centring">Protein-level median centring<a class="headerlink" href="#protein-level-median-centring" title="Anchor link to this section">&para;</a></h2>
 <p><code>--protein-median-center</code> runs after aggregation and after <code>--irs</code>: each
-sample is scaled so its median over the quantified proteins equals the median
-of all sample medians (a shift in log2 for the log2-valued <code>ratio</code> and <code>abd</code>).
-It does not repeat the feature-level sample normalization: that one equalizes
-the feature intensities that go into the aggregation, this one equalizes the
-protein values that come out of it, and leaves within-sample protein ratios
-unchanged. It runs before the sample-correlation and coverage filters,
+sample is scaled by one factor (a shift in log2 for the log2-valued <code>ratio</code> and
+<code>abd</code>), so within-sample protein ratios stay. It is the default for
+<code>vref-median</code>.</p>
+<p>The factor comes from the ratios of the proteins, not from their levels. With
+the log2 value $y_{ps}$ of protein $p$ in sample $s$,</p>
+<p>$$a_p = \operatorname{mean}<em ps>s\left(y</em> - b_s\right), \qquad
+b_s = \operatorname{median}<em ps>p\left(y</em> - a_p\right)$$</p>
+<p>are repeated until the offsets $b_s$ settle, over the samples that have the
+protein and the proteins that at least two samples have. This is the idea of the
+median of ratios of <a href="https://doi.org/10.1186/gb-2010-11-10-r106">Anders and Huber 2010 <em>Genome Biology</em>
+11:R106</a>, for tables with missing
+values.</p>
+<ul>
+<li>A changing protein moves the median of the ratios by one rank, whatever its
+  level. The median level moves with every changing protein that crosses it, and
+  with every weak protein that a sample misses.</li>
+<li>One rank is worth more where the samples scatter more, so the gain over the
+  median level is largest between similar samples and small between very different
+  ones.</li>
+<li>The offsets have a median of 0, so an empty channel does not move the other
+  samples. If they do not settle, because some samples share few proteins, a
+  warning says so.</li>
+<li>It assumes that most proteins do not change in one direction. If a third of
+  them go up together, the others come out slightly low; if more than half do, no
+  centring on all proteins is right. Then name proteins that stay constant with
+  <code>--normalization-proteins</code>: it scales the reporter intensities by those
+  proteins before the PSMs are centred, and replaces this centring.</li>
+</ul>
+<p>Centring runs before the sample-correlation and coverage filters,
 imputation and batch correction. It works with every intensity method;
 <code>peptide-count</code> and <code>spectral-count</code> reject it.</p>
 <h2 id="tmt-abundance">TMT Abundance<a class="headerlink" href="#tmt-abundance" title="Anchor link to this section">&para;</a></h2>
 <p>The <code>abd</code> method computes protein abundance as the <strong>median of log2-transformed peptide intensities</strong> per (protein, sample). Non-positive intensities are treated as missing.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-10-1"><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>mokume<span class="w"> </span>quantify<span class="w"> </span>features2proteins<span class="w"> </span>-p<span class="w"> </span>features.parquet<span class="w"> </span>-o<span class="w"> </span>proteins.csv<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-10-2"><a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="w">    </span>--quant-method<span class="w"> </span>abd
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-11-1"><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>mokume<span class="w"> </span>quantify<span class="w"> </span>features2proteins<span class="w"> </span>-p<span class="w"> </span>features.parquet<span class="w"> </span>-o<span class="w"> </span>proteins.csv<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-11-2"><a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a><span class="w">    </span>--quant-method<span class="w"> </span>abd
 </span></code></pre></div>
 <h2 id="tmt-reporter-intensity">TMT Reporter Intensity<a class="headerlink" href="#tmt-reporter-intensity" title="Anchor link to this section">&para;</a></h2>
 <p>The <code>intensity</code> method computes protein abundance as the <strong>sum of raw reporter intensities</strong> per (protein, sample) in linear space — no log transform, no aggregation choice.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-11-1"><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>mokume<span class="w"> </span>quantify<span class="w"> </span>features2proteins<span class="w"> </span>-p<span class="w"> </span>features.parquet<span class="w"> </span>-o<span class="w"> </span>proteins.csv<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-11-2"><a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a><span class="w">    </span>--quant-method<span class="w"> </span>intensity
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-12-1"><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>mokume<span class="w"> </span>quantify<span class="w"> </span>features2proteins<span class="w"> </span>-p<span class="w"> </span>features.parquet<span class="w"> </span>-o<span class="w"> </span>proteins.csv<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-12-2"><a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a><span class="w">    </span>--quant-method<span class="w"> </span>intensity
 </span></code></pre></div>
 <h2 id="peptide-and-spectral-counts">Peptide and Spectral Counts<a class="headerlink" href="#peptide-and-spectral-counts" title="Anchor link to this section">&para;</a></h2>
 <p><code>peptide-count</code> is the feature-level identification-depth metric: it counts
 distinct modification-stripped sequences per protein/sample. It requires
 run/sample normalization <code>none</code> and does not accept IRS because intensity
 scaling cannot change peptide membership.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-12-1"><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>mokume<span class="w"> </span>quantify<span class="w"> </span>features2proteins<span class="w"> </span>-p<span class="w"> </span>features.parquet<span class="w"> </span>-o<span class="w"> </span>proteins.csv<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-12-2"><a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a><span class="w">    </span>--quant-method<span class="w"> </span>peptide-count
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-13-1"><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>mokume<span class="w"> </span>quantify<span class="w"> </span>features2proteins<span class="w"> </span>-p<span class="w"> </span>features.parquet<span class="w"> </span>-o<span class="w"> </span>proteins.csv<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-13-2"><a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a><span class="w">    </span>--quant-method<span class="w"> </span>peptide-count
 </span></code></pre></div>
 <p><code>spectral-count</code> instead requires matching PSM-level and feature-level QPX
 parquets plus SDRF. A PSM's <code>feature_id</code> resolves its protein group from the
@@ -2560,10 +2686,10 @@ key with conflicting protein-group or sample assignments is rejected.
 Protein ambiguity within one linked feature remains one sorted protein-group
 key. PSM rows without a matching feature link are not counted. As with
 <code>peptide-count</code>, intensity normalization and IRS are rejected.</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-13-1"><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>mokume<span class="w"> </span>quantify<span class="w"> </span>features2proteins<span class="w"> </span>--psm<span class="w"> </span>identifications.psm.parquet<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-13-2"><a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a><span class="w">    </span>--parquet<span class="w"> </span>quantified.feature.parquet<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-13-3"><a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a><span class="w">    </span>--sdrf<span class="w"> </span>experiment.sdrf.tsv<span class="w"> </span>-o<span class="w"> </span>spectral_counts.csv<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-13-4"><a id="__codelineno-13-4" name="__codelineno-13-4" href="#__codelineno-13-4"></a><span class="w">    </span>--quant-method<span class="w"> </span>spectral-count
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-14-1"><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a>mokume<span class="w"> </span>quantify<span class="w"> </span>features2proteins<span class="w"> </span>--psm<span class="w"> </span>identifications.psm.parquet<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-14-2"><a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a><span class="w">    </span>--parquet<span class="w"> </span>quantified.feature.parquet<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-14-3"><a id="__codelineno-14-3" name="__codelineno-14-3" href="#__codelineno-14-3"></a><span class="w">    </span>--sdrf<span class="w"> </span>experiment.sdrf.tsv<span class="w"> </span>-o<span class="w"> </span>spectral_counts.csv<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-14-4"><a id="__codelineno-14-4" name="__codelineno-14-4" href="#__codelineno-14-4"></a><span class="w">    </span>--quant-method<span class="w"> </span>spectral-count
 </span></code></pre></div>
 <h2 id="standard-output-format">Standard Output Format<a class="headerlink" href="#standard-output-format" title="Anchor link to this section">&para;</a></h2>
 <p>All quantification methods produce a standard <code>Intensity</code> column in long format, which the pipeline converts to wide format (proteins x samples) for the final output.</p>

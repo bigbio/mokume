@@ -1950,8 +1950,7 @@ definition as the Python compute wrappers, so their flag handling stays
 single-sourced in Rust. It routes the optional plotting, reporting, and
 TissueMap commands to their Python periphery modules.</p>
 <h2 id="in-process-no-subprocess">In-process, no subprocess<a class="headerlink" href="#in-process-no-subprocess" title="Anchor link to this section">&para;</a></h2>
-<p>The <code>mokume</code> console command and <code>import mokume;
-mokume.features2proteins(...)</code> both call the compiled <code>mokume._mokume</code>
+<p>The <code>mokume</code> console command and <code>import mokume; mokume.features2proteins(...)</code> both call the compiled <code>mokume._mokume</code>
 extension, which executes the Rust pipeline in the current process. This is the
 PyO3/maturin layout used by projects such as polars and pydantic-core: Python
 imports a compiled Rust extension rather than driving an external program.</p>

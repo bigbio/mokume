@@ -2147,7 +2147,8 @@
 <h3 id="global-median">Global Median<a class="headerlink" href="#global-median" title="Anchor link to this section">&para;</a></h3>
 <p>The default for piBAQ, <code>abd</code> and <code>intensity</code>, and for every intensity method
 given <code>--normalization-proteins</code>; MaxLFQ, <code>top&lt;N&gt;</code>, <code>sum</code> and <code>median</code>
-otherwise default to hierarchical normalization (below). For each sample,
+otherwise default to hierarchical normalization (below), and <code>vref-median</code> to
+<a href="../quantification/#protein-level-median-centring">centring by protein ratios</a>. For each sample,
 computes:</p>
 <p>$$\text{normalized} = \frac{\text{intensity}}{\text{sample_median} / \text{global_median}}$$</p>
 <p>This ensures all samples have comparable median intensities. The sample

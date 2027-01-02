@@ -2398,8 +2398,8 @@ so it cannot be combined with <code>drop</code>, and it is unavailable for MSsta
 </tr>
 <tr>
 <td><code>--protein-median-center</code></td>
-<td>off</td>
-<td>After aggregation and IRS, scale each sample so its median over proteins equals the median of all sample medians; unavailable for peptide-count and spectral-count</td>
+<td>off; on for <code>vref-median</code> without <code>--sample-normalization</code> and <code>--normalization-proteins</code></td>
+<td>After aggregation and IRS, scale each sample so that the median log2 ratio of its proteins to their mean over the samples is 0; unavailable for peptide-count and spectral-count</td>
 </tr>
 </tbody>
 </table>
@@ -2412,9 +2412,10 @@ passing a non-<code>none</code> value is rejected. Other methods default to <cod
 <code>--normalization-proteins</code> is given): the median of a sample's detected features
 moves with detection depth, match-between-runs transfers and spike-in
 composition, while hierarchical alignment compares the peptides that samples share.
-<code>vref-median</code> accepts only <code>global-median</code> (default), <code>condition-median</code> or
-<code>none</code> as sample normalization, because it centres every PSM on its own
-channels before aggregating.</p>
+<code>vref-median</code> accepts only <code>global-median</code>, <code>condition-median</code> or <code>none</code> as
+sample normalization, because it centres every PSM on its own channels before
+aggregating. Without <code>--sample-normalization</code> and <code>--normalization-proteins</code> it
+uses <code>none</code> and centres the protein values instead (<code>--protein-median-center</code>).</p>
 <h3 id="irs-multi-plex-tmt">IRS (Multi-Plex TMT)<a class="headerlink" href="#irs-multi-plex-tmt" title="Anchor link to this section">&para;</a></h3>
 <table>
 <thead>
@@ -2524,6 +2525,11 @@ has a <code>parameters</code> entry <code>isotope_corrected=true</code>, the com
 the provenance file and tool: another correction would subtract impurities
 twice. A value of <code>false</code>, an absent key, or a missing provenance file leaves
 correction enabled.</p>
+<p>A reporter channel at or below 1e-6 of the largest channel of its row counts as
+empty, after <code>--tmt-impurity</code> and when a QPX file is read: the least squares of
+an isotope correction leaves about 1e-16 of the row where a channel had no
+signal. MS1 labels such as SILAC and the runs of a label-free feature are read as
+they are.</p>
 <p>Channel names may carry a <code>TMT</code> prefix; <code>N</code>/<code>C</code> channels leak into the next
 channel of the same type (126 counts as <code>C</code>). With
 <code>--tmt-interference-floor</code>, each channel <code>c</code> of a row becomes
@@ -2668,7 +2674,7 @@ are errors rather than successful uncorrected outputs.</p>
 <tr>
 <td><code>--impute-method</code></td>
 <td>none</td>
-<td>Select a method and enable imputation; use <code>zero</code> for zero filling</td>
+<td>Select an imputation method</td>
 </tr>
 <tr>
 <td><code>--impute-quantile</code></td>
@@ -2692,6 +2698,8 @@ are errors rather than successful uncorrected outputs.</p>
 </tr>
 </tbody>
 </table>
+<p>The <code>zero</code> method fills missing cells with 0 on the log2 scale. The fill is 1 in
+a linear output matrix and 0 in a matrix already on the log2 scale.</p>
 <p>Imputation runs in log2 space (linear intensities are transformed before imputation and back to linear afterwards; <code>abd</code> values are already log2, and <code>ratio</code> quantification rejects imputation) so that censored-aware methods like MinProb/MinDet/QRILC behave correctly. The imputation step is applied after coverage filtering and before batch correction in the pipeline.</p>
 <h3 id="differential-expression">Differential Expression<a class="headerlink" href="#differential-expression" title="Anchor link to this section">&para;</a></h3>
 <table>
@@ -2837,7 +2845,9 @@ that case.</p>
 </span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="w">    </span>-s<span class="w"> </span>experiment.sdrf.tsv<span class="w"> </span>--protein<span class="w"> </span>P00549<span class="w"> </span>--protein<span class="w"> </span>P12345<span class="w"> </span>-o<span class="w"> </span>profiles
 </span></code></pre></div>
 <p><code>plot profile</code> writes one PNG per protein, with peptide trajectories in gray and
-the protein summary in the main color. <code>interactive-report --peptides FILE</code>
+the protein summary in the main color. Use <code>--log2</code> when the protein matrix is
+already log2. Peptide intensities are still log2-transformed.
+<code>interactive-report --peptides FILE</code>
 adds the same profile to its selected-protein view. Conditions come from SDRF,
 including for four-column peptide exports.</p>
 <p>Pass <code>--help</code> to any command for the full flag set.</p>
@@ -3204,8 +3214,15 @@ of them. A PSM is kept when each requested modification on it passes:</p>
 covers, as in quantms output without onsite or in andes output for a single
 possible placement, passes only when its listed positions are all the positions
 on the peptide that the SDRF <code>comment[modification parameters]</code> of that
-modification allow (<code>TA</code> residues at <code>PP</code>). It fails otherwise, and when the
-SDRF does not list the modification.</p>
+modification allow (<code>TA</code> residues at <code>PP</code>) in the SDRF rows of the PSM's data
+file (<code>run_file_name</code> against <code>comment[data file]</code>). <code>Any N-term</code> and
+<code>Any C-term</code> allow the peptide termini; <code>Protein N-term</code> allows the N-terminus
+only of a peptide that starts its anchor protein, at the first residue or at
+the second after the initiator methionine, and <code>Protein C-term</code> only of a
+peptide that ends it. When the peptide occurs more than once in the anchor
+protein and the occurrences allow different positions, the modification is
+not placed. It fails otherwise, when the SDRF does not list the modification,
+and when the PSM's run is not a data file of the SDRF (counted separately).</p>
 <p>A peptide found more than once in its protein is placed at its first
 occurrence.</p>
 <p>Terminal candidates (position 0, the peptide N-terminus, or past the last

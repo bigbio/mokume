@@ -2101,6 +2101,9 @@ identify inconsistent peptide trajectories; their absolute levels need not match
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>mokume<span class="w"> </span>plot<span class="w"> </span>profile<span class="w"> </span>-p<span class="w"> </span>proteins.csv<span class="w"> </span>--peptides<span class="w"> </span>peptides.csv<span class="w"> </span><span class="se">\</span>
 </span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="w">    </span>-s<span class="w"> </span>experiment.sdrf.tsv<span class="w"> </span>--protein<span class="w"> </span>COL10A1<span class="w"> </span>--protein<span class="w"> </span>FN1<span class="w"> </span>-o<span class="w"> </span>profiles
 </span></code></pre></div>
+<p>Use <code>--log2</code> for an already-log2 protein matrix. Peptide intensities are still
+log2-transformed. For protein log2 ratios, compare trends between the protein
+and peptide traces.</p>
 <p>For known-composition spike-ins, color an MA plot by a <code>ProteinName</code> / <code>group</code>
 TSV and add contrast-specific expected log2 ratios:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>mokume<span class="w"> </span>plot<span class="w"> </span>de<span class="w"> </span>-p<span class="w"> </span>proteins.csv<span class="w"> </span>-s<span class="w"> </span>experiment.sdrf.tsv<span class="w"> </span>-o<span class="w"> </span>plots<span class="w"> </span>--ma<span class="w"> </span><span class="se">\</span>

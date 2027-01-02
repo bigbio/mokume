@@ -2118,6 +2118,8 @@ Step 10 sums the merged ion intensities by canonical peptide.
 <code>--aggregation-level run</code> keeps the runs apart. Sample-level normalization
 uses every sample, so merging runs into one sample also changes the values
 of the other samples.</p>
+<p>Reporter channels that the SDRF leaves out are skipped with a warning, as in
+<a href="../features2proteins/#runs-and-samples">features2proteins</a>.</p>
 <p>mokume logs each source name that maps to more than one data file: at INFO
 level for runs that differ in <code>comment[technical replicate]</code> or
 <code>comment[fraction identifier]</code> (the normal replicate or fraction design), and as

@@ -1009,6 +1009,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#co-isolated-peptides-in-tmt-data" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Co-isolated peptides in TMT data
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#rots" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2142,8 +2153,7 @@ their own permutation-based FDR and reject an <code>fdr_method</code> option. Li
 needs a complete matrix. <code>deqms</code> and ensembles containing it need
 <code>peptide_counts=[...]</code>, and for <code>deqms</code>, <code>precision=</code> takes a matrix of
 <a href="#precision-weights">precision weights</a> shaped like <code>values</code>, as written by
-<code>features2proteins --export-precision</code>; <code>features2proteins
---de-precision-weights</code> applies the same weights during MaxLFQ or DirectLFQ
+<code>features2proteins --export-precision</code>; <code>features2proteins --de-precision-weights</code> applies the same weights during MaxLFQ or DirectLFQ
 quantification. See <a href="../../reference/python-api/#matrix-level-compute">Python API</a>
 for every option.</p>
 <h2 id="limrots">LimROTS<a class="headerlink" href="#limrots" title="Anchor link to this section">&para;</a></h2>
@@ -2288,6 +2298,66 @@ rounding, so the consensus can then differ from R.</p>
 <p>In both designs, a sample whose factor value is <code>not applicable</code> or
 <code>not available</code>, as on an empty TMT channel, has no condition and stays out of
 the fit.</p>
+<h2 id="co-isolated-peptides-in-tmt-data">Co-isolated peptides in TMT data<a class="headerlink" href="#co-isolated-peptides-in-tmt-data" title="Anchor link to this section">&para;</a></h2>
+<p>Peptides isolated together with the identified one add their signal to all
+reporter channels of a scan. The channels of a plex are measured in the same
+scans, so what of this signal differs between two groups is the same in all
+replicates: their variance does not show it, and a protein that does not change
+can look significant. With <code>--quant-method vref-median</code> and an input that has
+the scan measures behind the <a href="../quantification/#virtual-reference-median-tmt">PSM
+weights</a>, limma and DEqMS add
+this error to the squared standard error of every log2 fold change. There is no
+option to set, and without these measures the tests stay as they are.</p>
+<p>For a contrast in which a sample has the coefficient $a$, one over the number of
+samples in group A and minus one over that in group B, the variance a protein
+misses is</p>
+<p>$$\left(\log_2 e\right)^2 \left[\left(\sum_q \bar{E}_q D_q\right)^2 + \sum_q S_q V_q - R\right],
+\qquad D_q = \sum a\,\frac{m}{u},
+\qquad V_q = \operatorname{Var}\left(\sum a\,\frac{p}{u}\right)$$</p>
+<p>over the plexes $q$ that quantify the protein. $m$ is the mean channel profile
+of the plex, $u$ that of a protein that does not change (the median over the
+proteins) and $p$ that of a single protein; $V_q$ is taken over the proteins,
+each counted by its PSMs. $\bar{E}_q$ is the weighted mean of the share $E$ of
+added signal of the protein's PSMs, and
+$S_q = \sum (wE)^2 / (\sum w)^2$ with their weights $w$. The first term is the
+pull of the mean profile, the second what single co-isolated peptides leave of
+their own profiles.</p>
+<p>$R$ is the part of both terms that the replicates do show. The profiles also
+differ between the samples of one group, for example between patients, and this
+scatter is in their variance already. With $s_m^2$ and $s_p^2$, the variances of
+$m/u$ and, as a mean over the proteins, of $p/u$ between the samples of one group
+in one plex (between the plexes for a group with one sample in each),</p>
+<p>$$R = \sum_q \sum a^2 \left(\bar{E}_q^2 s_m^2 + S_q s_p^2\right)$$</p>
+<p>The mean over the proteins of the contrast, or 0 if it is negative, is added to
+every protein, because the value of one protein says little about its own error.
+The added variance is taken as known, while limma and DEqMS know the variance
+$\sigma^2$ of a protein only as well as its degrees of freedom $d$ say: it is
+$s^2 d / \chi^2_d$ with the moderated variance $s^2$ (<a href="https://doi.org/10.2202/1544-6115.1027">Smyth 2004 <em>Stat Appl Genet
+Mol Biol</em> 3:3</a>). The p-value is the mean
+of the normal one over these variances. With $c^2$ as the squared unscaled
+standard error, $v$ as the added variance and $\Delta$ as the log2 fold change,</p>
+<p>$$p = \operatorname{E}\left[2\,\Phi\left(-\frac{|\Delta|}{\sqrt{c<sup>2\sigma</sup>2 + v}}\right)\right]$$</p>
+<p>which is the p-value of the moderated t-test when $v = 0$. The log reports the
+added error as a standard deviation in log2 units for each contrast.</p>
+<ul>
+<li>More replicates lower the variance between them but not this error, and more
+  plexes lower only its second term, so it matters most in well-replicated
+  contrasts.</li>
+<li>It is small when few peptides are co-isolated and when most proteins do not
+  change between the groups. Between two random halves of one group it is about 0.</li>
+<li>In a large study it can exceed the standard error of precisely measured
+  proteins, so fewer small changes are reported.</li>
+<li>A run in which no PSM shows some channel counts to the plex that has this
+  channel. A plex in which no PSM shows all channels has no mean profile, so its
+  error is left out and mokume warns about it.</li>
+<li>LimROTS, ROTS and proDA do not include it, nor do limma and DEqMS with
+  <code>--de-covariate</code> or <code>--de-block</code>; mokume warns about it then. In an ensemble the
+  limma and DEqMS members include it.</li>
+<li><code>mokume.differential_expression</code> works on a protein matrix, which has no scan
+  measures, so it does not include it either.</li>
+<li>limma's <code>B</code> has no counterpart with such an error and is left empty. A contrast
+  without such an error keeps its result.</li>
+</ul>
 <h2 id="rots">ROTS<a class="headerlink" href="#rots" title="Anchor link to this section">&para;</a></h2>
 <p><strong>ROTS</strong> (Suomi et al., 2017) optimizes a test statistic for maximal reproducibility across bootstrap resamples. Unlike LimROTS (which also incorporates limma empirical Bayes), ROTS uses only the bootstrap-optimized statistic without shrinkage priors.</p>
 <p><strong>Strengths:</strong></p>
@@ -2317,16 +2387,32 @@ matrix, so on a contrast with missing values the default members run limma,
 the moderated t-test that LimROTS builds on, in place of LimROTS. A member
 list given with <code>--de-ensemble-method</code> is used as given, so a <code>limrots</code> member
 then needs a complete (for example, imputed) matrix.</p>
+<p>A DEqMS member that falls back to limma eBayes for the contrast (see
+<a href="#deqms">DEqMS</a>) votes as <code>limma</code>. When limma is also a member, the two give
+the same test and it counts once, so neither the vote counts nor the Cauchy
+combination weigh it twice. A warning is logged when fewer distinct members
+gave results than <code>--de-ensemble-min-k</code>, since no protein can then be called.</p>
 <p>The member p-values are combined with the Cauchy combination test (Liu &amp; Xie
 2020). The members test the same contrast on the same matrix, so their
 p-values are strongly dependent. Fisher's method, which assumes independent
 p-values, made the combined p-values too small: on the label-free DDA
 spike-in studies of mokumebench, the ensemble's median false discovery
-proportion was 37%, against 13% for DEqMS. The Cauchy combination stays
-valid under dependence for small p-values and gives 11%.</p>
-<p>Exact zero p-values remain evidence: for multiple members they are floored
-at the smallest positive normal float before the Cauchy transform. A single
-member's p-value passes through unchanged. The combination is not truncated:
+proportion was 37%, against 13% for DEqMS. The Cauchy combination uses an
+approximation for small p-values that accommodates dependence, and gives 11%.
+Its accuracy depends on the joint distribution of the member statistics.</p>
+<p>It does not correct the members either. ROTS and LimROTS choose their statistic
+for the observed grouping and pool the permuted statistics of correlated
+proteins, so their smallest p-values are somewhat too small. In random splits of
+CPTAC samples of one condition, six against six, they were at or below 0.001
+about 1.2 times as often as expected, against 1.0 to 1.1 times for their
+ensembles with limma.</p>
+<p>A <code>rots</code> member reports at least one over the number of pooled permuted
+statistics, the smallest p-value its permutations can resolve and the floor
+LimROTS uses; ROTS on its own reports 0 there, as the Bioconductor package
+does. A p-value of the other members that underflows to 0 remains evidence: for
+multiple members it is floored at the smallest positive normal float before the
+Cauchy transform. A protein with a p-value from one member only keeps the
+p-value that member reports. The combination is not truncated:
 a member with p near 1 can offset small p-values from other members, so
 <code>[1e-8, 1e-8, 1]</code> combines to a value near 1. Inspect the member results when
 methods disagree; this is a property of the Cauchy test, not missing evidence.</p>

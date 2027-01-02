@@ -2059,7 +2059,7 @@
 </tbody>
 </table>
 <h2 id="differential-expression-columns">Differential Expression Columns<a class="headerlink" href="#differential-expression-columns" title="Anchor link to this section">&para;</a></h2>
-<p>The kernel writes one DE result CSV per contrast. The leading columns are shared across methods; later columns are method-specific (e.g. <code>t_stat</code>/<code>AveExpr</code>/<code>B</code> for limma, <code>sca_t</code>/<code>peptide_count</code> for deqms, <code>d_stat</code> for rots).</p>
+<p>The kernel writes one DE result CSV per contrast. The leading columns are shared across methods; later columns are method-specific (e.g. <code>t_stat</code>/<code>AveExpr</code>/<code>B</code> for limma, <code>sca_t</code>/<code>peptide_count</code> for deqms, <code>d_stat</code> for rots). limma's <code>B</code> is the log odds of differential expression from <code>eBayes</code> (<code>lods</code>, with its default prior proportion of 0.01 differentially expressed proteins); it is empty when the test includes the <a href="../../concepts/differential-expression/#co-isolated-peptides-in-tmt-data">error of co-isolated peptides</a>.</p>
 <table>
 <thead>
 <tr>

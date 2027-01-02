@@ -1,6 +1,5 @@
 //! Replace each result file after its writer has finished.
 
-use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -111,19 +110,17 @@ fn is_descriptor_path(path: &Path) -> bool {
 }
 
 fn create_temporary(target: &Path, permissions: Option<&fs::Permissions>) -> Result<PathBuf> {
-    let basename = target.file_name().ok_or_else(|| {
-        io_error(
+    if target.file_name().is_none() {
+        return Err(io_error(
             target,
             io::Error::new(io::ErrorKind::InvalidInput, "output path has no file name"),
-        )
-    })?;
+        ));
+    }
     let pid = std::process::id();
     loop {
         let sequence = NEXT_OUTPUT.fetch_add(1, Ordering::Relaxed);
-        let mut name = OsString::from(".");
-        name.push(basename);
-        name.push(format!(".{pid}.{sequence}.tmp"));
-        let temporary = target.with_file_name(name);
+        // A short name: the output's own name may already be at the file-name limit.
+        let temporary = target.with_file_name(format!(".mokume.{pid}.{sequence}.tmp"));
         // A terminated process can leave a file with a PID that has since been reused.
         match File::create_new(&temporary) {
             Ok(file) => {
@@ -206,6 +203,20 @@ mod tests {
             assert_eq!(fs::read(&path)?, b"new result");
             assert_eq!(fs::metadata(&path)?.permissions().mode() & 0o777, mode);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn an_output_name_at_the_length_limit_can_be_replaced() -> TestResult {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join(format!("{}.csv", "p".repeat(251)));
+        fs::write(&path, b"previous result")?;
+
+        let pending = PendingOutput::new(&path)?;
+        fs::write(pending.path(), b"new result")?;
+        pending.commit()?;
+
+        assert_eq!(fs::read(&path)?, b"new result");
         Ok(())
     }
 

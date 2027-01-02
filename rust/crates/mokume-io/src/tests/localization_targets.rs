@@ -380,3 +380,20 @@ fn run_missing_from_the_sdrf_leaves_the_modification_unplaced()
     assert_eq!((counts.not_localized, counts.unknown_run), (1, 1));
     Ok(())
 }
+
+#[test]
+fn an_assay_name_finds_the_searches_of_its_data_file() -> Result<(), Box<dyn std::error::Error>> {
+    let text = concat!(
+        "assay name\tcomment[data file]\tcomment[modification parameters]\n",
+        "run 1\tplex-a.raw\tNT=Acetyl;AC=UNIMOD:1;PP=Protein N-term\n",
+        "run 2\tplex-b.raw\tNT=Acetyl;AC=UNIMOD:1;PP=Anywhere;TA=K\n",
+    );
+    let sdrf = SdrfRawTable::from_reader(text.as_bytes())?;
+    let targets = ModificationTargets::from_sdrf(&sdrf, &[ACETYL.to_owned()]);
+    for (name, protein_end) in [("run 1", true), ("plex-a", true), ("run 2", false)] {
+        let run = targets.run(name).ok_or(name)?;
+        assert_eq!(run.needs_protein_ends(ACETYL), protein_end, "{name}");
+    }
+    assert!(targets.run("run 3").is_none());
+    Ok(())
+}

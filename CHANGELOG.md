@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 (unreleased)
+## 0.2.0 (2027-01-02)
 
 The Rust-backed `mokume` wheel replaces the pure-Python 0.1.0 release. The
 Rust kernel computes the steps of the 0.1.0 Python computation API, which is

@@ -219,7 +219,9 @@ fn tmixture(fits: &[(f64, f64, f64)], limits: [f64; 2]) -> Option<f64> {
     let mut top = fits
         .iter()
         .map(|&&(t, stdev_unscaled, df)| {
-            let t = if df < max_df {
+            let t = if t.is_infinite() {
+                f64::INFINITY
+            } else if df < max_df {
                 student_t_log_isf(student_t_log_sf(t.abs(), df), max_df)
             } else {
                 t.abs()
@@ -234,7 +236,11 @@ fn tmixture(fits: &[(f64, f64, f64)], limits: [f64; 2]) -> Option<f64> {
         .take(n_target)
         .enumerate()
         .map(|(rank, &(t, v1))| {
-            let p0 = 2.0 * student_t_sf(t, max_df);
+            let p0 = if t.is_infinite() {
+                0.0
+            } else {
+                2.0 * student_t_sf(t, max_df)
+            };
             let target = ((rank as f64 + 0.5) / n_genes - (1.0 - p) * p0) / p;
             let v0 = if target > p0 {
                 let quantile = student_t_log_isf((target / 2.0).ln(), max_df);
@@ -797,6 +803,15 @@ mod tests {
 
     // Frozen statistics from the former Python limma implementation on the
     // six-protein, 3-vs-3 log2 fixture.
+    #[test]
+    fn an_infinite_statistic_takes_the_upper_prior_variance() {
+        let limits = [0.1, 4.0];
+        let mut fits = vec![(f64::INFINITY, 1.0, 5.0)];
+        assert_eq!(super::tmixture(&fits, limits), Some(4.0));
+        fits.push((f64::NEG_INFINITY, 1.0, 3.0));
+        assert_eq!(super::tmixture(&fits, limits), Some(4.0));
+    }
+
     #[test]
     fn matches_mokume_limma_oracle() {
         let rows: Vec<Vec<f64>> = vec![

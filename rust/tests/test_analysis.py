@@ -64,6 +64,21 @@ def test_conditions_sharing_a_short_label_stay_apart(tmp_path):
     assert conditions["S3"] == "50 amol"
 
 
+def test_numeric_source_names_stay_text(tmp_path):
+    from mokume.normalization.irs import detect_condition_from_sdrf
+
+    sdrf = tmp_path / "sdrf.tsv"
+    sdrf.write_text(
+        "source name\tcomment[data file]\tfactor value[disease]\n"
+        "01\tr1.raw\tnormal\n"
+        "2\tr2.raw\ttumour\n"
+    )
+    conditions = detect_condition_from_sdrf(str(sdrf))
+    assert conditions["01"] == "normal"
+    assert conditions["2"] == "tumour"
+    assert 2 not in conditions
+
+
 def test_qc_report_writes_html(tmp_path):
     from mokume.reports.qc_report import generate_qc_report
 

@@ -126,6 +126,10 @@ _INSUFFICIENT_IMPUTATION_DATA = {
         "invalid input: impSeq requires at least two complete protein rows "
         "to estimate covariance"
     ),
+    "qrilc": (
+        "invalid input: QRILC needs at least two observations and less than 99% "
+        "missingness per sample"
+    ),
 }
 
 

@@ -80,13 +80,18 @@ where
     )?;
     let mut fixes = QpxFeatureFixes::open(parquet)?;
     let mut channels = ListedChannels::default();
-    stream_qpx_reader(&mut reader, memory, score, &mut |mut feature| {
-        fixes.apply(&mut feature);
-        if channels.keep(&mut feature, sdrf) {
-            consume(feature)?;
-        }
-        Ok(())
-    })?;
+    // Channels are listed before the score filter, so that a listed channel
+    // whose features all fail the filter still counts as present.
+    stream_qpx_reader(
+        &mut reader,
+        memory,
+        score,
+        &mut |feature| channels.keep(feature, sdrf),
+        &mut |mut feature| {
+            fixes.apply(&mut feature);
+            consume(feature)
+        },
+    )?;
     fixes.log();
     Ok(channels)
 }
@@ -188,10 +193,16 @@ where
     if drop {
         stream_direct_qpx_features(&mut reader, &mut fixes, memory, score, consume)?;
     } else {
-        stream_qpx_reader(&mut reader, memory, score, &mut |mut feature| {
-            fixes.apply(&mut feature);
-            consume(feature)
-        })?;
+        stream_qpx_reader(
+            &mut reader,
+            memory,
+            score,
+            &mut |_| true,
+            &mut |mut feature| {
+                fixes.apply(&mut feature);
+                consume(feature)
+            },
+        )?;
     }
     fixes.log();
     Ok(())
@@ -213,6 +224,7 @@ where
         reader,
         memory,
         score,
+        &mut |_| true,
         &mut |mut feature: QpxFeatureRecord| {
             if feature.transferred {
                 dropped += 1;
@@ -232,17 +244,27 @@ where
     Ok(())
 }
 
-fn stream_qpx_reader<F>(
+/// Streams the features that `keep` accepts and, with `score`, that pass the
+/// score filter. `keep` sees every feature, before the filter.
+fn stream_qpx_reader<K, F>(
     reader: &mut QpxParquetReader,
     memory: &MemoryPlan,
     score: Option<&NamedScoreFilterConfig>,
+    keep: &mut K,
     consume: &mut F,
 ) -> Result<()>
 where
+    K: FnMut(&mut QpxFeatureRecord) -> bool,
     F: FnMut(QpxFeatureRecord) -> Result<()>,
 {
     let Some(score) = score else {
-        return read_qpx_features(reader, memory, None, consume).map(|_| ());
+        return read_qpx_features(reader, memory, None, &mut |mut feature| {
+            if keep(&mut feature) {
+                consume(feature)?;
+            }
+            Ok(())
+        })
+        .map(|_| ());
     };
     let mut filter = ScoreFilter {
         score,
@@ -251,8 +273,14 @@ where
         missing: 0,
         missing_transferred: 0,
     };
-    let scored_rows =
-        read_qpx_features(reader, memory, Some(score.name.as_str()), &mut |feature| {
+    let scored_rows = read_qpx_features(
+        reader,
+        memory,
+        Some(score.name.as_str()),
+        &mut |mut feature| {
+            if !keep(&mut feature) {
+                return Ok(());
+            }
             let Some(value) = feature.selected_score else {
                 filter.record_missing(&feature);
                 return Ok(());
@@ -261,7 +289,8 @@ where
                 consume(feature)?;
             }
             Ok(())
-        })?;
+        },
+    )?;
     filter.log_missing();
     if filter.seen == 0 {
         return Err(invalid_input(if scored_rows == 0 {

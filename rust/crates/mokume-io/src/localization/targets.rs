@@ -8,6 +8,7 @@ use crate::sdrf::{SdrfRawTable, normalize_file_key};
 
 const MODIFICATION_PARAMETERS: &str = "comment[modification parameters]";
 const DATA_FILE: &str = "comment[data file]";
+const ALIASES: [&str; 3] = ["comment[file uri]", "assay name", "run accession"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Terminus {
@@ -43,6 +44,10 @@ struct Target {
 pub struct ModificationTargets {
     /// Keyed by [`normalize_file_key`] of `comment[data file]`, then by modification.
     runs: HashMap<String, HashMap<String, Vec<Target>>>,
+    /// Other names of a data file, as the SDRF lookup accepts them: the
+    /// normalized `comment[file uri]`, `assay name` or `run accession`, mapped
+    /// to its data-file key. The first row of a reused name wins.
+    aliases: HashMap<String, String>,
 }
 
 /// The specificities searched in one data file.
@@ -55,7 +60,7 @@ impl ModificationTargets {
     pub fn from_sdrf(sdrf: &SdrfRawTable, modifications: &[String]) -> Self {
         let mut runs = HashMap::<String, HashMap<String, Vec<Target>>>::new();
         let Some(data_file) = sdrf.column_index(DATA_FILE) else {
-            return Self { runs };
+            return Self::default();
         };
         let columns = sdrf
             .headers()
@@ -85,15 +90,29 @@ impl ModificationTargets {
                 }
             }
         }
-        Self { runs }
+        let mut aliases = HashMap::new();
+        let alias_columns = ALIASES
+            .iter()
+            .filter_map(|name| sdrf.column_index(name))
+            .collect::<Vec<_>>();
+        for row in 0..sdrf.row_count() {
+            let key = normalize_file_key(sdrf.cell(row, data_file));
+            for &column in &alias_columns {
+                let alias = normalize_file_key(sdrf.cell(row, column));
+                if !alias.is_empty() && !runs.contains_key(&alias) {
+                    aliases.entry(alias).or_insert_with(|| key.clone());
+                }
+            }
+        }
+        Self { runs, aliases }
     }
 
     /// The specificities searched in the data file of a QPX `run_file_name`, or `None`
     /// when the SDRF lists no such data file.
     pub(crate) fn run(&self, run_file_name: &str) -> Option<RunTargets<'_>> {
-        self.runs
-            .get(&normalize_file_key(run_file_name))
-            .map(RunTargets)
+        let key = normalize_file_key(run_file_name);
+        let key = self.aliases.get(&key).unwrap_or(&key);
+        self.runs.get(key).map(RunTargets)
     }
 }
 
